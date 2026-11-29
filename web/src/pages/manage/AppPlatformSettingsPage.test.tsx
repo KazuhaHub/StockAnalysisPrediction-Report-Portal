@@ -42,6 +42,7 @@ const settings = {
   recovery: { count: 1, state: 'verified', pending: false, points: [] },
   configuration_gaps: ['capability:network.http'],
   repair_eligible: false,
+  rollback_eligible: false,
   control_paused: false,
 }
 

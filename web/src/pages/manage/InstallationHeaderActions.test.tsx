@@ -13,7 +13,7 @@ const id = '11111111-1111-4111-8111-111111111111'
 const base = {
   installation_id: id, app_id: 'notes', publisher_id: 'kazuha', desired_state: 'enabled', phase: 'ready', generation: '2', revision: '5', policy_revision: '3',
   version: '1.0.0', audience: [], capabilities: [], backend: { required: true, registered: true, enabled: true },
-  recovery: { count: 0, points: [], pending: false }, configuration_gaps: [], repair_eligible: false, control_paused: false,
+  recovery: { count: 0, points: [], pending: false }, configuration_gaps: [], repair_eligible: false, rollback_eligible: false, control_paused: false,
 } as unknown as Settings
 const flow = { busy: false, busyReason: '' as const, acting: '', pickVersion: vi.fn(), act: vi.fn(async () => undefined) }
 const mount = (extra: Record<string, unknown> = {}, update?: string) => {
@@ -21,6 +21,7 @@ const mount = (extra: Record<string, unknown> = {}, update?: string) => {
   return render(<MemoryRouter initialEntries={['/h']}><Routes>
     <Route path="/h" element={<InstallationHeaderActions settings={settings} app={installationApp(settings, 'Notes')!} name="Notes" flow={flow as unknown as AppsConsoleFlow} update={update} />} />
     <Route path="/apps/v2/:id" element={<div>application</div>} />
+    <Route path="/manage/apps/installations/:id/data" element={<div>recovery points</div>} />
   </Routes></MemoryRouter>)
 }
 const group = () => screen.getByRole('group', { name: 'appPlatform.settings.lifecycleActions' })
@@ -42,6 +43,15 @@ describe('the header actions of an installation', () => {
     cleanup()
     mount({ repair_eligible: true })
     expect(within(group()).getByRole('button', { name: 'appPlatform.repair' })).toBeTruthy()
+  })
+
+  it('offers Roll back, which opens the recovery points, only when the server offers it', async () => {
+    mount()
+    expect(screen.queryByRole('button', { name: 'appPlatform.rollback' })).toBeNull()
+    cleanup()
+    mount({ rollback_eligible: true })
+    await userEvent.setup().click(screen.getByRole('button', { name: 'appPlatform.rollback' }))
+    expect(screen.getByText('recovery points')).toBeTruthy()
   })
 
   it('offers Enable instead of Disable for a disabled app, and no Open application', () => {

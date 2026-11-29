@@ -179,6 +179,8 @@ func platformManagementStatus(err error) (int, string) {
 		status, code = 409, "app_platform_plan_expired"
 	case errors.Is(err, errAppPlatformPlanChanged):
 		status, code = 409, "app_platform_plan_changed"
+	case errors.Is(err, errAppPlatformRepairUnavailable):
+		status, code = 409, "app_platform_repair_unavailable"
 	case errors.Is(err, errAppPlatformOperationConflict):
 		status, code = 409, "app_platform_operation_conflict"
 	case errors.Is(err, errAppPlatformMigrationUnsettled):

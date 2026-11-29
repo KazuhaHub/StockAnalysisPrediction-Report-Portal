@@ -86,7 +86,10 @@ type platformInstallationSettings struct {
 	Recovery             platformSettingsRecovery     `json:"recovery"`
 	ConfigurationGaps    []string                     `json:"configuration_gaps"`
 	RepairEligible       bool                         `json:"repair_eligible"`
-	AdminPage            bool                         `json:"admin_page"` // the release declares admin_routes (doc 191)
+	// RollbackEligible is true when a roll back to a verified recovery point is offered: the installation is enabled and
+	// in recovery with a restorable point. A repair cannot succeed from there, so it is not offered alongside.
+	RollbackEligible bool `json:"rollback_eligible"`
+	AdminPage        bool `json:"admin_page"` // the release declares admin_routes (doc 191)
 	// ResolveKeepDataEligible is true when the installation's one unresolved operation is a failed import, enable or
 	// repair whose data can be accepted as it is. The review asks the runner before it is offered for confirmation.
 	ResolveKeepDataEligible bool `json:"resolve_keep_data_eligible"`
@@ -500,6 +503,9 @@ func (s *Server) platformInstallationSettings(session platformActorSession, inst
 				point.RestoreEligible = restoreBaseEligible &&
 					point.State == "verified" &&
 					point.ReleaseSHA256 == result.CurrentReleaseSHA256
+				if point.RestoreEligible {
+					result.RollbackEligible = true
+				}
 				result.Recovery.Points = append(
 					result.Recovery.Points, point)
 			}
@@ -529,6 +535,11 @@ func (s *Server) platformInstallationSettings(session platformActorSession, inst
 						result.Phase == "recovery_required" ||
 						result.Phase == "review_required"))) {
 			result.RepairEligible = true
+		}
+		// A failed update leaves the installation enabled and in recovery with its checkpoint: the way back is the roll
+		// back, and a repair from that state cannot succeed, so it is not offered next to it.
+		if result.RollbackEligible && result.DesiredState == "enabled" && result.Phase == "recovery_required" {
+			result.RepairEligible = false
 		}
 		if !result.ControlPaused {
 			if _, resolveErr := loadPlatformResolveKeepDataPlan(e, installation, control, false); resolveErr == nil {

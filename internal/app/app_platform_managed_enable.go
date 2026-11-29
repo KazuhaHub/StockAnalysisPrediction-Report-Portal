@@ -231,15 +231,13 @@ func (s *Server) createPlatformManagedSameReleaseReviewWithRuntimeContext(
 		source, err := loadPlatformCheckpointSourceForEnableReview(
 			e, expected, runtime, control.nowMS)
 		if err != nil {
-			return fmt.Errorf(
-				"managed %s review source: %w", action, err)
+			return platformSameReleaseRefusal(action, "source", err)
 		}
 		plan, revision, err := platformBuildManagedSameReleasePlan(
 			e, installation, target, runtime, source, control.nowMS,
 			action, format)
 		if err != nil {
-			return fmt.Errorf(
-				"managed %s review plan: %w", action, err)
+			return platformSameReleaseRefusal(action, "plan", err)
 		}
 		if plan.SourceReleaseSHA256 != plan.TargetReleaseSHA256 ||
 			plan.SourceGeneration+1 != plan.TargetGeneration ||
@@ -1109,4 +1107,19 @@ func platformLoadManagedEnableFailurePlan(e migExec, lease platformOperationLeas
 // import or repair: disabled, and in recovery_required or review_required.
 func platformRepairFromRecovery(desired, phase string) bool {
 	return desired == "disabled" && (phase == "recovery_required" || phase == "review_required")
+}
+
+// errAppPlatformRepairUnavailable is a repair or enable review the installation's recorded evidence does not
+// support: the way back from that state is another action (the roll back of a failed update). It answers 409 with its
+// own code, not the generic unavailable one.
+var errAppPlatformRepairUnavailable = errors.New("repair is not available for this installation")
+
+// platformSameReleaseRefusal wraps a review's source or plan failure. Missing or inconsistent evidence (the install
+// or update the review rests on is not what a repair needs) is a refusal the administrator can act on; any other
+// error keeps its own class.
+func platformSameReleaseRefusal(action appplatform.Action, part string, err error) error {
+	if errors.Is(err, errAppPlatformStageEvidence) && action == appplatform.ActionRepair {
+		return fmt.Errorf("%w: managed %s review %s: %v", errAppPlatformRepairUnavailable, action, part, err)
+	}
+	return fmt.Errorf("managed %s review %s: %w", action, part, err)
 }

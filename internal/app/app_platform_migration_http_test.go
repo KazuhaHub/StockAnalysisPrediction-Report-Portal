@@ -96,8 +96,14 @@ func rollBackFailedOverHTTP(t *testing.T, f *settleFixture, h migrationHTTP, fai
 	review := h.json(h.post(plans, `{"action":"restore","installation_id":"`+f.lease.installationID+`","recovery_set_id":"`+set+`"}`), 200)
 	key := platformFixtureID(7400)
 	commit := h.json(h.post(operations, `{"plan_id":"`+h.str(review, "plan_id")+`","plan_sha256":"`+h.str(review, "plan_sha256")+`","idempotency_key":"`+key+`"}`), 202)
+	driveClaimedRollBack(t, f, h.str(commit, "operation_id"))
+}
+
+// driveClaimedRollBack claims the admitted roll back and drives it to its activation.
+func driveClaimedRollBack(t *testing.T, f *settleFixture, operation string) {
+	t.Helper()
 	selected, err := f.s.claimNextPlatformManagedRestore(context.Background(), platformFixtureID(7401))
-	if err != nil || selected.lease.id != h.str(commit, "operation_id") {
+	if err != nil || selected.lease.id != operation {
 		t.Fatal("the roll back was not claimed", selected.lease.id, err)
 	}
 	lease := selected.lease

@@ -19,7 +19,7 @@ const base = {
   current_release_sha256: 'a'.repeat(64), version: '1.0.0', audience: [],
   capabilities: [], backend: { required: true, registered: true, enabled: true },
   data: { id: 'd', state: 'active', format: 1, quota_bytes: '1048576', quota_inodes: '65536', observed_bytes: '524288', revision: '1' },
-  recovery: { count: 0, points: [], pending: false }, configuration_gaps: [], repair_eligible: false, control_paused: false,
+  recovery: { count: 0, points: [], pending: false }, configuration_gaps: [], repair_eligible: false, rollback_eligible: false, control_paused: false,
 }
 const op = (extra: Record<string, unknown> = {}) => ({ operation_id: '22222222-2222-4222-8222-222222222222', installation_id: id, action: 'update', stage: 'complete', managed: false, revision: '9', terminal: true, created_ms: '1000', updated_ms: '66000', completed_ms: '66000', from_version: '0.9.0', to_version: '1.0.0', ...extra })
 

@@ -270,6 +270,9 @@ func (w *platformInstallScheduler) tick(parent context.Context) error {
 					return loadErr
 				}
 				w.logStep("load-image settlement", loadErr)
+				// Idle: a failed update that never started a target is rolled back to its source by the platform.
+				_, rollErr := w.server.autoRollBackUnstartedUpdates(bulkCtx)
+				w.logStep("automatic roll back", rollErr)
 				// Idle: the images of releases nothing references any more are removed, and begun removals settle.
 				_, reclaimErr := w.server.reclaimPlatformImages(bulkCtx, w.endpoint)
 				if reclaimErr != nil && w.idleUnreachable(bulkCtx, reclaimErr) {
