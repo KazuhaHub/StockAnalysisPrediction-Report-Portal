@@ -478,6 +478,18 @@ The 10 GiB image store is not reclaimed by the runner (resolution 5). The merge 
 Operator reclaim path until then: raise `capacity.image_store_bytes` (up to 1 TiB) and restart the runner, or move
 the runner to a fresh journal and daemon by following the fresh-host procedure.
 
+Raising (or lowering) `capacity.*` and restarting the runner is safe with applications installed. The capacity
+envelope is sizing, not identity: the Portal compares a recorded runtime target by identity only (runtime,
+deployment, controller epoch and fingerprint, protocol, platform, backend protocol, sandbox profiles, root
+filesystem, network policy and the network protocol limits) and ignores `capacity` and the two network pool sizes
+the operator tunes (`network_active`, `network_entries`), so no registration, review or in-flight operation
+(restore, held-start settlement, a review created before the change) is invalidated by a sizing change. A review
+is rebuilt for its commit against the target it recorded, once the runner's current target is the same runtime. Where capacity matters the live value is
+used: the runner admits against the budgets it was started with. A value lowered below what is already in use
+refuses new loads and starts with a capacity reason (`app_platform_capacity_failure.go`); it does not touch the
+installed applications or become a registration conflict. Idle-sweep failures are logged when they start, change
+or clear, not once per tick.
+
 What the removal command needs:
 
 - **A new `runner_commands.kind`.** The kind list is a `CHECK` in the closed v3 declaration of `runner_commands`

@@ -916,8 +916,7 @@ func (s *Server) consumePlatformManagedUpdateReviewWithRuntime(ctx context.Conte
 				projection.TrustRevision != trustRevision ||
 				projection.ControllerEpoch != epoch ||
 				projection.ActorAuthority != authority ||
-				projection.Target.Runtime == nil ||
-				*projection.Target.Runtime != *target ||
+				!samePlatformManagedTarget(projection.Target.Runtime, target) ||
 				projection.TargetGeneration != projection.SourceGeneration+1 {
 				return errAppPlatformPlanChanged
 			}
@@ -994,7 +993,7 @@ func (s *Server) consumePlatformManagedUpdateReviewWithRuntime(ctx context.Conte
 				e, installation.String, sourcePlan, revision, policy,
 				projection.CurrentDataFormat, actor,
 				platformActorControl{epoch: epoch, nowMS: control.nowMS},
-				target, verified)
+				projection.Target.Runtime, verified)
 			if err != nil {
 				return err
 			}

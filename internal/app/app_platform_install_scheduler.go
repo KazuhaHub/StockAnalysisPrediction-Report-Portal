@@ -82,6 +82,8 @@ type platformInstallScheduler struct {
 	writable bool
 	// reconciledAt is when recovery-mode reconciliation last ran.
 	reconciledAt time.Time
+	// steps keeps the idle sweeps' failures from being logged on every tick.
+	steps platformStepLog
 	// health tracks whether the runner answers; probe replaces the reachability probe in tests.
 	health platformRunnerHealth
 	probe  func(context.Context) error
@@ -161,6 +163,7 @@ func (w *platformInstallScheduler) tick(parent context.Context) error {
 		}
 		if err := probe(ctx); err != nil {
 			w.health.unreachable("app-platform scheduler")
+			w.steps = platformStepLog{}
 			w.publish("runner_unreachable", w.active.id, w.active.snapshot.Stage)
 			w.keepLeaseWhileDown(ctx)
 			return err
@@ -181,20 +184,19 @@ func (w *platformInstallScheduler) tick(parent context.Context) error {
 			if err == nil && !selected.reviewed && selected.lease.id == "" && time.Since(w.reconciledAt) >= platformRecoveryReconcileInterval {
 				// Idle: read back any import left unsettled by an earlier attempt.
 				w.reconciledAt = time.Now()
-				if _, reconcileErr := w.server.reconcilePlatformRecoveryImports(ctx, w.endpoint); reconcileErr != nil {
-					if w.idleUnreachable(ctx, reconcileErr) {
-						return reconcileErr
-					}
-					log.Printf("app-platform recovery reconcile: %v", reconcileErr)
+				_, reconcileErr := w.server.reconcilePlatformRecoveryImports(ctx, w.endpoint)
+				if reconcileErr != nil && w.idleUnreachable(ctx, reconcileErr) {
+					return reconcileErr
 				}
+				w.logStep("recovery reconcile", reconcileErr)
 				// A resume whose start is settled as applied comes back as a lease at the probe stage, which
 				// the scheduler runs on like any claimed operation.
-				if resumed, reconcileErr := w.server.reconcilePlatformRecoveryResumes(ctx, w.endpoint, w.worker); reconcileErr != nil {
-					if w.idleUnreachable(ctx, reconcileErr) {
-						return reconcileErr
-					}
-					log.Printf("app-platform recovery resume reconcile: %v", reconcileErr)
-				} else {
+				resumed, resumeErr := w.server.reconcilePlatformRecoveryResumes(ctx, w.endpoint, w.worker)
+				if resumeErr != nil && w.idleUnreachable(ctx, resumeErr) {
+					return resumeErr
+				}
+				w.logStep("recovery resume reconcile", resumeErr)
+				if resumeErr == nil {
 					selected = resumed
 				}
 			}
@@ -258,25 +260,22 @@ func (w *platformInstallScheduler) tick(parent context.Context) error {
 		if selected.lease.id == "" {
 			// Idle, in normal and in paused mode: a failed migration waiting for settlement needs no lease.
 			if w.endpoint.path != "" {
-				if _, settleErr := w.server.settlePlatformMigrations(bulkCtx, w.endpoint); settleErr != nil {
-					if w.idleUnreachable(bulkCtx, settleErr) {
-						return settleErr
-					}
-					log.Printf("app-platform migration settlement: %v", settleErr)
+				_, settleErr := w.server.settlePlatformMigrations(bulkCtx, w.endpoint)
+				if settleErr != nil && w.idleUnreachable(bulkCtx, settleErr) {
+					return settleErr
 				}
-				if _, settleErr := w.server.settlePlatformLoadImages(bulkCtx, w.endpoint); settleErr != nil {
-					if w.idleUnreachable(bulkCtx, settleErr) {
-						return settleErr
-					}
-					log.Printf("app-platform load-image settlement: %v", settleErr)
+				w.logStep("migration settlement", settleErr)
+				_, loadErr := w.server.settlePlatformLoadImages(bulkCtx, w.endpoint)
+				if loadErr != nil && w.idleUnreachable(bulkCtx, loadErr) {
+					return loadErr
 				}
+				w.logStep("load-image settlement", loadErr)
 				// Idle: the images of releases nothing references any more are removed, and begun removals settle.
-				if _, reclaimErr := w.server.reclaimPlatformImages(bulkCtx, w.endpoint); reclaimErr != nil {
-					if w.idleUnreachable(bulkCtx, reclaimErr) {
-						return reclaimErr
-					}
-					log.Printf("app-platform image reclaim: %v", reclaimErr)
+				_, reclaimErr := w.server.reclaimPlatformImages(bulkCtx, w.endpoint)
+				if reclaimErr != nil && w.idleUnreachable(bulkCtx, reclaimErr) {
+					return reclaimErr
 				}
+				w.logStep("image reclaim", reclaimErr)
 				// Idle: the checkpoint archives of recovery sets the Portal no longer keeps are deleted, and begun deletions settle.
 				w.server.pruneRecoverySetsOnTick(bulkCtx, w.endpoint)
 			}
@@ -401,6 +400,7 @@ func (w *platformInstallScheduler) tick(parent context.Context) error {
 		// The runner could not be reached: nothing was sent, so this is not a verdict and spends
 		// no attempt. The operation keeps its lease and the tick backs off until it answers.
 		w.health.unreachable("app-platform scheduler")
+		w.steps = platformStepLog{}
 		w.publish("runner_unreachable", w.active.id, w.active.snapshot.Stage)
 		return err
 	}
@@ -582,6 +582,13 @@ func platformAttemptFoundRunnerDown(ctx context.Context, err error, witness *tra
 	return platformRunnerUnreachable(err) || witness.Seen()
 }
 
+// logStep logs an idle sweep's failure when it starts, changes or clears, never once per tick.
+func (w *platformInstallScheduler) logStep(step string, err error) {
+	if line, ok := w.steps.report(step, err); ok {
+		log.Print(line)
+	}
+}
+
 // idleUnreachable records an idle step's failure as an unreachable runner when it is one, so the
 // step's own per-item logging stays quiet and the tick backs off.
 func (w *platformInstallScheduler) idleUnreachable(ctx context.Context, err error) bool {
@@ -589,6 +596,7 @@ func (w *platformInstallScheduler) idleUnreachable(ctx context.Context, err erro
 		return false
 	}
 	w.health.unreachable("app-platform scheduler")
+	w.steps = platformStepLog{}
 	w.publish("runner_unreachable", "", "")
 	return true
 }
@@ -616,8 +624,8 @@ func (w *platformInstallScheduler) reclaimImages(ctx context.Context) {
 	if w.endpoint.path == "" {
 		return
 	}
-	if _, err := w.server.reclaimPlatformImages(ctx, w.endpoint); err != nil && ctx.Err() == nil {
-		log.Printf("app-platform image reclaim: %v", err)
+	if _, err := w.server.reclaimPlatformImages(ctx, w.endpoint); ctx.Err() == nil {
+		w.logStep("image reclaim", err)
 	}
 	// The step is throttled globally (at most once a minute, and not while another operation runs), never per ending.
 	w.server.pruneRecoverySetsOnTick(ctx, w.endpoint)

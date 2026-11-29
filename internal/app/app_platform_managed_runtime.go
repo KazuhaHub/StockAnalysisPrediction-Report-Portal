@@ -34,6 +34,40 @@ func platformRuntimeAuthority(r platformRuntimeRegistration) control.Authority {
 func samePlatformManagedRuntime(a, b platformRuntimeRegistration) bool {
 	return a.id == b.id && a.deploymentID == b.deploymentID && a.controllerEpoch == b.controllerEpoch && a.revision == b.revision && a.controlRevision == b.controlRevision && a.fingerprint == b.fingerprint && bytes.Equal(a.publicKey, b.publicKey)
 }
+
+// samePlatformManagedProfile compares two runner profiles by identity: what an application runs on. The
+// capacity envelope is the operator's sizing of that runner, changed by editing its configuration and
+// restarting it, so it is never part of identity. Where capacity matters, the live value is used: the
+// runner admits against its own budgets and refuses a load or start that no longer fits with a capacity
+// reason.
+func samePlatformManagedProfile(a, b transport.ManagedRuntimeProfile) bool {
+	a.Capacity, b.Capacity = transport.ManagedRuntimeCapacity{}, transport.ManagedRuntimeCapacity{}
+	return a == b
+}
+
+// samePlatformManagedTarget is exact equality of two recorded or observed install targets, except for the
+// capacity envelope (see samePlatformManagedProfile).
+func samePlatformManagedTarget(a, b *platformManagedInstallTarget) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	x, y := *a, *b
+	x.Profile.Capacity, y.Profile.Capacity = transport.ManagedRuntimeCapacity{}, transport.ManagedRuntimeCapacity{}
+	x.NetworkProfile, y.NetworkProfile = withoutNetworkSizing(x.NetworkProfile), withoutNetworkSizing(y.NetworkProfile)
+	return x == y
+}
+
+// withoutNetworkSizing blanks the two network pool sizes the operator tunes in the runner's configuration
+// (network_active, network_entries). Every other field is a protocol limit and stays part of identity.
+func withoutNetworkSizing(p transport.NetworkRuntimeProfile) transport.NetworkRuntimeProfile {
+	p.ActiveRequests, p.CacheEntries = 0, 0
+	return p
+}
+
+// samePlatformNetworkProfile compares network runtime profiles by identity, ignoring the pool sizing.
+func samePlatformNetworkProfile(a, b transport.NetworkRuntimeProfile) bool {
+	return withoutNetworkSizing(a) == withoutNetworkSizing(b)
+}
 func validPlatformManagedRuntimeObservation(o platformManagedRuntimeObserved, r platformRuntimeRegistration, e platformRuntimeEndpoint) bool {
 	if o == nil {
 		return false

@@ -448,7 +448,10 @@ func (s *Server) consumePlatformSetDataQuotaReviewWithRuntimeContext(ctx context
 		if stored.Capacity != "fits" {
 			return errPlatformDataQuotaCapacity
 		}
-		current, revision, _, err := platformBuildDataQuotaPlan(e, installation.String, target, runtime, stored.NewQuotaBytes, stored.NewQuotaInodes, control.nowMS, 0)
+		if !samePlatformManagedTarget(stored.TargetRuntime, target) {
+			return errAppPlatformPlanChanged
+		}
+		current, revision, _, err := platformBuildDataQuotaPlan(e, installation.String, stored.TargetRuntime, runtime, stored.NewQuotaBytes, stored.NewQuotaInodes, control.nowMS, 0)
 		if err != nil {
 			return err
 		}

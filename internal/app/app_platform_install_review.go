@@ -268,7 +268,7 @@ func (s *Server) consumePlatformInstallReviewWithRuntime(ctx context.Context, se
 					return errAppPlatformPlanChanged
 				}
 				target, err := managedInstallTarget(*facts, endpoint)
-				if err != nil || projection.Runtime == nil || *projection.Runtime != *target {
+				if err != nil || !samePlatformManagedTarget(projection.Runtime, target) {
 					return errAppPlatformRuntimeConflict
 				}
 				if err := validateManagedInstallTarget(e, target, control.epoch); err != nil {
@@ -326,7 +326,7 @@ func (s *Server) consumePlatformInstallReviewWithRuntime(ctx context.Context, se
 				return errAppPlatformPlanChanged
 			}
 			target, err := managedInstallTarget(*facts, endpoint)
-			if err != nil || storedProjection.Runtime == nil || *storedProjection.Runtime != *target {
+			if err != nil || !samePlatformManagedTarget(storedProjection.Runtime, target) {
 				return errAppPlatformRuntimeConflict
 			}
 		} else if facts != nil {

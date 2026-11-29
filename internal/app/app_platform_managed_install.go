@@ -245,7 +245,14 @@ func (s *Server) checkPlatformManagedOperationProfiles(ctx context.Context, oper
 	if err != nil {
 		return err
 	}
-	observed, err := platformReadManagedRuntime(ctx, endpoint, authority)
+	var observed platformManagedRuntimeObserved
+	if s.platformReadManagedRuntime != nil {
+		observed, err = s.platformReadManagedRuntime(ctx, endpoint, authority)
+	} else {
+		var probed transport.ManagedRuntimeObservation
+		probed, err = platformReadManagedRuntime(ctx, endpoint, authority)
+		observed = probed
+	}
 	if err != nil {
 		return err
 	}
@@ -269,7 +276,7 @@ func (s *Server) checkPlatformManagedOperationProfiles(ctx context.Context, oper
 		expected.NetworkStreamPolicy = ""
 		expected.NetworkProfile = transport.NetworkRuntimeProfile{}
 	}
-	if *actual != expected {
+	if !samePlatformManagedTarget(actual, &expected) {
 		return errAppPlatformRuntimeConflict
 	}
 	return nil
