@@ -90,10 +90,10 @@ async function main() {
       const reviewName =
         action === "repair" ? "Review repair" : "Review restore";
       const confirmName =
-        action === "repair" ? "Repair application" : "Restore application data";
+        action === "repair" ? "Enable app" : "Restore application data";
       const boundary =
         action === "repair"
-          ? "creates a fresh checkpoint"
+          ? "takes a fresh checkpoint"
           : "Writes after that checkpoint may be lost";
       await (await firstEnabled(
         page.getByRole("button", { name: reviewName }),
