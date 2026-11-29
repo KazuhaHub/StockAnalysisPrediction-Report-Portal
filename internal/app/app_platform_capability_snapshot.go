@@ -252,9 +252,9 @@ func platformRollbackOrigin(e migExec, installation, epoch string, requireFence 
 		return 0, false, err
 	}
 	for hop := 0; hop <= platformRollbackChainBound; hop++ {
-		fence := ""
+		fenceRequired := 0
 		if hop == 0 && requireFence {
-			fence = " AND r.fence=i.control_fence"
+			fenceRequired = 1
 		}
 		rows, err := e.query(`SELECT r.source_generation
 			FROM app_platform_operations r
@@ -262,10 +262,10 @@ func platformRollbackOrigin(e migExec, installation, epoch string, requireFence 
 			JOIN app_platform_installations i ON i.id=r.installation_id
 			WHERE r.installation_id=? AND r.action='restore' AND r.managed=1 AND r.stage='complete'
 			AND r.completed_ms IS NOT NULL AND r.target_generation=? AND r.controller_epoch=?
-			AND r.error_code IS NULL AND r.lease_owner IS NULL AND r.lease_until_ms IS NULL`+fence+`
+			AND r.error_code IS NULL AND r.lease_owner IS NULL AND r.lease_until_ms IS NULL AND (?=0 OR r.fence=i.control_fence)
 			AND rp.action='restore' AND rp.plan_json LIKE ? AND rp.consumed_ms IS NOT NULL AND rp.controller_epoch=r.controller_epoch
 			AND EXISTS (SELECT 1 FROM app_platform_operation_effects ra WHERE ra.operation_id=r.id AND ra.stage='activate' AND ra.state='applied')
-			LIMIT 2`, installation, generation, epoch, platformOrdinaryRestorePlanPrefix())
+			LIMIT 2`, installation, generation, epoch, fenceRequired, platformOrdinaryRestorePlanPrefix())
 		if err != nil {
 			return 0, false, err
 		}
