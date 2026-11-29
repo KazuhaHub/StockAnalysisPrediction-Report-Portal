@@ -108,12 +108,21 @@ func platformWritableUpdateLaunchEligible(e migExec, installation, runtime, epoc
 	if errors.Is(err, sql.ErrNoRows) {
 		// An ordinary roll back that landed on this generation restarted the release of the operation that completed
 		// the generation it restored: that operation's reviewed target is what runs, under the roll back's fence.
+		// A roll back of a roll back restored a generation an earlier roll back produced: the chain is followed to the
+		// generation no roll back produced, whose operation is the one that completed the release.
+		origin, chained, chainErr := platformRollbackOrigin(e, installation, epoch, true)
+		if chainErr != nil {
+			return false, chainErr
+		}
+		if !chained {
+			return false, nil
+		}
 		err = e.queryRow(`SELECT p.plan_json,p.plan_sha256,
 			o.target_generation,rel.descriptor,o.action
 			FROM app_platform_operations r
 			JOIN app_platform_review_plans rp ON rp.id=r.review_plan_id
 			JOIN app_platform_installations i ON i.id=r.installation_id
-			JOIN app_platform_operations o ON o.installation_id=r.installation_id AND o.target_generation=r.source_generation
+			JOIN app_platform_operations o ON o.installation_id=r.installation_id AND o.target_generation=?
 			JOIN app_platform_review_plans p ON p.id=o.review_plan_id
 			JOIN app_platform_releases rel ON rel.sha256=p.target_release_sha256
 			WHERE r.installation_id=? AND r.action='restore' AND r.managed=1
@@ -129,7 +138,7 @@ func platformWritableUpdateLaunchEligible(e migExec, installation, runtime, epoc
 			AND o.lease_owner IS NULL AND o.lease_until_ms IS NULL AND rp.controller_epoch=r.controller_epoch
 			AND o.controller_epoch=? AND p.controller_epoch=? AND p.action=o.action AND p.consumed_ms IS NOT NULL
 			ORDER BY r.completed_ms DESC,r.id DESC,o.completed_ms DESC,o.id DESC LIMIT 1`,
-			installation, generation, epoch, platformOrdinaryRestorePlanPrefix(),
+			origin, installation, generation, epoch, platformOrdinaryRestorePlanPrefix(),
 			generation, epoch, runtime, epoch, epoch).Scan(&raw, &digest, &targetGeneration, &descriptor, &actionText)
 		planGeneration = targetGeneration
 	}
@@ -197,15 +206,23 @@ func platformWritableUpdateLaunchEligible(e migExec, installation, runtime, epoc
 // restored was the install's: the install's reviewed target runs again, under the roll back's fence, as the active
 // activation of this generation.
 func platformWritableRollbackToInstallEligible(e migExec, installation, runtime, epoch string, generation int64) (bool, error) {
+	origin, chained, err := platformRollbackOrigin(e, installation, epoch, true)
+	if err != nil {
+		return false, err
+	}
+	// Only a chain that ends at the install's own generation restored the install's release.
+	if !chained || origin != 1 {
+		return false, nil
+	}
 	var raw, digest, planID, request string
-	err := e.queryRow(`SELECT p.plan_json,p.plan_sha256,p.id,o.request_sha256
+	err = e.queryRow(`SELECT p.plan_json,p.plan_sha256,p.id,o.request_sha256
 		FROM app_platform_operations r
 		JOIN app_platform_review_plans rp ON rp.id=r.review_plan_id
 		JOIN app_platform_installations i ON i.id=r.installation_id
 		JOIN app_platform_operations o ON o.installation_id=r.installation_id
 		JOIN app_platform_review_plans p ON p.id=o.review_plan_id
 		WHERE r.installation_id=? AND r.action='restore' AND r.managed=1
-		AND r.source_generation=1 AND r.target_generation=? AND r.stage='complete'
+		AND r.target_generation=? AND r.stage='complete'
 		AND r.completed_ms IS NOT NULL AND r.error_code IS NULL
 		AND r.lease_owner IS NULL AND r.lease_until_ms IS NULL
 		AND r.fence=i.control_fence AND r.controller_epoch=?

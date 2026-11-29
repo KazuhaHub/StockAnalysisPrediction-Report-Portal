@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -258,8 +259,15 @@ func TestCapabilitySnapshotAfterARollbackReadsTheRestoredOperation(t *testing.T)
 // update leaves.
 func seedRollbackOnto(t *testing.T, s *Server, update string) (installation, restore string) {
 	t.Helper()
+	return seedRollbackOntoAt(t, s, update, 7501)
+}
+
+// seedRollbackOntoAt is seedRollbackOnto with its own fixture ids, so roll backs can be chained: restoring the
+// generation an earlier roll back landed on is a roll back of a roll back.
+func seedRollbackOntoAt(t *testing.T, s *Server, update string, base int) (installation, restore string) {
+	t.Helper()
 	installation = scalar[string](t, s.st, `SELECT installation_id FROM app_platform_operations WHERE id=?`, update)
-	plan, restore := platformFixtureID(7501), platformFixtureID(7502)
+	plan, restore := platformFixtureID(base), platformFixtureID(base+1)
 	raw := `{"format":"` + platformManagedRestoreFormat + `","installation_id":"` + installation + `"}`
 	mustExec(t, s.st, `INSERT INTO app_platform_review_plans(id,installation_id,app_id,publisher_id,action,source_release_sha256,target_release_sha256,installation_revision,policy_revision,trust_revision,controller_epoch,actor_scope,username,account_created,account_generation,authority_fingerprint,plan_sha256,plan_json,expires_ms,consumed_ms,created_ms,updated_ms)
 		SELECT ?,installation_id,app_id,publisher_id,'restore',target_release_sha256,target_release_sha256,installation_revision,policy_revision,trust_revision,controller_epoch,actor_scope,username,account_created,account_generation,authority_fingerprint,?,?,expires_ms,consumed_ms,created_ms,updated_ms
@@ -269,7 +277,7 @@ func seedRollbackOnto(t *testing.T, s *Server, update string) (installation, res
 		FROM app_platform_operations WHERE id=?`, restore, plan, platformDigest([]byte(restore)), platformDigest([]byte(plan)), update)
 	mustExec(t, s.st, `INSERT INTO app_platform_operation_effects(effect_id,operation_id,stage,effect_number,kind,payload_sha256,runtime_id,controller_epoch,admitted_fence,observed_fence,state,receipt_json,created_ms,updated_ms)
 		SELECT ?,?,stage,effect_number,kind,payload_sha256,runtime_id,controller_epoch,admitted_fence+1,observed_fence+1,state,receipt_json,created_ms,updated_ms
-		FROM app_platform_operation_effects WHERE operation_id=? AND stage='activate' AND state='applied'`, platformFixtureID(7503), restore, update)
+		FROM app_platform_operation_effects WHERE operation_id=? AND stage='activate' AND state='applied'`, platformFixtureID(base+2), restore, update)
 	mustExec(t, s.st, `UPDATE app_platform_installations SET generation=generation+1,control_fence=control_fence+1 WHERE id=?`, installation)
 	mustExec(t, s.st, `UPDATE app_platform_activations SET generation=generation+1 WHERE installation_id=? AND state='active'`, installation)
 	return installation, restore
@@ -312,5 +320,164 @@ func TestDirectoryOpensAnInstallationRolledBackPastACompletedUpdate(t *testing.T
 				t.Fatalf("eligible=%v, want %v: %v", ok, refusal == "", err)
 			}
 		})
+	}
+}
+
+// updatedAndOpenedFixture is an installation whose completed update opens from the directory.
+func updatedAndOpenedFixture(t *testing.T) (s *Server, update, runtime, epoch string) {
+	t.Helper()
+	s, lease, intent, endpoint, obs := platformWritableUpdateStartRegistrationCommitFixture(t, false)
+	next, err := s.commitPlatformUpdateStartRegistration(context.Background(), lease, intent, endpoint, obs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, boot := platformUpdateStartBootFixture(t, s, next, endpoint)
+	t.Cleanup(func() { applied.registration.Close() })
+	if _, err := s.commitPlatformUpdateStartActivation(context.Background(), next, applied, boot); err != nil {
+		t.Fatal(err)
+	}
+	runtime = scalar[string](t, s.st, `SELECT runtime_id FROM app_platform_installations WHERE id=?`, lease.installationID)
+	if ok, err := platformWritableLaunchEligible(s.st.poolExec(), lease.installationID, runtime, lease.controllerEpoch); err != nil || !ok {
+		t.Fatalf("fixture: the updated installation is not eligible: %v", err)
+	}
+	return s, lease.id, runtime, lease.controllerEpoch
+}
+
+// rollBackChain records n ordinary roll backs, each restoring the generation the one before it landed on, and returns
+// their operation ids oldest first.
+func rollBackChain(t *testing.T, s *Server, update string, n int) (installation string, restores []string) {
+	t.Helper()
+	from := update
+	for i := 0; i < n; i++ {
+		var restore string
+		installation, restore = seedRollbackOntoAt(t, s, from, 8000+10*i)
+		restores = append(restores, restore)
+		from = restore
+	}
+	return installation, restores
+}
+
+// A roll back of a roll back, and a roll back of that, still open from the directory: the chain is followed back to
+// the completed update whose release they restored.
+func TestDirectoryOpensAfterChainedRollbacks(t *testing.T) {
+	t.Parallel()
+	for _, hops := range []int{1, 2, 3, platformRollbackChainBound} {
+		t.Run(strconv.Itoa(hops)+" hops", func(t *testing.T) {
+			t.Parallel()
+			s, update, runtime, epoch := updatedAndOpenedFixture(t)
+			installation, _ := rollBackChain(t, s, update, hops)
+			if ok, err := platformWritableLaunchEligible(s.st.poolExec(), installation, runtime, epoch); err != nil || !ok {
+				t.Fatalf("not eligible after %d chained roll backs: %v", hops, err)
+			}
+		})
+	}
+}
+
+// A chain that is broken, ambiguous, unsettled, or longer than the bound opens nothing, and so does a chain whose
+// newest roll back is not the installation's fence or whose release is not the active one.
+func TestDirectoryRefusesABrokenRollbackChain(t *testing.T) {
+	t.Parallel()
+	for _, refusal := range []string{"middle not activated", "middle failed", "middle unconsumed", "middle is a resume", "middle skips a generation", "middle ambiguous", "chain too long", "newest fence", "newest not activated", "other release", "origin gone", "origin failed"} {
+		t.Run(refusal, func(t *testing.T) {
+			t.Parallel()
+			s, update, runtime, epoch := updatedAndOpenedFixture(t)
+			hops := 3
+			if refusal == "chain too long" {
+				hops = platformRollbackChainBound + 1
+			}
+			installation, restores := rollBackChain(t, s, update, hops)
+			middle := restores[1]
+			switch refusal {
+			case "middle not activated":
+				mustExec(t, s.st, `DELETE FROM app_platform_operation_effects WHERE operation_id=?`, middle)
+			case "middle failed":
+				mustExec(t, s.st, `UPDATE app_platform_operations SET error_code='failed' WHERE id=?`, middle)
+			case "middle unconsumed":
+				mustExec(t, s.st, `UPDATE app_platform_review_plans SET consumed_ms=NULL WHERE id=(SELECT review_plan_id FROM app_platform_operations WHERE id=?)`, middle)
+			case "middle is a resume":
+				mustExec(t, s.st, `UPDATE app_platform_review_plans SET plan_json=? WHERE id=(SELECT review_plan_id FROM app_platform_operations WHERE id=?)`, `{"format":"`+platformRestoreResumeFormat+`","installation_id":"`+installation+`"}`, middle)
+			case "middle skips a generation":
+				// The middle link names the update's generation directly, skipping the first roll back's: the walk
+				// would still end at the update, so only an explicit step check refuses it.
+				mustExec(t, s.st, `UPDATE app_platform_operations SET source_generation=source_generation-1 WHERE id=?`, middle)
+			case "middle ambiguous":
+				// A second completed roll back onto the same generation: which one restored it is not known. The
+				// seeding moved the installation on, so it is put back where the chain ends.
+				seedRollbackOntoAt(t, s, restores[0], 9010)
+				mustExec(t, s.st, `UPDATE app_platform_installations SET generation=generation-1,control_fence=control_fence-1 WHERE id=?`, installation)
+				mustExec(t, s.st, `UPDATE app_platform_activations SET generation=generation-1 WHERE installation_id=? AND state='active'`, installation)
+			case "newest fence":
+				mustExec(t, s.st, `UPDATE app_platform_installations SET control_fence=control_fence+1 WHERE id=?`, installation)
+			case "newest not activated":
+				mustExec(t, s.st, `DELETE FROM app_platform_operation_effects WHERE operation_id=?`, restores[len(restores)-1])
+			case "other release":
+				mustExec(t, s.st, `UPDATE app_platform_activations SET release_sha256=(SELECT p.target_release_sha256 FROM app_platform_operations o JOIN app_platform_review_plans p ON p.id=o.review_plan_id WHERE o.installation_id=? AND o.action='install') WHERE installation_id=? AND state='active'`, installation, installation)
+			case "origin gone":
+				mustExec(t, s.st, `UPDATE app_platform_operations SET target_generation=target_generation+100 WHERE id=?`, update)
+			case "origin failed":
+				mustExec(t, s.st, `UPDATE app_platform_operations SET error_code='failed' WHERE id=?`, update)
+			}
+			ok, err := platformWritableLaunchEligible(s.st.poolExec(), installation, runtime, epoch)
+			if err != nil || ok {
+				t.Fatalf("eligible=%v after %s: %v", ok, refusal, err)
+			}
+		})
+	}
+}
+
+// After a roll back of a roll back the capability rows are still judged against the operation that completed the
+// generation the chain restored, and a broken link leaves no source.
+func TestCapabilitySnapshotFollowsChainedRollbacks(t *testing.T) {
+	t.Parallel()
+	for _, broken := range []bool{false, true} {
+		t.Run("broken="+strconv.FormatBool(broken), func(t *testing.T) {
+			t.Parallel()
+			f := unstartedUpdateFixture(t, false)
+			h := newMigrationHTTP(t, f)
+			rollBackFailedOverHTTP(t, f, h, f.op)
+			s := f.s
+			installation := f.lease.installationID
+			first := scalar[string](t, s.st, `SELECT id FROM app_platform_operations WHERE installation_id=? AND action='restore' AND stage='complete'`, installation)
+			_, second := seedRollbackOntoAt(t, s, first, 8000)
+			seedRollbackOntoAt(t, s, second, 8010)
+			install := scalar[string](t, s.st, `SELECT id FROM app_platform_operations WHERE installation_id=? AND action='install'`, installation)
+			epoch := scalar[string](t, s.st, `SELECT controller_epoch FROM app_platform_installations WHERE id=?`, installation)
+			release := scalar[string](t, s.st, `SELECT p.target_release_sha256 FROM app_platform_operations o JOIN app_platform_review_plans p ON p.id=o.review_plan_id WHERE o.id=?`, install)
+			mustExec(t, s.st, `UPDATE app_platform_operations SET action='update' WHERE id=?`, install)
+			if broken {
+				mustExec(t, s.st, `DELETE FROM app_platform_operation_effects WHERE operation_id=?`, second)
+				if _, _, _, _, err := platformCapabilitySnapshotSource(s.st.poolExec(), installation, epoch, release); err == nil {
+					t.Fatal("a chain with a broken link still has a snapshot source")
+				}
+				return
+			}
+			planID, _, _, action, err := platformCapabilitySnapshotSource(s.st.poolExec(), installation, epoch, release)
+			if err != nil || action != "update" || planID != scalar[string](t, s.st, `SELECT review_plan_id FROM app_platform_operations WHERE id=?`, install) {
+				t.Fatalf("the snapshot source after chained roll backs is %q %q: %v", planID, action, err)
+			}
+		})
+	}
+}
+
+// The install's own release opens again after a roll back of a roll back: expectRolledBack holds at the real first
+// roll back, and the directory follows the seeded second one (a later update that failed and was rolled back
+// restores the generation the first roll back produced) back to the install. A broken link refuses.
+func TestDirectoryOpensTheInstallsReleaseAfterARollbackOfARollback(t *testing.T) {
+	t.Parallel()
+	f := unstartedUpdateFixture(t, false)
+	h := newMigrationHTTP(t, f)
+	rollBackFailedOverHTTP(t, f, h, f.op)
+	expectRolledBack(t, f, h)
+	installation := f.lease.installationID
+	first := scalar[string](t, f.s.st, `SELECT id FROM app_platform_operations WHERE installation_id=? AND action='restore' AND stage='complete'`, installation)
+	_, second := seedRollbackOntoAt(t, f.s, first, 8000)
+	runtime := scalar[string](t, f.s.st, `SELECT runtime_id FROM app_platform_installations WHERE id=?`, installation)
+	epoch := scalar[string](t, f.s.st, `SELECT controller_epoch FROM app_platform_installations WHERE id=?`, installation)
+	if ok, err := platformWritableLaunchEligible(f.s.st.poolExec(), installation, runtime, epoch); err != nil || !ok {
+		t.Fatalf("the install's release does not open after a roll back of a roll back: %v", err)
+	}
+	mustExec(t, f.s.st, `DELETE FROM app_platform_operation_effects WHERE operation_id=?`, first)
+	if ok, err := platformWritableLaunchEligible(f.s.st.poolExec(), installation, runtime, epoch); err != nil || ok {
+		t.Fatalf("a broken link (%s) still opens: eligible=%v err=%v", second, ok, err)
 	}
 }
