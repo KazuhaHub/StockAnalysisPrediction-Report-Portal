@@ -88,6 +88,9 @@ type Server struct {
 	// platformSettleStart is the runner seam of the settlement of an orphaned update-start; nil selects the
 	// transport.
 	platformSettleStart platformSettleStartRunner
+	// autoRollback is the position the automatic roll back's candidate scan rotates from, and the updates it has
+	// already said it skipped (logged once each).
+	autoRollback platformAutoRollbackState
 	// platformObserveRuntime and platformRecoveryTarget are the runner seams of recovery enrollment
 	// and of the resume review; nil selects the local socket. Neither accepts anything a request
 	// carries: both read what the runner itself reports.

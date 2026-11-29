@@ -57,6 +57,8 @@ export type Settings = {
   recovery: { count: number; state?: string; pending: boolean; points: RecoveryPoint[] }
   configuration_gaps: string[]
   repair_eligible: boolean
+  /** A verified recovery point can be rolled back to (the installation is enabled and in recovery). */
+  rollback_eligible: boolean
   resolve_keep_data_eligible?: boolean
   quota_raise_eligible?: boolean
   import_eligible?: boolean

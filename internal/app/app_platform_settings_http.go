@@ -86,7 +86,12 @@ type platformInstallationSettings struct {
 	Recovery             platformSettingsRecovery     `json:"recovery"`
 	ConfigurationGaps    []string                     `json:"configuration_gaps"`
 	RepairEligible       bool                         `json:"repair_eligible"`
-	AdminPage            bool                         `json:"admin_page"` // the release declares admin_routes (doc 191)
+	// RollbackEligible is true when a roll back to a verified recovery point is offered: the installation is enabled and
+	// in recovery with a restorable point. A repair cannot succeed from there, so it is not offered alongside.
+	RollbackEligible bool `json:"rollback_eligible"`
+	// rollbackWithholdsRepair is set when the offered roll back is of an update whose failure a repair cannot resolve.
+	rollbackWithholdsRepair bool
+	AdminPage               bool `json:"admin_page"` // the release declares admin_routes (doc 191)
 	// ResolveKeepDataEligible is true when the installation's one unresolved operation is a failed import, enable or
 	// repair whose data can be accepted as it is. The review asks the runner before it is offered for confirmation.
 	ResolveKeepDataEligible bool `json:"resolve_keep_data_eligible"`
@@ -508,6 +513,22 @@ func (s *Server) platformInstallationSettings(session platformActorSession, inst
 				return err
 			}
 			rows.Close()
+			// The console check above is only a precheck: a point is offered for roll back when the admission the
+			// review runs would accept it, and a repair is withheld only when that roll back is the failed update's own.
+			for i := range result.Recovery.Points {
+				point := &result.Recovery.Points[i]
+				if !point.RestoreEligible {
+					continue
+				}
+				admissible, repairResolves := s.platformRollbackAdmissible(e, installation, point.ID, control)
+				point.RestoreEligible = admissible
+				if admissible {
+					result.RollbackEligible = true
+					if !repairResolves {
+						result.rollbackWithholdsRepair = true
+					}
+				}
+			}
 		}
 		// A failed import, enable or repair of an installation whose latest lifecycle operation is its install leaves it
 		// at the install's own generation, below the disable's: a repair is reviewed from there as well.
@@ -529,6 +550,12 @@ func (s *Server) platformInstallationSettings(session platformActorSession, inst
 						result.Phase == "recovery_required" ||
 						result.Phase == "review_required"))) {
 			result.RepairEligible = true
+		}
+		// A failed update leaves the installation enabled and in recovery with its checkpoint: the way back is the roll
+		// back, and a repair from that state cannot succeed, so it is not offered next to it. An ending at the snapshot
+		// stage is the repair's own (it resolves it), and when the roll back's admission is unsure both are offered.
+		if result.rollbackWithholdsRepair && result.DesiredState == "enabled" && result.Phase == "recovery_required" {
+			result.RepairEligible = false
 		}
 		if !result.ControlPaused {
 			if _, resolveErr := loadPlatformResolveKeepDataPlan(e, installation, control, false); resolveErr == nil {
@@ -630,4 +657,36 @@ func loadPlatformSettingsServiceEgress(e migExec, installation string) (platform
 		return result, err
 	}
 	return result, nil
+}
+
+// platformRollbackAdmissible is the console's read of the one predicate (platformRollbackFor): it supplies the runtime
+// the candidate load needs. Anything it cannot establish is not admissible, so the roll back is not offered and the
+// repair is not withheld.
+func (s *Server) platformRollbackAdmissible(e migExec, installation, recoverySet string, control platformActorControl) (admissible, repairResolves bool) {
+	dek, err := s.dek()
+	if err != nil {
+		return false, false
+	}
+	runtime, seed, err := s.platformDataRuntimeLocked(e, control.epoch, dek, " FOR SHARE")
+	if err != nil {
+		return false, false
+	}
+	defer clear(seed)
+	return platformRollbackFor(e, installation, recoverySet, runtime, control.nowMS)
+}
+
+// platformRollbackFor is the one predicate for "this recovery set can be rolled back to", read-only: the same candidate
+// load the restore review and its commit run. repairResolves is true when the failed update ended at a checkpoint
+// stage, which a repair resolves: the repair is then not withheld and a refused repair is not redirected to the roll
+// back. The console and the repair refusal both read it, so they cannot disagree.
+func platformRollbackFor(e migExec, installation, recoverySet string, runtime platformRuntimeRegistration, now int64) (admissible, repairResolves bool) {
+	candidate, err := loadPlatformManagedRestoreReviewCandidate(e, installation, recoverySet, runtime, now)
+	if err != nil || candidate.runtimeID != runtime.id {
+		return false, false
+	}
+	var code sql.NullString
+	if err := e.queryRow(`SELECT o.error_code FROM app_platform_operations o JOIN app_platform_recovery_sets r ON r.operation_id=o.id WHERE r.id=?`, recoverySet).Scan(&code); err != nil {
+		return false, false
+	}
+	return true, platformCheckpointRefusalCode(code.String)
 }
