@@ -231,13 +231,13 @@ func (s *Server) createPlatformManagedSameReleaseReviewWithRuntimeContext(
 		source, err := loadPlatformCheckpointSourceForEnableReview(
 			e, expected, runtime, control.nowMS)
 		if err != nil {
-			return platformSameReleaseRefusal(action, "source", err)
+			return platformSameReleaseRefusal(action, "source", err, platformRollbackAvailable(e, installation, runtime, control.nowMS))
 		}
 		plan, revision, err := platformBuildManagedSameReleasePlan(
 			e, installation, target, runtime, source, control.nowMS,
 			action, format)
 		if err != nil {
-			return platformSameReleaseRefusal(action, "plan", err)
+			return platformSameReleaseRefusal(action, "plan", err, platformRollbackAvailable(e, installation, runtime, control.nowMS))
 		}
 		if plan.SourceReleaseSHA256 != plan.TargetReleaseSHA256 ||
 			plan.SourceGeneration+1 != plan.TargetGeneration ||
@@ -1114,12 +1114,41 @@ func platformRepairFromRecovery(desired, phase string) bool {
 // own code, not the generic unavailable one.
 var errAppPlatformRepairUnavailable = errors.New("repair is not available for this installation")
 
-// platformSameReleaseRefusal wraps a review's source or plan failure. Missing or inconsistent evidence (the install
-// or update the review rests on is not what a repair needs) is a refusal the administrator can act on; any other
-// error keeps its own class.
-func platformSameReleaseRefusal(action appplatform.Action, part string, err error) error {
-	if errors.Is(err, errAppPlatformStageEvidence) && action == appplatform.ActionRepair {
-		return fmt.Errorf("%w: managed %s review %s: %v", errAppPlatformRepairUnavailable, action, part, err)
+// platformSameReleaseRefusal wraps a review's source or plan failure. A repair whose evidence is missing or inconsistent
+// while a roll back is available is a refusal the administrator can act on: the roll back is the way back, and the
+// answer says so. Any other failure keeps its own class, so a publisher-trust change, a changed runtime target or a
+// disabled installation answer as they did. Both errors are wrapped, so the inner class survives.
+func platformSameReleaseRefusal(action appplatform.Action, part string, err error, rollbackAvailable bool) error {
+	if action == appplatform.ActionRepair && rollbackAvailable && errors.Is(err, errAppPlatformStageEvidence) {
+		return fmt.Errorf("%w: managed %s review %s: %w", errAppPlatformRepairUnavailable, action, part, err)
 	}
 	return fmt.Errorf("managed %s review %s: %w", action, part, err)
+}
+
+// platformRollbackAvailable reports, read-only, whether the installation is enabled and in recovery with a recovery
+// set whose roll back the review would admit.
+func platformRollbackAvailable(e migExec, installation string, runtime platformRuntimeRegistration, now int64) bool {
+	var desired, phase string
+	if err := e.queryRow(`SELECT desired_state,phase FROM app_platform_installations WHERE id=?`, installation).Scan(&desired, &phase); err != nil ||
+		desired != "enabled" || phase != "recovery_required" {
+		return false
+	}
+	rows, err := e.query(`SELECT id FROM app_platform_recovery_sets WHERE installation_id=? AND state='verified' ORDER BY created_ms DESC,id DESC LIMIT 16`, installation)
+	if err != nil {
+		return false
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	for _, id := range ids {
+		if candidate, err := loadPlatformManagedRestoreReviewCandidate(e, installation, id, runtime, now); err == nil && candidate.runtimeID == runtime.id {
+			return true
+		}
+	}
+	return false
 }
