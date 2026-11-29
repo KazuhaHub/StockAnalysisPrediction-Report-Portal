@@ -411,8 +411,14 @@ func (s *Server) consumePlatformManagedSameReleaseReviewWithRuntimeContext(
 		if err != nil {
 			return err
 		}
+		// The review is rebuilt against the target it recorded once the runner's current target is the same
+		// runtime: sizing the operator changed since is not a change of the plan.
+		var stored platformManagedUpdatePlan
+		if json.Unmarshal([]byte(raw), &stored) != nil || !samePlatformManagedTarget(stored.TargetRuntime, target) {
+			return errAppPlatformPlanChanged
+		}
 		current, revision, err := platformBuildManagedSameReleasePlan(
-			e, installation.String, target, runtime, source,
+			e, installation.String, stored.TargetRuntime, runtime, source,
 			control.nowMS, action, format)
 		if err != nil {
 			return err
@@ -420,8 +426,7 @@ func (s *Server) consumePlatformManagedSameReleaseReviewWithRuntimeContext(
 		if action == appplatform.ActionImportData {
 			// The reviewed archive is part of the plan; the validate stage asks the runner again before anything
 			// is changed.
-			var stored platformManagedUpdatePlan
-			if json.Unmarshal([]byte(raw), &stored) != nil || stored.Import == nil || !stored.Import.valid() {
+			if stored.Import == nil || !stored.Import.valid() {
 				return errAppPlatformPlanChanged
 			}
 			current.Import = stored.Import

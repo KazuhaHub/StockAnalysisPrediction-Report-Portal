@@ -461,7 +461,7 @@ func (s *Server) requestPlatformNetworkSigned(ctx context.Context, session platf
 	}
 	defer i.Close()
 	observed, err := platformReadNetworkRuntime(ctx, e)
-	if err != nil || !validPlatformNetworkRuntimeObservation(observed, i.access.intent.start.writer.runtime, e) || observed.Profile() != i.grant.profile {
+	if err != nil || !validPlatformNetworkRuntimeObservation(observed, i.access.intent.start.writer.runtime, e) || !samePlatformNetworkProfile(observed.Profile(), i.grant.profile) {
 		return broker.HTTPResponse{}, errAppPlatformNetworkUnavailable
 	}
 	proof, err := platformRequestNetwork(ctx, e, i.raw, i.signature, body, i.access.intent.start.writer.authority, func(checkCtx context.Context, c control.NetworkHTTPRequestCommand, nonce string) ([]byte, []byte, error) {
@@ -525,7 +525,7 @@ func (s *Server) requestPlatformNetworkStream(
 		return broker.HTTPStreamResult{}, errAppPlatformNetworkUnavailable
 	}
 	observed, err := platformReadNetworkRuntime(ctx, *e)
-	if err != nil || !validPlatformNetworkRuntimeObservation(observed, i.access.intent.start.writer.runtime, *e) || observed.Profile() != i.grant.profile {
+	if err != nil || !validPlatformNetworkRuntimeObservation(observed, i.access.intent.start.writer.runtime, *e) || !samePlatformNetworkProfile(observed.Profile(), i.grant.profile) {
 		return broker.HTTPStreamResult{}, errAppPlatformNetworkUnavailable
 	}
 	proof, err := platformRequestNetworkStream(ctx, *e, i.raw, i.signature, body, i.access.intent.start.writer.authority, func(checkCtx context.Context, c control.NetworkHTTPRequestCommand, nonce string) ([]byte, []byte, error) {

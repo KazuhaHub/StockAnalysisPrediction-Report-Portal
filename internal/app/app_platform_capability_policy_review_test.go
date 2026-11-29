@@ -407,7 +407,7 @@ func testPlatformCapabilityConsumeRefusals(t *testing.T, pg bool) {
 			mustExec(t, s.st, `UPDATE app_platform_publishers SET revision=revision+1 WHERE id=?`, plan.Plan.PublisherID)
 		}, errAppPlatformPlanChanged},
 		{"profile drift", func(t *testing.T, s *Server, _ platformActorSession, _ string, _ platformCapabilityPolicyResult, r *platformCapabilityRunner) {
-			r.set(func(o *platformCapabilityObservation) { o.Network.ActiveRequests++ })
+			r.set(func(o *platformCapabilityObservation) { o.Network.MaxStreamBytes++ })
 		}, errAppPlatformPlanChanged},
 		{"managed profile drift", func(t *testing.T, s *Server, _ platformActorSession, _ string, _ platformCapabilityPolicyResult, r *platformCapabilityRunner) {
 			r.set(func(o *platformCapabilityObservation) { o.Managed.RootInode = "999" })

@@ -163,6 +163,7 @@ func (w *platformInstallScheduler) tick(parent context.Context) error {
 		}
 		if err := probe(ctx); err != nil {
 			w.health.unreachable("app-platform scheduler")
+			w.steps = platformStepLog{}
 			w.publish("runner_unreachable", w.active.id, w.active.snapshot.Stage)
 			w.keepLeaseWhileDown(ctx)
 			return err
@@ -399,6 +400,7 @@ func (w *platformInstallScheduler) tick(parent context.Context) error {
 		// The runner could not be reached: nothing was sent, so this is not a verdict and spends
 		// no attempt. The operation keeps its lease and the tick backs off until it answers.
 		w.health.unreachable("app-platform scheduler")
+		w.steps = platformStepLog{}
 		w.publish("runner_unreachable", w.active.id, w.active.snapshot.Stage)
 		return err
 	}
@@ -580,8 +582,6 @@ func platformAttemptFoundRunnerDown(ctx context.Context, err error, witness *tra
 	return platformRunnerUnreachable(err) || witness.Seen()
 }
 
-// idleUnreachable records an idle step's failure as an unreachable runner when it is one, so the
-// step's own per-item logging stays quiet and the tick backs off.
 // logStep logs an idle sweep's failure when it starts, changes or clears, never once per tick.
 func (w *platformInstallScheduler) logStep(step string, err error) {
 	if line, ok := w.steps.report(step, err); ok {
@@ -589,11 +589,14 @@ func (w *platformInstallScheduler) logStep(step string, err error) {
 	}
 }
 
+// idleUnreachable records an idle step's failure as an unreachable runner when it is one, so the
+// step's own per-item logging stays quiet and the tick backs off.
 func (w *platformInstallScheduler) idleUnreachable(ctx context.Context, err error) bool {
 	if !platformRunnerDown(ctx, err) {
 		return false
 	}
 	w.health.unreachable("app-platform scheduler")
+	w.steps = platformStepLog{}
 	w.publish("runner_unreachable", "", "")
 	return true
 }

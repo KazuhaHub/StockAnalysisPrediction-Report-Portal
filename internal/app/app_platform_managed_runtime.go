@@ -53,7 +53,20 @@ func samePlatformManagedTarget(a, b *platformManagedInstallTarget) bool {
 	}
 	x, y := *a, *b
 	x.Profile.Capacity, y.Profile.Capacity = transport.ManagedRuntimeCapacity{}, transport.ManagedRuntimeCapacity{}
+	x.NetworkProfile, y.NetworkProfile = withoutNetworkSizing(x.NetworkProfile), withoutNetworkSizing(y.NetworkProfile)
 	return x == y
+}
+
+// withoutNetworkSizing blanks the two network pool sizes the operator tunes in the runner's configuration
+// (network_active, network_entries). Every other field is a protocol limit and stays part of identity.
+func withoutNetworkSizing(p transport.NetworkRuntimeProfile) transport.NetworkRuntimeProfile {
+	p.ActiveRequests, p.CacheEntries = 0, 0
+	return p
+}
+
+// samePlatformNetworkProfile compares network runtime profiles by identity, ignoring the pool sizing.
+func samePlatformNetworkProfile(a, b transport.NetworkRuntimeProfile) bool {
+	return withoutNetworkSizing(a) == withoutNetworkSizing(b)
 }
 func validPlatformManagedRuntimeObservation(o platformManagedRuntimeObserved, r platformRuntimeRegistration, e platformRuntimeEndpoint) bool {
 	if o == nil {

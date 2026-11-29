@@ -75,7 +75,7 @@ func TestPlatformManagedTargetIdentityStillConflicts(t *testing.T) {
 		"execution ready": func(p *platformManagedInstallTarget) { p.Profile.ExecutionReady = true },
 		"network policy":  func(p *platformManagedInstallTarget) { p.NetworkPolicy = "q" },
 		"stream policy":   func(p *platformManagedInstallTarget) { p.NetworkStreamPolicy = "t" },
-		"network profile": func(p *platformManagedInstallTarget) { p.NetworkProfile.ActiveRequests++ },
+		"network profile": func(p *platformManagedInstallTarget) { p.NetworkProfile.MaxStreamBytes++ },
 	} {
 		fresh := capacityIdentityTarget()
 		edit(&fresh)
