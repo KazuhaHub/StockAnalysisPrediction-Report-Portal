@@ -520,11 +520,11 @@ func (s *Server) platformInstallationSettings(session platformActorSession, inst
 				if !point.RestoreEligible {
 					continue
 				}
-				admissible, update := s.platformRollbackAdmissible(e, installation, point.ID, control)
+				admissible, repairResolves := s.platformRollbackAdmissible(e, installation, point.ID, control)
 				point.RestoreEligible = admissible
 				if admissible {
 					result.RollbackEligible = true
-					if !platformCheckpointRefusalCode(update) {
+					if !repairResolves {
 						result.rollbackWithholdsRepair = true
 					}
 				}
@@ -659,27 +659,34 @@ func loadPlatformSettingsServiceEgress(e migExec, installation string) (platform
 	return result, nil
 }
 
-// platformRollbackAdmissible reports, read-only, whether the roll back to the recovery set would be admitted: the
-// same candidate load the review and its commit run. It also returns the failed update's error code. Anything it
-// cannot establish (no runtime, no key, a refusal) is not admissible: the roll back is then not offered, and the
+// platformRollbackAdmissible is the console's read of the one predicate (platformRollbackFor): it supplies the runtime
+// the candidate load needs. Anything it cannot establish is not admissible, so the roll back is not offered and the
 // repair is not withheld.
-func (s *Server) platformRollbackAdmissible(e migExec, installation, recoverySet string, control platformActorControl) (bool, string) {
+func (s *Server) platformRollbackAdmissible(e migExec, installation, recoverySet string, control platformActorControl) (admissible, repairResolves bool) {
 	dek, err := s.dek()
 	if err != nil {
-		return false, ""
+		return false, false
 	}
 	runtime, seed, err := s.platformDataRuntimeLocked(e, control.epoch, dek, " FOR SHARE")
 	if err != nil {
-		return false, ""
+		return false, false
 	}
 	defer clear(seed)
-	candidate, err := loadPlatformManagedRestoreReviewCandidate(e, installation, recoverySet, runtime, control.nowMS)
+	return platformRollbackFor(e, installation, recoverySet, runtime, control.nowMS)
+}
+
+// platformRollbackFor is the one predicate for "this recovery set can be rolled back to", read-only: the same candidate
+// load the restore review and its commit run. repairResolves is true when the failed update ended at a checkpoint
+// stage, which a repair resolves: the repair is then not withheld and a refused repair is not redirected to the roll
+// back. The console and the repair refusal both read it, so they cannot disagree.
+func platformRollbackFor(e migExec, installation, recoverySet string, runtime platformRuntimeRegistration, now int64) (admissible, repairResolves bool) {
+	candidate, err := loadPlatformManagedRestoreReviewCandidate(e, installation, recoverySet, runtime, now)
 	if err != nil || candidate.runtimeID != runtime.id {
-		return false, ""
+		return false, false
 	}
 	var code sql.NullString
 	if err := e.queryRow(`SELECT o.error_code FROM app_platform_operations o JOIN app_platform_recovery_sets r ON r.operation_id=o.id WHERE r.id=?`, recoverySet).Scan(&code); err != nil {
-		return false, ""
+		return false, false
 	}
-	return true, code.String
+	return true, platformCheckpointRefusalCode(code.String)
 }

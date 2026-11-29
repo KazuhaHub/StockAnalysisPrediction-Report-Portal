@@ -70,7 +70,7 @@ func (s *Server) platformAutoRollbackCandidates(ctx context.Context) ([]platform
 			AND i.desired_state='enabled' AND i.phase='recovery_required'
 			AND o.controller_epoch=(SELECT v FROM meta WHERE k='app_platform_controller_epoch') AND i.controller_epoch=o.controller_epoch
 			AND NOT EXISTS (SELECT 1 FROM app_platform_operations n WHERE n.installation_id=o.installation_id AND n.id<>o.id
-				AND n.action<>'install' AND (n.created_ms>o.created_ms OR (n.created_ms=o.created_ms AND n.id>o.id)))
+				AND (n.created_ms>o.created_ms OR (n.created_ms=o.created_ms AND n.id>o.id)))
 			AND NOT EXISTS (SELECT 1 FROM app_platform_operation_effects f WHERE f.operation_id=o.id AND (f.stage='recovered' OR (f.stage='migrate' AND f.effect_number=2)))
 			AND EXISTS (SELECT 1 FROM app_platform_recovery_sets r WHERE r.operation_id=o.id AND r.state='verified')
 			ORDER BY o.completed_ms,o.id LIMIT ?`, platformUpdateRecoveryCode, afterMS, afterMS, afterID, platformAutoRollbackBatch)
@@ -130,17 +130,16 @@ func (s *Server) autoRollBackUnstartedUpdates(ctx context.Context) (int, error) 
 }
 
 // platformPlanActorAuthorised reports whether the account that reviewed the failed update is still the same
-// administrator: present, an admin, active, the same account (creation time) and generation. The roll back is
-// admitted under the update's own authority only while it holds.
-func platformPlanActorAuthorised(e migExec, username, created string, generation int64) bool {
-	var role, createdAt string
-	var active int
-	if err := e.queryRow(`SELECT COALESCE(role,'user'),COALESCE(created_at,''),COALESCE(active,1) FROM users WHERE username=?`, username).
-		Scan(&role, &createdAt, &active); err != nil || role != "admin" || active != 1 || createdAt != created {
-		return false
-	}
-	current, err := notificationAccountGeneration(e, username)
-	return err == nil && current == generation
+// administrator, by the rule an install's sponsor is held to: present, an admin, active, not expired, the same account
+// (creation time) and generation. The roll back is admitted under the update's own authority only while it holds.
+func platformPlanActorAuthorised(e migExec, username, created string, generation, now int64) bool {
+	return platformInstallSponsor(e, sql.NullString{String: username, Valid: true}, created, generation, now) == nil
+}
+
+// platformSystemActor is the identity of a roll back the platform submits when the failed update's administrator is
+// unavailable: no account, and a scope, creation marker, generation and authority that name no administrator.
+func platformSystemActor() (scope, created string, generation int64, authority string) {
+	return platformDigest([]byte("portal-system-actor/auto-rollback")), "system", 0, platformDigest([]byte("portal-system-authority/auto-rollback"))
 }
 
 // autoRollBackUnstartedUpdate admits one roll back. Every guard that does not hold returns (false, nil) and
@@ -197,13 +196,14 @@ func (s *Server) autoRollBackUnstartedUpdate(ctx context.Context, update, instal
 		stage != "recovery_required" || updateEpoch != epoch {
 		return false, nil
 	}
-	// The failed update's administrator may be gone, demoted or recreated since. The platform does not act as them
-	// then: the plan is recorded with no account (the schema's own state for a deleted one), and the audit says why.
+	// The failed update's administrator may be gone, demoted, expired or recreated since. The platform does not act as
+	// them then: the plan carries no account and none of that account's scope, generation or authority.
 	actor := "update_administrator"
-	if !username.Valid || !platformPlanActorAuthorised(e, username.String, created, generation) {
+	unavailable := !username.Valid || !platformPlanActorAuthorised(e, username.String, created, generation, now)
+	if unavailable {
 		username = sql.NullString{}
+		scope, created, generation, authority = platformSystemActor()
 		actor = "unavailable"
-		s.autoRollback.logOnce(update, "the administrator of the failed update is no longer authorised; rolling back as the system")
 	}
 	var recoverySet string
 	if err := e.queryRow(`SELECT id FROM app_platform_recovery_sets WHERE operation_id=? AND installation_id=? AND state='verified'`,
@@ -282,6 +282,9 @@ func (s *Server) autoRollBackUnstartedUpdate(ctx context.Context, update, instal
 	}
 	if err := tx.Commit(); err != nil {
 		return false, err
+	}
+	if unavailable {
+		s.autoRollback.logOnce(update, "the administrator of the failed update is no longer authorised; rolled back as the system")
 	}
 	return true, nil
 }

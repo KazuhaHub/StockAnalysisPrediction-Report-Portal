@@ -1126,7 +1126,7 @@ func platformSameReleaseRefusal(action appplatform.Action, part string, err erro
 }
 
 // platformRollbackAvailable reports, read-only, whether the installation is enabled and in recovery with a recovery
-// set whose roll back the review would admit.
+// set whose roll back the review would admit and that a repair cannot resolve instead (platformRollbackFor).
 func platformRollbackAvailable(e migExec, installation string, runtime platformRuntimeRegistration, now int64) bool {
 	var desired, phase string
 	if err := e.queryRow(`SELECT desired_state,phase FROM app_platform_installations WHERE id=?`, installation).Scan(&desired, &phase); err != nil ||
@@ -1146,7 +1146,7 @@ func platformRollbackAvailable(e migExec, installation string, runtime platformR
 	}
 	rows.Close()
 	for _, id := range ids {
-		if candidate, err := loadPlatformManagedRestoreReviewCandidate(e, installation, id, runtime, now); err == nil && candidate.runtimeID == runtime.id {
+		if admissible, repairResolves := platformRollbackFor(e, installation, id, runtime, now); admissible && !repairResolves {
 			return true
 		}
 	}

@@ -27,6 +27,9 @@ func unstartedUpdateFixture(t *testing.T, pg bool) *settleFixture {
 	if n := scalar[int64](t, s.st, `SELECT COUNT(*) FROM app_platform_operation_effects WHERE operation_id=? AND stage='start'`, lease.id); n != 0 {
 		t.Fatal("fixture: the update has a start effect")
 	}
+	// The install precedes the update, the only order production produces; the fixture builds them the other way round.
+	mustExec(t, s.st, `UPDATE app_platform_operations SET created_ms=(SELECT created_ms FROM app_platform_operations WHERE id=?)-1000
+		WHERE installation_id=? AND action='install'`, lease.id, lease.installationID)
 	return &settleFixture{s: s, lease: lease, endpoint: endpoint, fake: fake, op: lease.id}
 }
 

@@ -41,12 +41,14 @@ func TestAutoRollbackDoesNotImpersonateAnUnavailableAdministrator(t *testing.T) 
 	for name, mutate := range map[string]string{
 		"plan account removed": `UPDATE app_platform_review_plans SET username=NULL WHERE id=(SELECT review_plan_id FROM app_platform_operations WHERE id=?)`,
 		"account demoted":      `UPDATE users SET role='user' WHERE username=(SELECT p.username FROM app_platform_operations o JOIN app_platform_review_plans p ON p.id=o.review_plan_id WHERE o.id=?)`,
+		"account expired":      `UPDATE users SET expires_at='2000-01-01' WHERE username=(SELECT p.username FROM app_platform_operations o JOIN app_platform_review_plans p ON p.id=o.review_plan_id WHERE o.id=?)`,
 		"account deactivated":  `UPDATE users SET active=0 WHERE username=(SELECT p.username FROM app_platform_operations o JOIN app_platform_review_plans p ON p.id=o.review_plan_id WHERE o.id=?)`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := unstartedUpdateFixture(t, false)
 			h := newMigrationHTTP(t, f)
+			updateScope := scalar[string](t, f.s.st, `SELECT actor_scope FROM app_platform_operations WHERE id=?`, f.op)
 			mustExec(t, f.s.st, mutate, f.op)
 			if n, err := f.s.autoRollBackUnstartedUpdates(context.Background()); err != nil || n != 1 {
 				t.Fatalf("admitted %d: %v", n, err)
@@ -59,7 +61,11 @@ func TestAutoRollbackDoesNotImpersonateAnUnavailableAdministrator(t *testing.T) 
 			}
 			restore := scalar[string](t, f.s.st, `SELECT id FROM app_platform_operations WHERE installation_id=? AND action='restore'`, f.lease.installationID)
 			driveClaimedRollBack(t, f, restore)
-			if name != "account deactivated" { // the fixture session itself belongs to that account
+			// No half an identity stays on the plan: nothing of the update administrator's scope, account or authority.
+			if scalar[int](t, f.s.st, `SELECT COUNT(*) FROM app_platform_review_plans p JOIN app_platform_operations o ON o.review_plan_id=p.id WHERE o.action='restore' AND p.account_created='system' AND p.account_generation=0 AND o.actor_scope=p.actor_scope AND p.actor_scope<>?`, updateScope) != 1 {
+				t.Fatal("the plan keeps part of the administrator's identity")
+			}
+			if name != "account deactivated" && name != "account expired" { // the fixture session itself belongs to that account
 				expectRolledBack(t, f, h)
 			}
 		})

@@ -151,7 +151,29 @@ func TestRepairIsNotWithheldForACheckpointRefusal(t *testing.T) {
 	f := failedStartedUpdate(t)
 	mustExec(t, f.s.st, `UPDATE app_platform_operations SET error_code='checkpoint_incomplete' WHERE id=?`, f.op)
 	settings := consoleSettings(t, f)
-	if settings.RollbackEligible && !settings.RepairEligible {
+	if !settings.RollbackEligible {
+		t.Fatal("fixture: the roll back is not admissible, so the check below proves nothing")
+	}
+	if !settings.RepairEligible {
 		t.Fatal("the repair is withheld for an ending the repair resolves")
+	}
+	// The repair refusal reads the same predicate: it does not redirect to a roll back the console does not withhold
+	// the repair for.
+	dek, err := f.s.dek()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := f.s.st.poolExec()
+	runtime, seed, err := f.s.platformDataRuntime(e, scalar[string](t, f.s.st, `SELECT controller_epoch FROM app_platform_installations WHERE id=?`, f.lease.installationID), dek)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(seed)
+	now, _ := platformDatabaseNow(e)
+	if admissible, resolves := platformRollbackFor(e, f.lease.installationID, recoverySetOf(t, f.s, f.op), runtime, now); !admissible || !resolves {
+		t.Fatalf("fixture: admissible=%v repairResolves=%v", admissible, resolves)
+	}
+	if platformRollbackAvailable(e, f.lease.installationID, runtime, now) {
+		t.Fatal("a refused repair is redirected to a roll back the repair resolves instead")
 	}
 }
