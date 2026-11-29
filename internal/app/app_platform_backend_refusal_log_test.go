@@ -3,8 +3,11 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -128,6 +131,19 @@ func TestPlatformBackendRefusalLogged(t *testing.T) {
 		requireNoBackendSecrets(t, logged, secrets...)
 	})
 
+	t.Run("query is not logged", func(t *testing.T) {
+		logged := captureBackendRefusalLog(t)
+		s.platformBackendSend = func(context.Context, platformActorSession, string, platformBackendRequestBinding, string, string, []byte, platformRuntimeEndpoint) (driver.BackendResponse, error) {
+			return driver.BackendResponse{}, errors.New("boom")
+		}
+		withQuery := strings.Replace(body, `"path":"/v1/echo"`, `"path":"/v1/echo?token=SECRETQUERY"`, 1)
+		if w := platformBackendHTTPCall(mux, path, cookie, withQuery, nil); w.Code != 404 {
+			t.Fatal("the query request was not refused by the hook", w.Code, w.Body.String())
+		}
+		requireBackendRefusalLine(t, logged, `path="/v1/echo"`, "query=1")
+		requireNoBackendSecrets(t, logged, "SECRETQUERY", "token=")
+	})
+
 	t.Run("untagged send failure", func(t *testing.T) {
 		logged := captureBackendRefusalLog(t)
 		s.platformBackendSend = func(context.Context, platformActorSession, string, platformBackendRequestBinding, string, string, []byte, platformRuntimeEndpoint) (driver.BackendResponse, error) {
@@ -173,6 +189,59 @@ func TestPlatformBackendRefusalLogged(t *testing.T) {
 			t.Fatal("a successful request logged", w.Code, logged.String())
 		}
 	})
+}
+
+// The real gate of the backend's starting operation, not a stand-in: a roll back whose operation is no
+// longer a clean completed one is refused by checkPlatformManagedUpdateBackendRoot, and the log names it.
+func TestPlatformBackendRefusalLogsRealRootGate(t *testing.T) {
+	f := unstartedUpdateFixture(t, false)
+	h := newMigrationHTTP(t, f)
+	rollBackFailedOverHTTP(t, f, h, f.op)
+	expectRolledBack(t, f, h)
+	s := f.s
+	s.platformBackendEndpoint.Store(&f.endpoint)
+	actor := platformManagedFixtureSession(t, s)
+	access, err := s.preparePlatformWritableBackendAccess(context.Background(), actor, f.lease.installationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := platformBackendRequestBinding{Generation: strconv.FormatInt(access.intent.generation, 10), PolicyRevision: strconv.FormatInt(access.policy, 10), ReleaseSHA256: platformDigest(access.intent.start.writer.descriptor)}
+	access.Close()
+	request, _ := json.Marshal(map[string]any{"binding": binding, "method": "POST", "path": "/v1/echo", "body": `{"value":"fixture"}`})
+	path := "/api/app-platform/installations/" + f.lease.installationID + "/backend"
+	call := func() *httptest.ResponseRecorder {
+		return platformBackendHTTPCall(h.mux, path, h.cookie, string(request), nil)
+	}
+
+	// The real gate runs on a genuine rolled back registration. The fixture has no live runner socket, so the
+	// gate refuses at its runner read, as an unreachable or unsafe runner would in production; the log must
+	// name the gate, not the generic send failure.
+	logged := captureBackendRefusalLog(t)
+	w := call()
+	if w.Code != 404 || strings.TrimSpace(w.Body.String()) != "application unavailable" {
+		t.Fatal("the client answer changed", w.Code, w.Body.String())
+	}
+	requireBackendRefusalLine(t, logged, "reason=root_gate", "installation="+f.lease.installationID, "kind=viewer")
+	requireNoBackendSecrets(t, logged, h.cookie, "fixture")
+}
+
+// Access of generation 2 or later without its update start intent is its own refusal, not a binding mismatch.
+func TestPlatformBackendUpdateIntentMissingReason(t *testing.T) {
+	f := unstartedUpdateFixture(t, false)
+	h := newMigrationHTTP(t, f)
+	rollBackFailedOverHTTP(t, f, h, f.op)
+	s := f.s
+	actor := platformManagedFixtureSession(t, s)
+	access, err := s.preparePlatformWritableBackendAccess(context.Background(), actor, f.lease.installationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer access.Close()
+	access.intent.update = nil
+	_, err = s.requestPlatformUpdateStartBackend(context.Background(), actor, f.lease.installationID, nil, "POST", "/v1/echo", []byte(`{}`), f.endpoint, access, nil)
+	if err == nil || platformBackendReasonOf(err, "") != backendReasonUpdateIntentMissing {
+		t.Fatalf("reason %q, error %v", platformBackendReasonOf(err, ""), err)
+	}
 }
 
 func TestPlatformBackendReasonTagging(t *testing.T) {

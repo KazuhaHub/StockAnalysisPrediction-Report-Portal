@@ -5,31 +5,33 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 )
 
 // Reason codes of the backend send path (viewer and admin routes). The browser sees the same opaque
 // answer for most of them; the code names which check refused, so one grep separates them in the log.
 const (
-	backendReasonBadPath            = "bad_path"             // malformed path or installation id
-	backendReasonOrigin             = "origin_denied"        // cross-origin request
-	backendReasonContentType        = "content_type"         // not application/json
-	backendReasonSession            = "session_unavailable"  // cookie, session or account not valid
-	backendReasonBusy               = "busy"                 // request admission budget full
-	backendReasonBadRequest         = "invalid_request"      // body failed the request schema
-	backendReasonAccessUnavailable  = "access_unavailable"   // no current writable-backend access (not ready, not admitted, revoked)
-	backendReasonBindingMismatch    = "binding_mismatch"     // request binding differs from the installed release
-	backendReasonRuntimeUnavailable = "runtime_unavailable"  // no runner endpoint configured
-	backendReasonRegistration       = "registration_invalid" // stored backend registration did not verify
-	backendReasonRootGate           = "root_gate"            // managed-root check of the operation refused
-	backendReasonSigner             = "signer_unavailable"   // registration signer or challenge failed
-	backendReasonHandshake          = "handshake_failed"     // runner handshake failed (runner unreachable or refused)
-	backendReasonHandshakeEvidence  = "handshake_evidence"   // runner handshake answer did not match the registration
-	backendReasonAccessChanged      = "access_changed"       // access changed between the checks of one request
-	backendReasonSign               = "sign_failed"          // request or assertion could not be signed
-	backendReasonRunnerRequest      = "runner_request"       // runner request failed after it may have been sent
-	backendReasonRunnerEvidence     = "runner_evidence"      // runner response did not match what was sent
-	backendReasonSendFailed         = "send_failed"          // any other failure of the send
+	backendReasonBadPath             = "bad_path"              // malformed path or installation id
+	backendReasonOrigin              = "origin_denied"         // cross-origin request
+	backendReasonContentType         = "content_type"          // not application/json
+	backendReasonSession             = "session_unavailable"   // cookie, session or account not valid
+	backendReasonBusy                = "busy"                  // request admission budget full
+	backendReasonBadRequest          = "invalid_request"       // body failed the request schema
+	backendReasonAccessUnavailable   = "access_unavailable"    // no current writable-backend access (not ready, not admitted, revoked)
+	backendReasonBindingMismatch     = "binding_mismatch"      // request binding differs from the installed release
+	backendReasonUpdateIntentMissing = "update_intent_missing" // generation 2+ access without its update start intent
+	backendReasonRuntimeUnavailable  = "runtime_unavailable"   // no runner endpoint configured
+	backendReasonRegistration        = "registration_invalid"  // stored backend registration did not verify
+	backendReasonRootGate            = "root_gate"             // managed-root check of the operation refused
+	backendReasonSigner              = "signer_unavailable"    // registration signer or challenge failed
+	backendReasonHandshake           = "handshake_failed"      // runner handshake failed (runner unreachable or refused)
+	backendReasonHandshakeEvidence   = "handshake_evidence"    // runner handshake answer did not match the registration
+	backendReasonAccessChanged       = "access_changed"        // access changed between the checks of one request
+	backendReasonSign                = "sign_failed"           // request or assertion could not be signed
+	backendReasonRunnerRequest       = "runner_request"        // runner request failed after it may have been sent
+	backendReasonRunnerEvidence      = "runner_evidence"       // runner response did not match what was sent
+	backendReasonSendFailed          = "send_failed"           // any other failure of the send
 )
 
 // platformBackendReasonError tags an error of the send path with the reason code of the check that
@@ -80,6 +82,11 @@ func logPlatformBackendRefusal(r *http.Request, admin bool, method, path, reason
 	if method == "" {
 		method, path = r.Method, "-"
 	}
+	// The app path may carry a query, which can hold a token: log the path alone and only that a query existed.
+	query := 0
+	if i := strings.IndexByte(path, '?'); i >= 0 {
+		path, query = path[:i], 1
+	}
 	text := "-"
 	if err != nil {
 		text = err.Error()
@@ -96,5 +103,5 @@ func logPlatformBackendRefusal(r *http.Request, admin bool, method, path, reason
 	}
 	platformRefusals.last[key] = now
 	platformRefusals.Unlock()
-	log.Printf("WARNING: app platform backend request refused: installation=%s kind=%s method=%s path=%q reason=%s error=%q (repeats are not logged for %s)", installation, kind, method, path, reason, text, platformRefusalLogInterval)
+	log.Printf("WARNING: app platform backend request refused: installation=%s kind=%s method=%s path=%q query=%d reason=%s error=%q (repeats are not logged for %s)", installation, kind, method, path, query, reason, text, platformRefusalLogInterval)
 }

@@ -16,9 +16,10 @@ import (
 
 func (s *Server) requestPlatformUpdateStartBackend(ctx context.Context, session platformActorSession, installation string, binding *platformBackendRequestBinding, method, path string, body []byte, endpoint platformRuntimeEndpoint, initial platformWritableBackendAccess, assert platformBackendAssertionFunc) (driver.BackendResponse, error) {
 	var zero driver.BackendResponse
-	if initial.intent.update == nil ||
-		initial.intent.generation < 2 ||
-		(binding != nil && !binding.matches(initial)) {
+	if initial.intent.update == nil || initial.intent.generation < 2 {
+		return zero, platformBackendReason(backendReasonUpdateIntentMissing, errAppPlatformLaunchUnavailable)
+	}
+	if binding != nil && !binding.matches(initial) {
 		return zero, platformBackendReason(backendReasonBindingMismatch, errAppPlatformLaunchUnavailable)
 	}
 	verified, err := control.VerifyUpdateStartRegistration(
