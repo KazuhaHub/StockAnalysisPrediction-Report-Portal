@@ -534,7 +534,7 @@ func (s *Server) consumePlatformCapabilityPolicyReview(ctx context.Context, sess
 		sameNetworks := len(plan.PrivateNetworks) == 0 && len(obs.Targets.PrivateNetworks) == 0 || reflect.DeepEqual(plan.PrivateNetworks, obs.Targets.PrivateNetworks)
 		if !samePlatformManagedRuntime(obs.Runtime, r) || rt.RuntimeID != r.id || rt.DeploymentID != r.deploymentID || rt.ControllerEpoch != r.controllerEpoch ||
 			rt.BindingRevision != r.revision || rt.ControlRevision != r.controlRevision || rt.Fingerprint != r.fingerprint ||
-			rt.Profile != obs.Managed || rt.NetworkProfile != obs.Network || rt.NetworkStreamPolicy != f.stream ||
+			!samePlatformManagedProfile(rt.Profile, obs.Managed) || rt.NetworkProfile != obs.Network || rt.NetworkStreamPolicy != f.stream ||
 			plan.PrivateNetworksSHA256 != obs.Targets.PrivateNetworksSHA256 || !sameNetworks {
 			return errAppPlatformPlanChanged
 		}

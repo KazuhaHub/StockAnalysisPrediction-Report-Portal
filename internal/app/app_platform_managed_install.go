@@ -269,7 +269,7 @@ func (s *Server) checkPlatformManagedOperationProfiles(ctx context.Context, oper
 		expected.NetworkStreamPolicy = ""
 		expected.NetworkProfile = transport.NetworkRuntimeProfile{}
 	}
-	if *actual != expected {
+	if !samePlatformManagedTarget(actual, &expected) {
 		return errAppPlatformRuntimeConflict
 	}
 	return nil
