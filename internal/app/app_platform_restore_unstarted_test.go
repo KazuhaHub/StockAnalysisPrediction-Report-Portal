@@ -377,7 +377,7 @@ func TestDirectoryOpensAfterChainedRollbacks(t *testing.T) {
 // newest roll back is not the installation's fence or whose release is not the active one.
 func TestDirectoryRefusesABrokenRollbackChain(t *testing.T) {
 	t.Parallel()
-	for _, refusal := range []string{"middle not activated", "middle failed", "middle unconsumed", "middle is a resume", "middle ambiguous", "chain too long", "newest fence", "newest not activated", "other release", "origin gone", "origin failed"} {
+	for _, refusal := range []string{"middle not activated", "middle failed", "middle unconsumed", "middle is a resume", "middle skips a generation", "middle ambiguous", "chain too long", "newest fence", "newest not activated", "other release", "origin gone", "origin failed"} {
 		t.Run(refusal, func(t *testing.T) {
 			t.Parallel()
 			s, update, runtime, epoch := updatedAndOpenedFixture(t)
@@ -396,6 +396,10 @@ func TestDirectoryRefusesABrokenRollbackChain(t *testing.T) {
 				mustExec(t, s.st, `UPDATE app_platform_review_plans SET consumed_ms=NULL WHERE id=(SELECT review_plan_id FROM app_platform_operations WHERE id=?)`, middle)
 			case "middle is a resume":
 				mustExec(t, s.st, `UPDATE app_platform_review_plans SET plan_json=? WHERE id=(SELECT review_plan_id FROM app_platform_operations WHERE id=?)`, `{"format":"`+platformRestoreResumeFormat+`","installation_id":"`+installation+`"}`, middle)
+			case "middle skips a generation":
+				// The middle link names the update's generation directly, skipping the first roll back's: the walk
+				// would still end at the update, so only an explicit step check refuses it.
+				mustExec(t, s.st, `UPDATE app_platform_operations SET source_generation=source_generation-1 WHERE id=?`, middle)
 			case "middle ambiguous":
 				// A second completed roll back onto the same generation: which one restored it is not known. The
 				// seeding moved the installation on, so it is put back where the chain ends.

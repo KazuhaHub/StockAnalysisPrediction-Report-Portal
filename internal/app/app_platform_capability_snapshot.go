@@ -240,7 +240,7 @@ const platformRollbackChainBound = 16
 // roll back the walk continues, until it reaches a generation no roll back produced. That generation is where the
 // install, update or lifecycle operation that originally produced the release completed. It is false when the
 // current generation was not produced by an ordinary roll back, or when any link is missing, ambiguous, unsettled,
-// unactivated, not strictly descending, or the chain is longer than platformRollbackChainBound. The newest link must
+// unactivated, not exactly one generation back, or the chain is longer than platformRollbackChainBound. The newest link must
 // also hold the installation's control fence when requireFence is set; older links are history and cannot.
 // It grants nothing: callers still judge the operation found at the origin.
 func platformRollbackOrigin(e migExec, installation, epoch string, requireFence bool) (int64, bool, error) {
@@ -286,7 +286,7 @@ func platformRollbackOrigin(e migExec, installation, epoch string, requireFence 
 		switch {
 		case len(sources) == 0:
 			return generation, hop > 0, nil
-		case len(sources) > 1 || sources[0] < 1 || sources[0] >= generation:
+		case len(sources) > 1 || sources[0] < 1 || sources[0] != generation-1:
 			return 0, false, nil
 		}
 		generation = sources[0]
