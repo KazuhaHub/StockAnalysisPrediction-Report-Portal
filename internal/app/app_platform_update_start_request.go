@@ -19,42 +19,42 @@ func (s *Server) requestPlatformUpdateStartBackend(ctx context.Context, session 
 	if initial.intent.update == nil ||
 		initial.intent.generation < 2 ||
 		(binding != nil && !binding.matches(initial)) {
-		return zero, errAppPlatformLaunchUnavailable
+		return zero, platformBackendReason(backendReasonBindingMismatch, errAppPlatformLaunchUnavailable)
 	}
 	verified, err := control.VerifyUpdateStartRegistration(
 		initial.intent.raw, initial.intent.signature,
 		initial.intent.start.writer.authority, time.Now().UnixMilli())
 	if err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonRegistration, err)
 	}
 	start := verified.Start().Command()
 	if err := s.checkPlatformManagedUpdateBackendRoot(
 		ctx, start.OperationID, initial.intent.start.writer.runtime,
 		initial.intent.start.writer.authority, endpoint); err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonRootGate, err)
 	}
 	signer, err := initial.intent.registration.Signer("")
 	if err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonSigner, err)
 	}
 	defer clear(signer.Key)
 	challenge, err := signer.NewChallenge(time.Now())
 	if err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonSigner, err)
 	}
 	proof, err := platformHandshakeUpdateStartBackend(
 		ctx, endpoint, *initial.intent.update, challenge)
 	if err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonHandshake, err)
 	}
 	if !validPlatformUpdateStartHandshakeObservation(
 		proof, *initial.intent.update, endpoint, challenge) {
-		return zero, errAppPlatformStageEvidence
+		return zero, platformBackendReason(backendReasonHandshakeEvidence, errAppPlatformStageEvidence)
 	}
 	boot, err := signer.VerifyAnswer(
 		challenge, proof.Evidence().Answer, time.Now())
 	if err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonHandshakeEvidence, err)
 	}
 	var raw, signature []byte
 	var assertion string
@@ -68,16 +68,16 @@ func (s *Server) requestPlatformUpdateStartBackend(ctx context.Context, session 
 				!validPlatformUpdateStartHandshakeObservation(
 					proof, *initial.intent.update, endpoint,
 					challenge) {
-				return errAppPlatformLaunchUnavailable
+				return platformBackendReason(backendReasonAccessChanged, errAppPlatformLaunchUnavailable)
 			}
 			var err error
 			raw, signature, assertion, command, err =
 				signPlatformUpdateStartBackendRequest(
 					a, seed, method, path, body, boot, assert)
-			return err
+			return platformBackendReason(backendReasonSign, err)
 		})
 	if err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonAccessChanged, err)
 	}
 	defer current.Close()
 	defer clear(raw)
@@ -85,24 +85,28 @@ func (s *Server) requestPlatformUpdateStartBackend(ctx context.Context, session 
 		ctx, endpoint, current.intent, raw, signature, body, assertion)
 	if err != nil {
 		return zero, errors.Join(
-			errAppPlatformBackendRequestUncertain, err)
+			errAppPlatformBackendRequestUncertain,
+			platformBackendReason(backendReasonRunnerRequest, err))
 	}
 	if !validPlatformUpdateStartBackendRequestObservation(
 		proofResult, current.intent, endpoint, raw, signature, command) {
-		return zero, errAppPlatformBackendRequestUncertain
+		return zero, platformBackendReason(backendReasonRunnerEvidence, errAppPlatformBackendRequestUncertain)
 	}
 	final, err := s.preparePlatformWritableBackendAccess(
 		ctx, session, installation)
 	if err != nil {
 		return zero, errors.Join(
-			errAppPlatformBackendRequestUncertain, err)
+			errAppPlatformBackendRequestUncertain,
+			platformBackendReason(backendReasonAccessChanged, err))
 	}
 	defer final.Close()
-	if !samePlatformWritableBackendAccess(current, final) ||
-		!validPlatformUpdateStartBackendRequestObservation(
-			proofResult, current.intent, endpoint, raw, signature,
-			command) {
-		return zero, errAppPlatformBackendRequestUncertain
+	if !samePlatformWritableBackendAccess(current, final) {
+		return zero, platformBackendReason(backendReasonAccessChanged, errAppPlatformBackendRequestUncertain)
+	}
+	if !validPlatformUpdateStartBackendRequestObservation(
+		proofResult, current.intent, endpoint, raw, signature,
+		command) {
+		return zero, platformBackendReason(backendReasonRunnerEvidence, errAppPlatformBackendRequestUncertain)
 	}
 	return proofResult.Result().Response, nil
 }

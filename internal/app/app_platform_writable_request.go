@@ -51,7 +51,7 @@ func (b platformBackendRequestBinding) matches(a platformWritableBackendAccess) 
 
 func (s *Server) requestPlatformBoundWritableBackend(ctx context.Context, session platformActorSession, installation string, binding platformBackendRequestBinding, method, path string, body []byte, endpoint platformRuntimeEndpoint) (driver.BackendResponse, error) {
 	if !binding.valid() {
-		return driver.BackendResponse{}, errAppPlatformLaunchUnavailable
+		return driver.BackendResponse{}, platformBackendReason(backendReasonBadRequest, errAppPlatformLaunchUnavailable)
 	}
 	return s.requestPlatformWritableBackendBinding(ctx, session, installation, &binding, method, path, body, endpoint)
 }
@@ -68,7 +68,7 @@ func (s *Server) requestPlatformWritableBackendBinding(ctx context.Context, sess
 func (s *Server) requestPlatformWritableBackendAs(ctx context.Context, session platformActorSession, installation string, binding *platformBackendRequestBinding, method, path string, body []byte, endpoint platformRuntimeEndpoint, assert platformBackendAssertionFunc) (driver.BackendResponse, error) {
 	var zero driver.BackendResponse
 	if !appplatform.ValidBackendRequestRoute(method, path) || len(body) > appplatform.MaxBackendRequestBody || (len(body) > 0 && (method == "GET" || !json.Valid(body))) {
-		return zero, errAppPlatformLaunchUnavailable
+		return zero, platformBackendReason(backendReasonBadRequest, errAppPlatformLaunchUnavailable)
 	}
 	body = bytes.Clone(body)
 	defer clear(body)
@@ -76,12 +76,12 @@ func (s *Server) requestPlatformWritableBackendAs(ctx context.Context, session p
 	defer cancel()
 	initial, err := s.withPlatformWritableBackendAccess(ctx, session, installation, func(a platformWritableBackendAccess, _ []byte) error {
 		if binding != nil && !binding.matches(a) {
-			return errAppPlatformLaunchUnavailable
+			return platformBackendReason(backendReasonBindingMismatch, errAppPlatformLaunchUnavailable)
 		}
 		return nil
 	})
 	if err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonAccessUnavailable, err)
 	}
 	defer initial.Close()
 	if initial.intent.generation >= 2 {
@@ -92,53 +92,53 @@ func (s *Server) requestPlatformWritableBackendAs(ctx context.Context, session p
 	intent := initial.intent
 	verified, err := control.VerifyWritableBackendRegistration(intent.raw, intent.signature, intent.start.writer.authority, time.Now().UnixMilli())
 	if err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonRegistration, err)
 	}
 	if err := s.checkPlatformManagedBackendRoot(ctx, verified.Candidate().Index().OperationID, intent.start.writer.runtime, intent.start.writer.authority, endpoint); err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonRootGate, err)
 	}
 	signer, err := intent.registration.Signer("")
 	if err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonSigner, err)
 	}
 	defer clear(signer.Key)
 	challenge, err := signer.NewChallenge(time.Now())
 	if err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonSigner, err)
 	}
 	bootProof, err := platformHandshakeWritableBackend(ctx, endpoint, intent, challenge)
 	if err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonHandshake, err)
 	}
 	if !validPlatformWritableHandshakeObservation(bootProof, intent, endpoint, challenge) {
-		return zero, errAppPlatformStageEvidence
+		return zero, platformBackendReason(backendReasonHandshakeEvidence, errAppPlatformStageEvidence)
 	}
 	boot, err := signer.VerifyAnswer(challenge, bootProof.Evidence().Answer, time.Now())
 	if err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonHandshakeEvidence, err)
 	}
 	var raw, signature []byte
 	var assertion string
 	var command control.WritableBackendRequestCommand
 	current, err := s.withPlatformWritableBackendAccess(ctx, session, installation, func(a platformWritableBackendAccess, seed []byte) error {
 		if (binding != nil && !binding.matches(a)) || !samePlatformWritableBackendAccess(initial, a) || !validPlatformWritableHandshakeObservation(bootProof, intent, endpoint, challenge) {
-			return errAppPlatformLaunchUnavailable
+			return platformBackendReason(backendReasonAccessChanged, errAppPlatformLaunchUnavailable)
 		}
 		var err error
 		raw, signature, assertion, command, err = signPlatformWritableBackendRequest(a, seed, method, path, body, boot, assert)
-		return err
+		return platformBackendReason(backendReasonSign, err)
 	})
 	if err != nil {
-		return zero, err
+		return zero, platformBackendReason(backendReasonAccessChanged, err)
 	}
 	defer current.Close()
 	defer clear(raw)
 	proof, err := platformRequestWritableBackend(ctx, endpoint, current.intent, raw, signature, body, assertion)
 	if err != nil {
-		return zero, errors.Join(errAppPlatformBackendRequestUncertain, err)
+		return zero, errors.Join(errAppPlatformBackendRequestUncertain, platformBackendReason(backendReasonRunnerRequest, err))
 	}
 	if !validPlatformWritableBackendRequestObservation(proof, current.intent, endpoint, raw, signature, command) {
-		return zero, errAppPlatformBackendRequestUncertain
+		return zero, platformBackendReason(backendReasonRunnerEvidence, errAppPlatformBackendRequestUncertain)
 	}
 	return s.completePlatformWritableBackendRequest(ctx, session, installation, current, proof, endpoint, raw, signature, command)
 }
@@ -147,15 +147,18 @@ func (s *Server) requestPlatformWritableBackendAs(ctx context.Context, session p
 func (s *Server) completePlatformWritableBackendRequest(ctx context.Context, session platformActorSession, installation string, current platformWritableBackendAccess, proof transport.WritableBackendRequestObservation, endpoint platformRuntimeEndpoint, raw, signature []byte, command control.WritableBackendRequestCommand) (driver.BackendResponse, error) {
 	var zero driver.BackendResponse
 	if !validPlatformWritableBackendRequestObservation(proof, current.intent, endpoint, raw, signature, command) {
-		return zero, errAppPlatformBackendRequestUncertain
+		return zero, platformBackendReason(backendReasonRunnerEvidence, errAppPlatformBackendRequestUncertain)
 	}
 	final, err := s.preparePlatformWritableBackendAccess(ctx, session, installation)
 	if err != nil {
-		return zero, errors.Join(errAppPlatformBackendRequestUncertain, err)
+		return zero, errors.Join(errAppPlatformBackendRequestUncertain, platformBackendReason(backendReasonAccessChanged, err))
 	}
 	defer final.Close()
-	if !samePlatformWritableBackendAccess(current, final) || !validPlatformWritableBackendRequestObservation(proof, current.intent, endpoint, raw, signature, command) {
-		return zero, errAppPlatformBackendRequestUncertain
+	if !samePlatformWritableBackendAccess(current, final) {
+		return zero, platformBackendReason(backendReasonAccessChanged, errAppPlatformBackendRequestUncertain)
+	}
+	if !validPlatformWritableBackendRequestObservation(proof, current.intent, endpoint, raw, signature, command) {
+		return zero, platformBackendReason(backendReasonRunnerEvidence, errAppPlatformBackendRequestUncertain)
 	}
 	return proof.Result().Response, nil
 }

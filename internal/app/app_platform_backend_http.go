@@ -92,33 +92,42 @@ func (s *Server) platformBackend(w http.ResponseWriter, r *http.Request, user st
 	if err := controller.SetWriteDeadline(time.Now().Add(30 * time.Second)); err == nil {
 		defer controller.SetWriteDeadline(time.Time{})
 	}
+	refuse := func(reason string, err error) {
+		logPlatformBackendRefusal(r, admin, "", "", reason, err)
+	}
 	if !platformHTTPPath(r) || !platformValidUUID(r.PathValue("installation")) {
+		refuse(backendReasonBadPath, errors.New("malformed request path or installation id"))
 		platformDocumentFailure(w)
 		return
 	}
 	if platformManagementOrigin.Check(r) != nil {
+		refuse(backendReasonOrigin, errors.New("cross-origin request"))
 		jsonErrorCode(w, 403, "app_platform_origin_denied", "cross-origin application request denied")
 		return
 	}
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || kind != "application/json" {
+		refuse(backendReasonContentType, errors.New("content type is not application/json"))
 		jsonErrorCode(w, 415, "app_platform_json_required", "application/json required")
 		return
 	}
 	session, err := s.platformHTTPReader(r, user)
 	if err != nil {
+		refuse(backendReasonSession, err)
 		jsonErrorCode(w, 401, "session_expired", "session unavailable")
 		return
 	}
 	session.adminSurface = admin
 	release, ok := s.platformBackendRequests.acquire()
 	if !ok {
+		refuse(backendReasonBusy, errors.New("request budget is full"))
 		platformJSONBusy(w)
 		return
 	}
 	defer release()
 	request, err := readPlatformBackendHTTPRequest(w, r)
 	if err != nil {
+		refuse(backendReasonBadRequest, err)
 		jsonErrorCode(w, 400, "app_platform_invalid_request", "invalid application request")
 		return
 	}
@@ -128,12 +137,12 @@ func (s *Server) platformBackend(w http.ResponseWriter, r *http.Request, user st
 	// Check current authority before exposing whether a runtime was configured.
 	access, err := s.withPlatformWritableBackendAccess(ctx, session, installation, func(a platformWritableBackendAccess, _ []byte) error {
 		if !request.binding.matches(a) {
-			return errAppPlatformLaunchUnavailable
+			return platformBackendReason(backendReasonBindingMismatch, errAppPlatformLaunchUnavailable)
 		}
 		return nil
 	})
 	if err != nil {
-		logPlatformRefusal(r, err)
+		logPlatformBackendRefusal(r, admin, request.method, request.path, platformBackendReasonOf(err, backendReasonAccessUnavailable), err)
 		platformDocumentFailure(w)
 		return
 	}
@@ -150,6 +159,7 @@ func (s *Server) platformBackend(w http.ResponseWriter, r *http.Request, user st
 	endpoint := s.platformBackendEndpoint.Load()
 	if endpoint == nil {
 		status = 503
+		logPlatformBackendRefusal(r, admin, request.method, request.path, backendReasonRuntimeUnavailable, errors.New("no runner endpoint is configured"))
 		jsonErrorCode(w, 503, "app_platform_runtime_unavailable", "application runtime unavailable")
 		return
 	}
@@ -159,6 +169,7 @@ func (s *Server) platformBackend(w http.ResponseWriter, r *http.Request, user st
 	}
 	response, err := send(ctx, session, installation, request.binding, request.method, request.path, []byte(request.body), *endpoint)
 	if err != nil {
+		logPlatformBackendRefusal(r, admin, request.method, request.path, platformBackendReasonOf(err, backendReasonSendFailed), err)
 		if errors.Is(err, errAppPlatformBackendRequestUncertain) {
 			status, outcome = 502, "uncertain"
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
