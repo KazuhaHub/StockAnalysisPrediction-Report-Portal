@@ -10,7 +10,14 @@ import { mockNarrowViewport } from '../../test/narrow'
 const listing = vi.hoisted(() => ({
   groups: [] as { id: number; name: string; is_default?: boolean; members: number; weight: number | null }[],
 }))
-const post = vi.hoisted(() => vi.fn().mockResolvedValue({}))
+const accessView = vi.hoisted(() => ({
+  username: '', role: 'user', active: true, ou: { id: 1, name: 'Default', inherited: true }, manage: false, edit_report: false,
+  read: { scope: 'all', reason: 'unrestricted', restricted_by: { id: 0, name: '' }, versions: [], grant_ou: { id: 0, name: '' } },
+  run: { allowed: false, targets: null, quota: null },
+  export: { allowed: false, unlimited: false, source_ou: { id: 0, name: '' } },
+  apps: [],
+}))
+const post = vi.hoisted(() => vi.fn((url: string) => Promise.resolve(url === '/api/admin/users/access-preview' ? accessView : {})))
 vi.mock('../../api/client', () => ({
   api: {
     get: (url: string) =>
@@ -76,6 +83,21 @@ describe('UsersPage — accounts / groups sub-tabs', () => {
     // The add/edit modal must carry the account expiry (有效期) control (ADR 0022 R4). Assert on the
     // form-only hint so it can't be satisfied by the same-labelled table column header.
     expect(await screen.findByText('users.expiresHint')).toBeTruthy()
+  })
+
+  // The dialog answers "what will this account be able to do" from its draft, before saving.
+  it('previews the draft account’s effective access in the add-user form', async () => {
+    render(
+      <MemoryRouter>
+        <App>
+          <UsersPage />
+        </App>
+      </MemoryRouter>,
+    )
+    fireEvent.click(await screen.findByText('users.add'))
+    expect(await screen.findByText('access.title')).toBeTruthy()
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/admin/users/access-preview', { role: 'user', primary_group: 0 }))
+    expect(await screen.findByText('access.readAll')).toBeTruthy()
   })
 
   // The forecast access summary links straight to the OU editor, and to the unit it is about.

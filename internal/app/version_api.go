@@ -14,11 +14,16 @@ import (
 // admin can grant to, so the page needs no second round-trip to render its pickers.
 func (s *Server) apiAdminVersions(w http.ResponseWriter, r *http.Request, user string) {
 	versions := make([]map[string]any, 0)
+	byPrincipal := map[string][]string{}
 	for _, v := range s.st.Versions() {
+		grants := s.st.VersionGrants(v.Name)
+		for _, p := range grants {
+			byPrincipal[p] = append(byPrincipal[p], v.Name)
+		}
 		versions = append(versions, map[string]any{
 			"name": v.Name, "label": v.Label, "ord": v.Ord,
 			"visibility": string(v.Visibility),
-			"grants":     s.st.VersionGrants(v.Name),
+			"grants":     grants,
 			// The default version is where every version-less ingest lands, so the UI must not offer
 			// to delete it. Saying so here keeps that rule in one place rather than in two.
 			"is_default": v.Name == s.st.DefaultVersion(),
@@ -29,7 +34,13 @@ func (s *Server) apiAdminVersions(w http.ResponseWriter, r *http.Request, user s
 	for _, g := range s.st.ListUserGroups() {
 		groups = append(groups, map[string]any{
 			"principal": groupPrincipal(g.ID), "name": g.Name, "restricted": g.RestrictedEffective,
+			"parent_id": g.ParentID, "is_default": g.IsDefault,
 		})
+	}
+	effective, err := s.st.ouEffectiveVersions(byPrincipal)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "database error")
+		return
 	}
 	users := make([]map[string]any, 0)
 	for _, u := range s.st.Users() {
@@ -38,7 +49,37 @@ func (s *Server) apiAdminVersions(w http.ResponseWriter, r *http.Request, user s
 			"restricted": u.Restricted, "display": u.Name(),
 		})
 	}
-	writeJSON(w, map[string]any{"versions": versions, "groups": groups, "users": users})
+	writeJSON(w, map[string]any{"versions": versions, "groups": groups, "users": users, "ou_effective": effective})
+}
+
+type ouVersionGrant struct {
+	Versions []string `json:"versions"`
+	SourceOU int64    `json:"source_ou"`
+}
+
+// ouEffectiveVersions resolves, for every OU, the versions its members are granted when they have no
+// grant of their own: the nearest OU up the chain with any grant, as grantedVersionsSourced decides
+// it on the read path. byPrincipal is every version's grants keyed by principal, in version order.
+func (s *Store) ouEffectiveVersions(byPrincipal map[string][]string) (map[int64]ouVersionGrant, error) {
+	snap, err := s.loadOUPolicySnapshotFrom(s.readExec().ex)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]ouVersionGrant, len(snap.graph.nodes))
+	for id := range snap.graph.nodes {
+		chain, err := snap.graph.policyChain(id)
+		if err != nil {
+			continue
+		}
+		r := nearestOUPolicy(chain, []string{}, func(ou int64) *[]string {
+			if v := byPrincipal[groupPrincipal(ou)]; len(v) > 0 {
+				return &v
+			}
+			return nil
+		})
+		out[id] = ouVersionGrant{Versions: r.Effective, SourceOU: r.SourceOU}
+	}
+	return out, nil
 }
 
 // POST /api/admin/versions — register or update one version, grants included, so a save is one

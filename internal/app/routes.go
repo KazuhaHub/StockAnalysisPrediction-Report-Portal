@@ -338,6 +338,7 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	s.admin(mux, "GET /api/admin/users", s.apiAdminUsers)
 	s.admin(mux, "POST /api/admin/users", s.apiUserAdd)
 	s.admin(mux, "POST /api/admin/users/bulk", s.apiUsersBulk)
+	s.admin(mux, "POST /api/admin/users/access-preview", s.apiUserAccessPreview)
 	s.admin(mux, "PUT /api/admin/users/{name}", s.apiUserSave)
 	s.admin(mux, "DELETE /api/admin/users/{name}", s.apiUserDelete)
 	// Seeing and revoking the identity-provider binding on an account (ADR 0023). The store could do

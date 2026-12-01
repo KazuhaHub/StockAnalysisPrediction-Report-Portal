@@ -14,6 +14,7 @@ import { usePendingSettings } from './AdminDraftBoundary'
 import CardTable from '../../components/CardTable'
 import { notifyError } from '../../lib/notify'
 import StatusTag from '../../components/StatusTag'
+import OUReadScope from './OUReadScope'
 
 const RUN_SURFACES = ['run', 'batch', 'recurring', 'chat'] as const
 const FORECAST_SCOPES = ['all', 'own', 'none'] as const
@@ -222,6 +223,13 @@ export default function OrgUnitDetail({
   // "20" does not say 20 of what, and "0 per month" is a contradiction — unlimited has no window.
   const quotaLabel = (n: number, period: string) => (n > 0 ? `${n} ${t(`ou.period.${period}`)}` : t('ou.unlimited'))
   const invalidParents = subtreeOf(groups, [group.id])
+  // Restricted by an ancestor, whatever this unit's own flag says: turning the own flag off would not
+  // widen anything, so the switch must not offer it.
+  const restrictedSource = group.policy_results?.restricted?.source_ou
+  const inheritedRestriction = !isDefault && !!group.restricted_effective &&
+    (restrictedSource !== undefined ? restrictedSource !== group.id : !group.restricted)
+  const restrictionSource = groups.find((g) => g.id === group.policy_results?.restricted?.source_ou)?.name
+    ?? groups.find((g) => g.id === group.parent_id)?.name ?? ''
 
   const save = async () => {
     setSaving(true)
@@ -514,16 +522,25 @@ export default function OrgUnitDetail({
       {show('access') && !isDefault && (
         <Card className="rp-ou-policy-card" size="small" title={t('ou.accessBoundary')}>
           <Space align="start" style={{ marginBottom: 12 }}>
-            <Switch checked={d.restricted} onChange={(v) => set('restricted', v)} />
+            {/* Restriction is sticky down the tree: under a restricted parent the switch shows the
+                scope in force and cannot loosen it. */}
+            <Switch aria-label={t('users.restricted')} checked={d.restricted || inheritedRestriction}
+              disabled={inheritedRestriction} onChange={(v) => set('restricted', v)} />
             <div>
               <Typography.Text strong style={{ display: 'block' }}>
                 {t('users.restricted')}
               </Typography.Text>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
                 {t('users.restrictedHint')}
               </Typography.Text>
+              {inheritedRestriction && (
+                <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
+                  {t('ou.readScopeInherited', { ou: restrictionSource })}
+                </Typography.Text>
+              )}
             </div>
           </Space>
+          <OUReadScope ouId={group.id} restricted={d.restricted || inheritedRestriction} />
         </Card>
       )}
       {show('access') && isDefault && <Alert type="info" showIcon title={t('ou.rootAccess')} />}
