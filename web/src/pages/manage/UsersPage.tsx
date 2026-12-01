@@ -434,7 +434,7 @@ export default function UsersPage() {
         destroyOnHidden
       >
         <Form form={form} layout="vertical">
-          <Form.Item name="username" label={t('users.username')} rules={[{ required: true }]}>
+          <Form.Item name="username" label={t('users.username')} rules={[{ required: true }]} extra={editUser === 'new' ? t('users.usernameCaseHint') : undefined}>
             <Input autoComplete="off" disabled={editUser !== 'new'} />
           </Form.Item>
           <Form.Item name="display_name" label={t('users.displayName')}>

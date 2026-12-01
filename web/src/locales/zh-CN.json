@@ -2405,6 +2405,7 @@
   "users.parentOuHint": "子 OU 会继承上级的设置——受限标记、配额、可运行白名单、可读报告版本。",
   "users.parentOuNone": "无（顶层）",
   "users.password": "密码",
+  "users.usernameCaseHint": "不区分大小写，保存为小写；需要大写请写在显示名里。",
   "users.primaryGroupHint": "留空则继承默认分组。",
   "users.priority": "默认优先级",
   "users.priorityHint": "成员运行的默认基础优先级（0–100）。留空则继承系统默认。加急是单独的，需要次票。",

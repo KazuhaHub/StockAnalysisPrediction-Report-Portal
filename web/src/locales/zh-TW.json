@@ -2405,6 +2405,7 @@
   "users.parentOuHint": "子 OU 會繼承上級的設定——受限標記、配額、可執行白名單、可讀報告版本。",
   "users.parentOuNone": "無（頂層）",
   "users.password": "密碼",
+  "users.usernameCaseHint": "不區分大小寫，儲存為小寫；需要大寫請寫在顯示名稱裡。",
   "users.primaryGroupHint": "留空則繼承預設分組。",
   "users.priority": "預設優先級",
   "users.priorityHint": "成員執行的預設基礎優先級（0–100，多個組取最高）。加急是單獨的，需要次票。",
