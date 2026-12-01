@@ -2405,6 +2405,7 @@
   "users.parentOuHint": "Sub-OUs inherit their parent’s settings — restriction, quota, run allow-list and readable report versions.",
   "users.parentOuNone": "None (top level)",
   "users.password": "Password",
+  "users.usernameCaseHint": "Not case-sensitive; saved in lower case. Use the display name for capitals.",
   "users.primaryGroupHint": "Leave empty to inherit the Default group.",
   "users.priority": "Default priority",
   "users.priorityHint": "Base priority (0–100) a member's runs default to. Empty inherits the system default. Urgent runs are separate and require a ticket.",

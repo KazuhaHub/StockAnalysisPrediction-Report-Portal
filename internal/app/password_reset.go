@@ -112,7 +112,7 @@ func (s *Server) apiForgotPassword(w http.ResponseWriter, r *http.Request) {
 		jsonErrorCode(w, http.StatusServiceUnavailable, "recovery_unavailable", "password recovery is not configured; contact an administrator")
 		return
 	}
-	u := s.st.GetUser(acct)
+	u := s.st.UserForLogin(acct)
 	if u == nil {
 		u = s.st.UserByEmail(acct)
 	}

@@ -1083,6 +1083,24 @@ func (s *Store) GetUser(name string) *User {
 	return &u
 }
 
+// UserForLogin resolves a name a person typed into a sign-in form. Accounts are stored folded
+// (normalizeUsername), so `GZZ` means the account `gzz`, the way Google Workspace treats a username.
+// The exact row is tried first: a database written before names were folded may still hold `Alice`,
+// and typing that exactly must keep working. Both tries are primary-key hits.
+func (s *Store) UserForLogin(typed string) *User {
+	name := strings.TrimSpace(typed)
+	if name == "" {
+		return nil
+	}
+	if u := s.GetUser(name); u != nil {
+		return u
+	}
+	if folded := normalizeUsername(name); folded != name {
+		return s.GetUser(folded)
+	}
+	return nil
+}
+
 // UsernameTaken reports whether any account holds this name ignoring case. Creation paths ask this
 // instead of GetUser: new names are folded (normalizeUsername), but a database written before that
 // may hold `Alice`, and an exact-match guard would happily create `alice` alongside it — two accounts
