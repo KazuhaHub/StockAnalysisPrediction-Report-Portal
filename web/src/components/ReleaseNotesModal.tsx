@@ -38,6 +38,7 @@ export default function ReleaseNotesModal({
   onClose,
   onRefresh,
   onViewed,
+  versionHidden = false,
 }: {
   open: boolean
   /** The build whose notes to show — the update target, or the page itself when browsing. */
@@ -50,6 +51,9 @@ export default function ReleaseNotesModal({
   /** Omitted when there is nothing to switch to (browsing the current build). */
   onRefresh?: () => void
   onViewed?: (target: BuildIdentity) => void
+  /** The account is outside the version audience: the dialog only asks for the refresh, with no
+   *  build named, no notes fetched and no history (they are all organised by version). */
+  versionHidden?: boolean
 }) {
   const { t, i18n } = useTranslation()
   const { token } = theme.useToken()
@@ -63,7 +67,7 @@ export default function ReleaseNotesModal({
   const reminder = policy === 'required' && !!onRefresh
   const tag = target?.version ?? ''
   const targetKey = target ? buildKey(target) : ''
-  const browseHistory = !onRefresh
+  const browseHistory = !onRefresh && !versionHidden
 
   useEffect(() => {
     if (open) setSelectedTag(tag)
@@ -85,7 +89,7 @@ export default function ReleaseNotesModal({
   }, [browseHistory, open])
 
   useEffect(() => {
-    if (!open || !selectedTag) return
+    if (!open || !selectedTag || versionHidden) return
     let live = true
     setState({ status: 'loading' })
     // The tag is passed through the query string, not interpolated into a path: it is compared
@@ -107,7 +111,7 @@ export default function ReleaseNotesModal({
     return () => {
       live = false
     }
-  }, [open, selectedTag, attempt])
+  }, [open, selectedTag, attempt, versionHidden])
 
   const label = (b: BuildIdentity) => productVersionLabel(b.version)
   const notes = state.status === 'loaded' ? state.notes : null
@@ -130,6 +134,34 @@ export default function ReleaseNotesModal({
       {t(maturityKey(maturity))}
     </Tag>
   ) : null
+
+  if (versionHidden) {
+    return (
+      <Modal
+        open={open}
+        onCancel={onClose}
+        title={t('update.sameTitle')}
+        getContainer={false}
+        closable
+        keyboard
+        mask={{ closable: true }}
+        destroyOnHidden
+        footer={
+          <Space>
+            <Button onClick={onClose}>{t('common.close')}</Button>
+            {onRefresh && (
+              <Button type="primary" loading={refreshing} onClick={onRefresh}>
+                {t('update.refresh')}
+              </Button>
+            )}
+          </Space>
+        }
+      >
+        {reminder && <Alert type="warning" showIcon title={t('update.requiredWarning')} />}
+        <Typography.Paragraph style={{ marginTop: reminder ? 12 : 0, marginBottom: 0 }}>{t('update.sameDesc')}</Typography.Paragraph>
+      </Modal>
+    )
+  }
 
   return (
     <Modal

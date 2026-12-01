@@ -18,6 +18,9 @@ export interface Me {
   passkey_allowed?: boolean
   /** The account must set up a second factor before it can use the portal (see the enrolment gate). */
   must_enroll_2fa?: boolean
+  // Whether this account sees the build label: administrators always, everyone else when the
+  // portal's version audience says so.
+  show_version?: boolean
   // Navigation hint only; forecast routes always resolve current policy on the server.
   // `ou` names the OU an `own` reader's population is rooted at; it is absent for the other scopes.
   forecast?: { scope: ForecastScope; external: boolean; ou?: string }
@@ -1087,6 +1090,8 @@ export interface SettingsResp {
   footerText: string
   footerShowInfo: boolean
   versionDisplay: VersionDisplay
+  // Who sees the build label. Admin payload only; readers get it resolved as Me.show_version.
+  versionAudience?: VersionAudience
   // How hard an open page is asked to refresh after a deploy.
   updatePromptPolicy: UpdatePromptPolicy
   pwaEnabled: boolean
@@ -1115,6 +1120,7 @@ export type HomeMoreStyle = 'expand' | 'modal' | 'popover'
 
 // Reader-facing placement of the build label. The management console always keeps its own copy.
 export type VersionDisplay = 'hidden' | 'footer' | 'header'
+export type VersionAudience = 'admins' | 'everyone'
 
 // The PUBLIC brand payload from GET /api/site — served with no auth, so the login page can paint
 // the right title and logo. Announcements deliberately left it (ADR 0025): a per-audience message

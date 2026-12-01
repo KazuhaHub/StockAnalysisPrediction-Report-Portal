@@ -29,10 +29,11 @@ vi.mock('../lib/swUpdate', () => ({ applyUpdate: () => applied() }))
 // A stub standing in for the dialog: this file is about which presentation the policy calls for and
 // that there is never more than one. The dialog's own behaviour is covered by its own test.
 vi.mock('./ReleaseNotesModal', () => ({
-  default: (p: { open: boolean; policy: string; target: BuildIdentity | null; onClose: () => void; onRefresh?: () => void; onViewed?: (target: BuildIdentity) => void }) => (
+  default: (p: { open: boolean; policy: string; target: BuildIdentity | null; versionHidden?: boolean; onClose: () => void; onRefresh?: () => void; onViewed?: (target: BuildIdentity) => void }) => (
     <div>
       <div
         data-testid="notes-modal"
+        data-version-hidden={String(!!p.versionHidden)}
         data-open={String(p.open)}
         data-policy={p.policy}
         data-target={p.target?.version ?? ''}
@@ -313,5 +314,39 @@ describe('update history in the label tooltip', () => {
     fireEvent.focus(screen.getByRole('button', { name: 'version.label:2026.38' }))
     const tip = await screen.findByRole('tooltip')
     expect(tip.textContent).toMatch(/version\.tip\.version 2026\.38/)
+  })
+})
+
+// An account outside the version audience (administrators only by default) is still told a new
+// build is ready and can still be made to refresh, but never shown which build it is.
+describe('update prompts for an account that does not see the version', () => {
+  const hidden = (ui: React.ReactNode) => render(<App><UpdateProvider showVersion={false}>{ui}</UpdateProvider></App>)
+  const modal = () => screen.getByTestId('notes-modal')
+
+  it('announces a newer build without naming it or offering its notes', () => {
+    updateState.value = state()
+    hidden(<UpdateBanner maxWidth={1240} compact={false} />)
+    expect(screen.getByText(/update\.sameTitle/)).toBeTruthy()
+    expect(screen.queryByText(/2026\.38\.1/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /update\.viewNotes/ })).toBeNull()
+  })
+
+  it('describes a rollback without naming the build', () => {
+    updateState.value = state({ kind: 'rollback', target: { ...target, version: 'v2026.37.4' } })
+    hidden(<UpdateBanner maxWidth={1240} compact={false} />)
+    expect(screen.queryByText(/2026\.37\.4/)).toBeNull()
+  })
+
+  it('does not open release notes on first use of a new build', () => {
+    updateState.value = state({ page: target, firstUse: target, target: null, kind: null })
+    hidden(<div />)
+    expect(modal().dataset.open).toBe('false')
+  })
+
+  it('still opens the required dialog, in its version-free form', () => {
+    updateState.value = state({ policy: 'required' })
+    hidden(<div />)
+    expect(modal().dataset.open).toBe('true')
+    expect(modal().dataset.versionHidden).toBe('true')
   })
 })

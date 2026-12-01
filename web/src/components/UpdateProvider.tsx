@@ -29,6 +29,8 @@ type UpdateCtxValue = {
   state: UpdateState
   /** Open the release-note dialog for a build. Null means "the one I am running". */
   openNotes: (target: BuildIdentity | null) => void
+  /** Whether this account may see build numbers (the portal's version audience). */
+  showVersion: boolean
   refresh: () => void
   refreshing: boolean
   /** A dialog reminder was closed, so its update remains visible in the site-wide banner. */
@@ -47,7 +49,9 @@ export function useUpdate(): UpdateCtxValue | null {
 // after a handover that will not complete.
 const REFRESH_UNLOCK_MS = 6000
 
-export function UpdateProvider({ children, user = '' }: { children: ReactNode; user?: string }) {
+// showVersion is the account's version audience: outside it, every prompt still says a new build is
+// ready and still refreshes, but none names the build or opens its notes.
+export function UpdateProvider({ children, user = '', showVersion = true }: { children: ReactNode; user?: string; showVersion?: boolean }) {
   const { t } = useTranslation()
   const { message } = App.useApp()
   const state = useUpdateState()
@@ -94,20 +98,20 @@ export function UpdateProvider({ children, user = '' }: { children: ReactNode; u
     completionChecked.current = true
     const version = completedAutomaticUpdate(state.page)
     if (version === null) return
-    message.success(version ? t('update.updatedTo', { version: productVersionLabel(version) }) : t('update.updated'))
-  }, [message, state.page, t])
+    message.success(version && showVersion ? t('update.updatedTo', { version: productVersionLabel(version) }) : t('update.updated'))
+  }, [message, state.page, t, showVersion])
 
   // Account state, not storage in this browser, decides whether this loaded release is new to the
   // reader. A tab-local receipt avoids repeating notes already viewed before this build loaded.
   useEffect(() => {
-    if (!state.firstUse) return
+    if (!state.firstUse || !showVersion) return
     const key = buildKey(state.firstUse)
     if (autoOpened.current === key) return
     autoOpened.current = key
     if (consumeViewedNotes(user, state.firstUse)) return
     setNotesTarget(state.firstUse)
     setNotesOpen(true)
-  }, [state.firstUse, user])
+  }, [state.firstUse, user, showVersion])
 
   // Automatic mode is deliberately one attempt per target in this tab. If the same old bundle
   // loads again, the stored attempt turns into the required dialog rather than a reload loop.
@@ -152,8 +156,8 @@ export function UpdateProvider({ children, user = '' }: { children: ReactNode; u
     setNotesOpen(false)
   }, [automaticFallback, state.policy, updateTargetKey])
   const value = useMemo<UpdateCtxValue>(
-    () => ({ state, openNotes, refresh, refreshing, promptFallback }),
-    [state, openNotes, refresh, refreshing, promptFallback],
+    () => ({ state, openNotes, refresh, refreshing, promptFallback, showVersion }),
+    [state, openNotes, refresh, refreshing, promptFallback, showVersion],
   )
   const isUpdateTarget = !!notesTarget && buildKey(notesTarget) !== buildKey(state.page)
 
@@ -165,6 +169,7 @@ export function UpdateProvider({ children, user = '' }: { children: ReactNode; u
         target={notesTarget}
         current={state.page}
         policy={automaticFallback ? 'required' : state.policy}
+        versionHidden={!showVersion}
         refreshing={refreshing}
         onClose={closeNotes}
         onViewed={notesViewed}
@@ -196,13 +201,15 @@ export function UpdateBanner({ maxWidth, compact }: { maxWidth: number | string;
   if (!ctx || !state || !state.kind || (dialogPolicy && !ctx.promptFallback) || dismissed) return null
 
   const v = state.target ? productVersionLabel(state.target.version) : ''
+  // Outside the version audience the banner keeps its job (a new build, refresh) and drops the name.
+  const named = ctx.showVersion
   const title =
-    state.kind === 'newer' ? t('update.newTitle', { version: v })
-    : state.kind === 'rollback' ? t('update.rollbackTitle', { version: v })
+    state.kind === 'newer' && named ? t('update.newTitle', { version: v })
+    : state.kind === 'rollback' ? (named ? t('update.rollbackTitle', { version: v }) : t('update.rollbackTitle'))
     : t('update.sameTitle')
   const desc =
     state.kind === 'newer' ? t('update.newDesc')
-    : state.kind === 'rollback' ? t('update.rollbackDesc', { version: v })
+    : state.kind === 'rollback' && named ? t('update.rollbackDesc', { version: v })
     : t('update.sameDesc')
 
   return (
@@ -231,7 +238,7 @@ export function UpdateBanner({ maxWidth, compact }: { maxWidth: number | string;
           <Button type="primary" size="small" loading={ctx.refreshing} onClick={ctx.refresh}>
             {t('update.refresh')}
           </Button>
-          {state.target && (
+          {state.target && ctx.showVersion && (
             <Button size="small" onClick={() => ctx.openNotes(state.target)}>
               {t('update.viewNotes')}
             </Button>
