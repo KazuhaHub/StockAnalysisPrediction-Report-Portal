@@ -91,6 +91,8 @@ describe('SiteSettingsPage', () => {
       footerText: '<strong>备案</strong>',
       footerShowInfo: false,
       versionDisplay: 'header',
+      // Absent from the stored settings reads as the default audience, administrators only.
+      versionAudience: 'admins',
       pwaEnabled: false,
       pwaIconUrl: '/brand/app.png',
       timezone: 'Asia/Shanghai',

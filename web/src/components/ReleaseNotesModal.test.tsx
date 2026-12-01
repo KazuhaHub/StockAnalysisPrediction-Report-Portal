@@ -233,3 +233,16 @@ describe('ReleaseNotesModal with bilingual notes', () => {
     expect(screen.getByTestId('md').textContent).not.toContain('中文说明')
   })
 })
+
+// The required dialog shown to an account outside the version audience: it asks for the refresh and
+// warns about unsaved work, and shows nothing that names a build — no notes, no history, no link.
+describe('ReleaseNotesModal without the version', () => {
+  it('asks for the refresh without naming or fetching any build', async () => {
+    get.mockResolvedValue(notes())
+    open({ policy: 'required', versionHidden: true })
+    expect(await screen.findByText('update.requiredWarning')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'update.refresh' })).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/2026\.38/)
+    expect(get).not.toHaveBeenCalled()
+  })
+})

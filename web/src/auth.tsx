@@ -26,6 +26,8 @@ interface AuthCtx {
   /** The account is required to have a second factor and has none: the server refuses everything
    *  else, so the app sends them to the page that can fix it. */
   mustEnroll: boolean
+  // Whether this account sees the build label (the portal's version audience, resolved server-side).
+  showVersion: boolean
   refresh: () => Promise<void> // re-read /api/me after a credential change
   // The session ended while the page was open, rather than never having existed. The login form
   // says so; without it, being thrown back to a blank login page reads as the app losing its place.
@@ -108,6 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       totpAllowed: me?.totp_allowed ?? true,
       passkeyAllowed: me?.passkey_allowed ?? true,
       mustEnroll: me?.must_enroll_2fa ?? false,
+      showVersion: me?.show_version ?? me?.admin ?? false,
       refresh: async () => {
         try {
           setMe(await api.get<Me>('/api/me'))

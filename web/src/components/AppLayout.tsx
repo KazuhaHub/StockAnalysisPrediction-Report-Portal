@@ -44,9 +44,9 @@ const { Header, Content, Footer } = Layout
 // management rail's copy of it all read one piece of state, and so the release-note dialog is
 // mounted exactly once for every route — portal and /manage alike.
 export default function AppLayout() {
-  const { user } = useAuth()
+  const { user, showVersion } = useAuth()
   return (
-    <UpdateProvider user={user ?? ''}>
+    <UpdateProvider user={user ?? ''} showVersion={showVersion}>
       <AppShell />
     </UpdateProvider>
   )
@@ -56,7 +56,7 @@ function AppShell() {
   const { t } = useTranslation()
   const { settings, title } = useSite()
   const { mode, setMode, lang, setLang, langs } = usePrefs()
-  const { user, name, admin, forecast, can, logout } = useAuth()
+  const { user, name, admin, showVersion, forecast, can, logout } = useAuth()
   const [queueScope] = useQueueScope(admin)
   const navigate = useNavigate()
   const loc = useLocation()
@@ -269,8 +269,9 @@ function AppShell() {
   // The reader-facing version is the build THIS page is running, which the bundle always knows —
   // unlike before, when the footer waited on a server answer and a portal whose /api/version failed
   // showed no version at all. The configured placement applies to management routes as well.
-  const showHeaderVersion = settings.versionDisplay === 'header'
-  const showFooterVersion = settings.versionDisplay === 'footer'
+  // Placement is site-wide; whether this account sees the label at all is its audience.
+  const showHeaderVersion = showVersion && settings.versionDisplay === 'header'
+  const showFooterVersion = showVersion && settings.versionDisplay === 'footer'
   const showFooter = showFooterInfo || showFooterVersion
   const workbenchItems = [
     ...(canRun

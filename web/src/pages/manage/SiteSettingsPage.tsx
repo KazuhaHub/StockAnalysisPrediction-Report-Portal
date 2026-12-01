@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { api, errText } from '../../api/client'
 import { useLoadFailure } from '../../lib/useOnReconnect'
 import { settleOnAnswer } from '../../lib/loadFailure'
-import type { SettingsResp, UpdatePromptPolicy, VersionDisplay } from '../../api/types'
+import type { SettingsResp, UpdatePromptPolicy, VersionAudience, VersionDisplay } from '../../api/types'
 import { useSite } from '../../site'
 import { BrandIcon } from '../../components/icons'
 import LoadGate from '../../components/LoadGate'
@@ -18,6 +18,7 @@ import { tzOptions } from '../../lib/timezones'
 // The update-prompt policies, in the order the page presents them: least intrusive first.
 const UPDATE_POLICIES: UpdatePromptPolicy[] = ['dismissible', 'persistent', 'required', 'automatic']
 const VERSION_DISPLAYS: VersionDisplay[] = ['hidden', 'footer', 'header']
+const VERSION_AUDIENCES: VersionAudience[] = ['admins', 'everyone']
 
 // Site branding, PWA, footer, panel timezone and the update prompt. Announcement lives on
 // its own page now; each page posts only its own fields and the settings API merges
@@ -57,6 +58,7 @@ export default function SiteSettingsPage() {
           footerText: r.footerText || '',
           footerShowInfo: r.footerShowInfo !== false,
           versionDisplay: r.versionDisplay || 'footer',
+          versionAudience: r.versionAudience || 'admins',
           updatePromptPolicy: r.updatePromptPolicy || 'dismissible',
           pwaEnabled: r.pwaEnabled !== false,
           pwaIconUrl: r.pwaIconUrl || '',
@@ -95,6 +97,7 @@ export default function SiteSettingsPage() {
         footerText: v.footerText || '',
         footerShowInfo: v.footerShowInfo !== false,
         versionDisplay: v.versionDisplay || 'footer',
+        versionAudience: v.versionAudience || 'admins',
         updatePromptPolicy: v.updatePromptPolicy || 'dismissible',
         pwaEnabled: v.pwaEnabled !== false,
         pwaIconUrl: v.pwaIconUrl || '',
@@ -227,6 +230,17 @@ export default function SiteSettingsPage() {
               {VERSION_DISPLAYS.map((placement) => (
                 <Radio key={placement} value={placement}>
                   {t(`settings.versionDisplay.${placement}`)}
+                </Radio>
+              ))}
+            </Space>
+          </Radio.Group>
+        </Form.Item>
+        <Form.Item name="versionAudience" label={t('settings.versionAudience')}>
+          <Radio.Group>
+            <Space orientation="vertical" size={8}>
+              {VERSION_AUDIENCES.map((audience) => (
+                <Radio key={audience} value={audience}>
+                  {t(`settings.versionAudience.${audience}`)}
                 </Radio>
               ))}
             </Space>

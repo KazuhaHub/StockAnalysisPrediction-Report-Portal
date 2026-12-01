@@ -23,10 +23,11 @@ const queueState = vi.hoisted(() => ({ answer: null as unknown }))
 const UNCHANGED = vi.hoisted(() => Symbol('unchanged'))
 const forgetTags = vi.hoisted(() => vi.fn())
 const authState = vi.hoisted(() => ({
-  value: { user: 'alice', name: 'Alice', admin: true, forecast: undefined, can: () => true, logout: () => undefined } as {
+  value: { user: 'alice', name: 'Alice', admin: true, showVersion: true, forecast: undefined, can: () => true, logout: () => undefined } as {
     user: string
     name: string
     admin: boolean
+    showVersion?: boolean
     forecast: { scope: 'all' | 'own' | 'none'; external: boolean } | undefined
     can: (perm: string) => boolean
     logout: () => void
@@ -126,7 +127,7 @@ function renderAt(path: string, state?: unknown) {
 beforeEach(() => {
   accessState.closed.clear()
   updateState.value = noUpdate
-  authState.value = { user: 'alice', name: 'Alice', admin: true, forecast: undefined, can: () => true, logout: () => undefined }
+  authState.value = { user: 'alice', name: 'Alice', admin: true, showVersion: true, forecast: undefined, can: () => true, logout: () => undefined }
   apiGet.mockReset().mockImplementation(() => Promise.resolve({ version: 'v2026.38.1', commit: 'abc1234', buildDate: '2026-08-10' }))
   vi.stubEnv('VITE_BUILD_VERSION', page.version)
   vi.stubEnv('VITE_BUILD_COMMIT', page.commit)
@@ -518,6 +519,32 @@ describe('AppLayout header version on a phone', () => {
     const { container } = renderAt('/queue')
     expect(await screen.findByText('queue-body')).toBeTruthy()
     expect(container.querySelector('#rp-app-header .rp-version-label')).not.toBeNull()
+  })
+})
+
+// The label's audience is resolved per account by the server (show_version, administrators only by
+// default): a placement alone must not show it to a reader the portal has not opened it to.
+describe('AppLayout version audience', () => {
+  afterEach(() => {
+    siteState.settings = { footerText: '', footerShowInfo: false, versionDisplay: 'hidden' }
+    authState.value = { ...authState.value, admin: true, showVersion: true }
+  })
+
+  it.each(['header', 'footer'] as const)('hides the %s label from an account the audience excludes', async (placement) => {
+    siteState.settings = { footerText: '', footerShowInfo: false, versionDisplay: placement }
+    authState.value = { ...authState.value, admin: false, showVersion: false }
+    vi.spyOn(Grid, 'useBreakpoint').mockReturnValue({ md: true } as ReturnType<typeof Grid.useBreakpoint>)
+    const { container } = renderAt('/queue')
+    expect(await screen.findByText('queue-body')).toBeTruthy()
+    expect(container.querySelector('.rp-version-label')).toBeNull()
+  })
+
+  it('shows the label to a reader once the audience includes them', async () => {
+    siteState.settings = { footerText: '', footerShowInfo: false, versionDisplay: 'footer' }
+    authState.value = { ...authState.value, admin: false, showVersion: true }
+    const { container } = renderAt('/queue')
+    expect(await screen.findByText('queue-body')).toBeTruthy()
+    expect(container.querySelector('.rp-version-label')).not.toBeNull()
   })
 })
 

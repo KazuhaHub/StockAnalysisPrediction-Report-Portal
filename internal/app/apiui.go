@@ -196,6 +196,25 @@ func normalizeVersionDisplay(v string) string {
 	}
 }
 
+// Who sees the build label. Administrators by default: a reader has no use for a build number. The
+// answer is resolved per account into /api/me (show_version), never published on /api/site.
+const (
+	versionAudienceAdmins   = "admins"
+	versionAudienceEveryone = "everyone"
+)
+
+func (s *Server) versionAudience() string {
+	if strings.TrimSpace(strings.ToLower(s.st.GetSetting("version_audience", ""))) == versionAudienceEveryone {
+		return versionAudienceEveryone
+	}
+	return versionAudienceAdmins
+}
+
+func validVersionAudience(v string) bool {
+	v = strings.TrimSpace(strings.ToLower(v))
+	return v == versionAudienceAdmins || v == versionAudienceEveryone
+}
+
 func validVersionDisplay(v string) bool {
 	v = strings.TrimSpace(strings.ToLower(v))
 	return v == versionDisplayHidden || v == versionDisplayFooter || v == versionDisplayHeader
@@ -295,7 +314,8 @@ func (s *Server) meJSON(user string) map[string]any {
 	}
 	return map[string]any{
 		"user": user, "name": name, "admin": s.isAdmin(user), "role": role, "perms": permsOf(role),
-		"email": email, "mail_enabled": s.emailEnabled(),
+		"show_version": s.isAdmin(user) || s.versionAudience() == versionAudienceEveryone,
+		"email":        email, "mail_enabled": s.emailEnabled(),
 		// Navigation only; every forecast read resolves current policy independently.
 		"forecast":        s.forecastHint(forecast),
 		"forecast_reader": s.forecastReaderStage(forecast),
@@ -1334,6 +1354,7 @@ func (s *Server) apiAdminSettings(w http.ResponseWriter, r *http.Request, user s
 		"newCount":  s.st.CountNew(),
 		// How hard the update prompt insists (dismissible / persistent / required / automatic).
 		"updatePromptPolicy": s.updatePromptPolicy(),
+		"versionAudience":    s.versionAudience(),
 	}
 	for k, v := range s.siteSettingsJSON() {
 		out[k] = v
@@ -1364,6 +1385,7 @@ func (s *Server) apiSettingsSave(w http.ResponseWriter, r *http.Request, user st
 		OldBase, OldUser, OldPass, Timezone, SiteTitle, SiteLogoUrl, FooterText, PwaIconUrl      *string
 		PublicUrl                                                                                *string
 		AnnouncementLevel, AnnouncementTitle, AnnouncementContent, HomeMoreStyle, VersionDisplay *string
+		VersionAudience                                                                          *string
 		FooterShowInfo, FooterShowVersion, PwaEnabled, AnnouncementEnabled, AnnouncementPopup    *bool
 		// How hard the update prompt insists (dismissible / persistent / required / automatic). One enum, not a
 		// pair of switches: see update_api.go.
@@ -1432,6 +1454,11 @@ func (s *Server) apiSettingsSave(w http.ResponseWriter, r *http.Request, user st
 			"版本号位置必须是 hidden、footer 或 header 之一")
 		return
 	}
+	if in.VersionAudience != nil && !validVersionAudience(*in.VersionAudience) {
+		jsonErrorCode(w, http.StatusBadRequest, "bad_version_audience",
+			"版本号可见范围必须是 admins 或 everyone")
+		return
+	}
 	if in.OldBase != nil {
 		s.st.SetSetting("old_base", strings.TrimSpace(*in.OldBase))
 	}
@@ -1476,6 +1503,9 @@ func (s *Server) apiSettingsSave(w http.ResponseWriter, r *http.Request, user st
 		placement := normalizeVersionDisplay(*in.VersionDisplay)
 		s.st.SetSetting("version_display", placement)
 		s.st.SetSetting("footer_show_version", strconv.FormatBool(placement != versionDisplayHidden))
+	}
+	if in.VersionAudience != nil {
+		s.st.SetSetting("version_audience", strings.TrimSpace(strings.ToLower(*in.VersionAudience)))
 	}
 	if in.PwaEnabled != nil {
 		s.st.SetSetting("pwa_enabled", strconv.FormatBool(*in.PwaEnabled))
