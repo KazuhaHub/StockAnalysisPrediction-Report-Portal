@@ -6,7 +6,7 @@ import VersionsPage from './VersionsPage'
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), del: vi.fn() }))
 vi.mock('../../api/client', () => ({ api, errText: (error: unknown) => String(error) }))
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: Record<string, unknown>) => (o ? `${key}:${JSON.stringify(o)}` : key) }) }))
 const listing = { versions: [
   { name: 'default', label: 'Internal', ord: 0, visibility: 'all', grants: ['g:1'], is_default: true, reports: 9 },
   { name: 'client', label: 'Client', ord: 1, visibility: 'owner', grants: ['g:2'], is_default: false, reports: 3 },
@@ -61,5 +61,31 @@ describe('report-version editing', () => {
     mount()
     expect(await screen.findByText(/Offline/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'versions.add' })).toBeNull()
+  })
+
+  // A grant on an OU reaches the units beneath it unless one has a grant of its own; the editor
+  // says which, from the draft, so the admin does not have to know the nearest-wins rule.
+  it('picks OUs from the tree and says which sub-units inherit the grant', async () => {
+    api.get.mockResolvedValueOnce({
+      versions: [
+        { name: 'default', label: 'Internal', ord: 0, visibility: 'all', grants: [], is_default: true, reports: 9 },
+        { name: 'client', label: 'Client', ord: 1, visibility: 'owner', grants: ['g:2'], is_default: false, reports: 3 },
+        { name: 'brief', label: 'Brief', ord: 2, visibility: 'owner', grants: ['g:4'], is_default: false, reports: 0 },
+      ],
+      groups: [
+        { principal: 'g:1', name: 'Default', parent_id: 0 },
+        { principal: 'g:2', name: 'Customers', parent_id: 1 },
+        { principal: 'g:3', name: 'Acme', parent_id: 2 },
+        { principal: 'g:4', name: 'Beta', parent_id: 2 },
+      ],
+      users: [{ principal: 'u:solo', name: 'solo' }],
+    })
+    mount()
+    const row = (await screen.findByText('Client')).closest('tr')!
+    fireEvent.click(within(row).getByRole('button', { name: 'common.edit' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/versions\.inheritsTo:\{"list":"Acme"\}/)).toBeTruthy()
+    expect(within(dialog).getByText(/versions\.ownGrantStops:\{"list":"Beta"\}/)).toBeTruthy()
+    expect(within(dialog).getByLabelText('versions.principalUsers')).toBeTruthy()
   })
 })

@@ -41,6 +41,7 @@ import CardTable from '../../components/CardTable'
 import { notifyError } from '../../lib/notify'
 import StatusTag from '../../components/StatusTag'
 import { confirmLeave } from './useLeaveGuard'
+import AccessSummary from './AccessSummary'
 
 const ROLE_COLOR: Record<string, string> = { admin: 'gold', operator: 'blue', user: 'default' }
 
@@ -66,6 +67,9 @@ export default function UsersPage() {
   const [pwUser, setPwUser] = useState<string | null>(null)
   const [form] = Form.useForm()
   const [pwForm] = Form.useForm()
+  // The dialog's draft role and OU drive the effective-access preview beneath the form.
+  const draftRole = Form.useWatch('role', form) as string | undefined
+  const draftGroup = Form.useWatch('primary_group', form) as number | undefined
 
   const load = () =>
     api
@@ -460,6 +464,9 @@ export default function UsersPage() {
             <DatePicker style={{ width: '100%' }} placeholder={t('users.expiresNever')} />
           </Form.Item>
         </Form>
+        {editUser != null && (
+          <AccessSummary username={editUser === 'new' ? undefined : editUser.username} role={draftRole} primaryGroup={draftGroup} />
+        )}
       </Modal>
 
       {/* reset password */}
