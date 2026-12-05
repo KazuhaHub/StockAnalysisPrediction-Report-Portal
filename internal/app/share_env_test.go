@@ -27,7 +27,6 @@ type shareEnv struct {
 	mux   *http.ServeMux
 	clock atomic.Int64
 	ou    int64 // the unit the readers live in; sharing is allowed there for 30 days
-	seq   atomic.Int64
 }
 
 func newShareEnv(t *testing.T) *shareEnv { return newShareEnvOn(t, newTestStore(t)) }
