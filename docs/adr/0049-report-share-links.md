@@ -289,8 +289,8 @@ handed to someone outside the portal.
 Rollout: the step ships with sharing off for every unit, so applying it changes nothing for any
 account. An administrator first allows it for one unit and checks the console and the shared page
 there before widening. To back out, switch `share_allowed` off at the units that have it: every
-link stops at the next request and no data has to be removed. Rolling the binary back has the same
-effect (see Rollback).
+link stops at the next request and no data has to be removed. Rolling the binary back is a
+different operation with a different cost (see Rollback).
 
 ### Schema (owner-approved 2026-12-04)
 
@@ -336,8 +336,10 @@ Default OU's baseline is "not allowed". `ensureDefaultSharePolicy` writes that b
 boot and on restore, next to `ensureDefaultExportPolicy`, not in the step, so an older dump still
 restores.
 
-Rollback: an older binary ignores the table and the columns and has no route that serves a link, so
-every link stops working. Nothing is exposed by rolling back.
+Rollback: an older binary does not ignore the step. It refuses to start on a database whose ledger
+records a step it does not know (ADR 0035), so going back to an older binary means restoring the
+backup taken before the upgrade. That database has no share table, and so no link. Nothing is
+exposed by rolling back. To stop sharing without rolling back, switch it off in policy.
 
 What is deliberately not stored:
 
