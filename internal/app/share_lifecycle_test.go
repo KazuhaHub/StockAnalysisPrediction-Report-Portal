@@ -90,7 +90,7 @@ func TestShareDeletingAReportRemovesItsLinksOnBothPaths(t *testing.T) {
 // shareRevokeAudits returns the share.revoke audit rows keyed by target id.
 func shareRevokeAudits(t *testing.T, st *Store) map[string][]AuditEntry {
 	t.Helper()
-	rows, err := st.query(`SELECT at,actor,action,target_type,target_id,detail FROM audit_log WHERE action=?`, shareRevokeAction)
+	rows, err := st.query(`SELECT at,actor,action,target_type,target_id,detail FROM audit_log WHERE action=?`, AuditShareRevoke)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestShareBootRevokesNothing(t *testing.T) {
 
 func TestShareRevokeAuditActionIsTheDocumentedString(t *testing.T) {
 	t.Parallel()
-	if shareRevokeAction != "share.revoke" {
-		t.Errorf("audit action %q, want share.revoke", shareRevokeAction)
+	if AuditShareRevoke != "share.revoke" {
+		t.Errorf("audit action %q, want share.revoke", AuditShareRevoke)
 	}
 }

@@ -24,12 +24,6 @@ type ShareResource string
 
 const ShareResourceReport ShareResource = "report"
 
-// shareRevokeAction is the audit action of a revoked link (ADR 0049), target type "share". It is not an
-// exported Audit* constant in audit.go yet: that list is checked against the console's filter vocabulary
-// and against a label per language in web/locales, so declaring it belongs with the change that adds
-// those labels. Until then the console lists it under "other".
-const shareRevokeAction = "share.revoke"
-
 func (r ShareResource) valid() bool { return r == ShareResourceReport }
 
 var (
@@ -389,7 +383,7 @@ func revokeSharesOnRestore(e migExec) error {
 			return fmt.Errorf("revoke the restored share link %d: %w", id, err)
 		}
 		if _, err := e.exec(`INSERT INTO audit_log(at,actor,actor_ou,action,target_type,target_id,detail,ip)
-			VALUES(?,?,?,?,?,?,?,?)`, now, "system", 0, shareRevokeAction, "share", strconv.FormatInt(id, 10), `{"by":"restore"}`, ""); err != nil {
+			VALUES(?,?,?,?,?,?,?,?)`, now, "system", 0, AuditShareRevoke, "share", strconv.FormatInt(id, 10), `{"by":"restore"}`, ""); err != nil {
 			return fmt.Errorf("audit the restored share link %d: %w", id, err)
 		}
 	}

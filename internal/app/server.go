@@ -47,6 +47,11 @@ var tplFS embed.FS
 const cookieName = "rp_session"
 
 type Server struct {
+	// shareRT is the in-memory state of report share links (ADR 0049): the per-link guard and the two
+	// rate limiters. It is created on first use, so a Server needs no constructor for it. shareClock
+	// replaces the clock in tests; nil means time.Now.
+	shareRT    shareRuntime
+	shareClock func() time.Time
 	// platformStageJobs holds the background package downloads of the catalogue staging route
 	// (app_platform_market_stage_job.go).
 	platformStageJobs platformMarketStageJobs
