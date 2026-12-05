@@ -439,7 +439,8 @@ func (s *Store) loadPredictionPurgeMarkers() (map[[2]string]string, error) {
 // only for reports whose row actually matched (so a preserved report keeps its items), and so are
 // the viewer rows — a viewer row pointing at a deleted report is an access grant with nothing on the
 // other end (ADR 0024) — and so is its edit history, which is whole prior copies of a body that
-// would otherwise stay on disk under an id nothing points at (ADR 0026).
+// would otherwise stay on disk under an id nothing points at (ADR 0026) — and so are its share
+// links, which would otherwise point at an id a later report may be given (ADR 0049).
 //
 // prediction_sets is the one child that is NULLED rather than deleted (ADR 0029 §8), and the reason
 // is the same id-reuse argument DeleteReport states in full: ids are reassigned, so a row left
@@ -476,6 +477,10 @@ func (s *Store) deleteReportChunk(keys []reportKey) (int64, error) {
 			return n, err
 		}
 		if _, err := tx.Exec(s.bind("UPDATE prediction_sets SET report_id=NULL WHERE report_id=?"), k.id); err != nil {
+			tx.Rollback()
+			return n, err
+		}
+		if _, err := tx.Exec(s.bind("DELETE FROM shares WHERE resource_type=? AND resource_id=?"), string(ShareResourceReport), k.id); err != nil {
 			tx.Rollback()
 			return n, err
 		}

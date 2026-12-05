@@ -2,6 +2,9 @@ package app
 
 import (
 	"database/sql"
+	"fmt"
+	"log"
+	"sync"
 )
 
 type ouSubject struct {
@@ -28,6 +31,9 @@ type ouPolicyValues struct {
 	// Reader export policy (ADR 0046); nil inherits.
 	exportAllowed               *bool
 	exportMax, exportDailyQuota *int
+	// Report share links (ADR 0049); nil inherits. Read strictly: see ouShareAllowed, ouShareMaxDays.
+	shareAllowed *bool
+	shareMaxDays *int
 }
 
 type ouPolicySnapshot struct {
@@ -50,6 +56,8 @@ type ouResolvedPolicies struct {
 	ExportAllowed   ouPolicyResult[bool]       `json:"export_allowed"`
 	ExportMax       ouPolicyResult[int]        `json:"export_max_reports"`
 	ExportQuota     ouPolicyResult[int]        `json:"export_daily_quota"`
+	ShareAllowed    ouPolicyResult[bool]       `json:"share_allowed"`
+	ShareMaxDays    ouPolicyResult[int]        `json:"share_max_days"`
 }
 
 func ouNullInt(v sql.NullInt64) *int {
@@ -66,6 +74,80 @@ func ouNullBool(v sql.NullInt64) *bool {
 	b := v.Int64 != 0
 	return &b
 }
+
+// Report share links (ADR 0049). The longest lifetime is 1..3650 days, or -1 for no limit; the
+// baselines are "not allowed" and 7 days.
+const (
+	defaultShareMaxDays = 7
+	shareNoLimitDays    = -1
+	shareMaxDaysCeiling = 3650
+)
+
+// normalizeShareMaxDays is the one place a lifetime bound is read. Only -1 and 1..3650 are values; 0, below
+// -1 and above 3650 are corrupt and read as 1, never broader. In particular a zero, which is what a
+// failed scan or an unset baseline produces, must not become "no limit".
+func normalizeShareMaxDays(n int) int {
+	if n == shareNoLimitDays || (n >= 1 && n <= shareMaxDaysCeiling) {
+		return n
+	}
+	return 1
+}
+
+// ouShareAllowed reads share_allowed strictly: NULL inherits, exactly 1 allows, every other stored value
+// is "not allowed". ouNullBool, which treats any non-zero as true, is deliberately not used: a corrupt 2
+// must fail narrow.
+func ouShareAllowed(v sql.NullInt64) *bool {
+	if !v.Valid {
+		return nil
+	}
+	b := v.Int64 == 1
+	return &b
+}
+
+// ouShareMaxDays reads share_max_days: NULL inherits, any other value goes through normalizeShareMaxDays.
+func ouShareMaxDays(v sql.NullInt64) *int {
+	if !v.Valid {
+		return nil
+	}
+	n := 1
+	if v.Int64 >= -1 && v.Int64 <= shareMaxDaysCeiling {
+		n = normalizeShareMaxDays(int(v.Int64))
+	}
+	return &n
+}
+
+// shareCorruptLogged remembers which (OU, column, value) triples were already reported, so a corrupt
+// value is one diagnostic line per process and not one per request.
+var shareCorruptLogged sync.Map
+
+func logCorruptSharePolicy(ou int64, column string, v sql.NullInt64) {
+	if !v.Valid {
+		return
+	}
+	switch column {
+	case "share_allowed":
+		if v.Int64 == 0 || v.Int64 == 1 {
+			return
+		}
+	case "share_max_days":
+		if v.Int64 == shareNoLimitDays || (v.Int64 >= 1 && v.Int64 <= shareMaxDaysCeiling) {
+			return
+		}
+	}
+	key := fmt.Sprintf("%d/%s/%d", ou, column, v.Int64)
+	if _, seen := shareCorruptLogged.LoadOrStore(key, true); !seen {
+		log.Printf("share policy: OU %d has an out-of-range %s (%d); reading it as the narrowest value", ou, column, v.Int64)
+	}
+}
+
+// nearestShareMaxDays resolves share_max_days with the nearest explicit value. The baseline is the
+// default, and the result is normalised so that no path, a zero baseline included, can yield 0.
+func nearestShareMaxDays(chain []int64, values map[int64]ouPolicyValues) ouPolicyResult[int] {
+	r := nearestOUPolicy(chain, defaultShareMaxDays, func(id int64) *int { return values[id].shareMaxDays })
+	r.Effective = normalizeShareMaxDays(r.Effective)
+	return r
+}
+
 func ouNullString(v sql.NullString) *string {
 	if !v.Valid {
 		return nil
@@ -80,7 +162,8 @@ func ouGroupColumns(p string) string {
 	return p + `id,COALESCE(` + p + `parent_id,0),COALESCE(` + p + `is_default,0),
 		COALESCE(` + p + `name,''),COALESCE(` + p + `created_at,''),COALESCE(` + p + `description,''),` + p + `weight,` + p + `urgent_unlimited,` + p + `allow_urgent,` + p + `max_queued,
 		` + p + `run_window,` + p + `restricted,` + p + `daily_run_quota,` + p + `run_quota_period,` + p + `totp_enroll,` + p + `passkey_enroll,` + p + `require_2fa,
-		` + p + `forecast_scope,` + p + `priority,` + p + `export_allowed,` + p + `export_max_reports,` + p + `export_daily_quota`
+		` + p + `forecast_scope,` + p + `priority,` + p + `export_allowed,` + p + `export_max_reports,` + p + `export_daily_quota,
+		` + p + `share_allowed,` + p + `share_max_days`
 }
 
 // ouGroupRow is one scanned organisation-tree row. Its id is null only for the account-and-tree query's row of
@@ -92,13 +175,14 @@ type ouGroupRow struct {
 	name, created, description                                              string
 	weight, urgent, allow, maxQueued, restricted, quota, totp, passkey, req sql.NullInt64
 	exportAllowed, exportMax, exportQuota                                   sql.NullInt64
+	shareAllowed, shareMaxDays                                              sql.NullInt64
 	window, period, scope, priority                                         sql.NullString
 }
 
 func (r *ouGroupRow) dest() []any {
 	return []any{&r.id, &r.parent, &r.isDefault, &r.name, &r.created, &r.description, &r.weight, &r.urgent, &r.allow, &r.maxQueued,
 		&r.window, &r.restricted, &r.quota, &r.period, &r.totp, &r.passkey, &r.req, &r.scope, &r.priority,
-		&r.exportAllowed, &r.exportMax, &r.exportQuota}
+		&r.exportAllowed, &r.exportMax, &r.exportQuota, &r.shareAllowed, &r.shareMaxDays}
 }
 
 // ouSnapshotBuilder collects scanned rows into a snapshot.
@@ -121,7 +205,10 @@ func (b *ouSnapshotBuilder) add(r ouGroupRow) {
 		maxQueued: ouNullInt(r.maxQueued), runWindow: ouNullString(r.window), restricted: ouNullBool(r.restricted),
 		totp: ouNullBool(r.totp), passkey: ouNullBool(r.passkey), require2FA: ouNullBool(r.req),
 		scope: ouNullString(r.scope), priority: ouNullString(r.priority),
-		exportAllowed: ouNullBool(r.exportAllowed), exportMax: ouNullInt(r.exportMax), exportDailyQuota: ouNullInt(r.exportQuota)}
+		exportAllowed: ouNullBool(r.exportAllowed), exportMax: ouNullInt(r.exportMax), exportDailyQuota: ouNullInt(r.exportQuota),
+		shareAllowed: ouShareAllowed(r.shareAllowed), shareMaxDays: ouShareMaxDays(r.shareMaxDays)}
+	logCorruptSharePolicy(id, "share_allowed", r.shareAllowed)
+	logCorruptSharePolicy(id, "share_max_days", r.shareMaxDays)
 	if r.quota.Valid {
 		p := QuotaDay
 		if validQuotaPeriod(r.period.String) {
@@ -246,6 +333,9 @@ func (s ouPolicySnapshot) resolve(leaf int64) (ouResolvedPolicies, error) {
 		ExportAllowed: nearestOUPolicy(chain, false, func(id int64) *bool { return s.values[id].exportAllowed }),
 		ExportMax:     nearestOUPolicy(chain, defaultExportMaxReports, func(id int64) *int { return s.values[id].exportMax }),
 		ExportQuota:   nearestOUPolicy(chain, defaultExportDailyQuota, func(id int64) *int { return s.values[id].exportDailyQuota }),
+		// Not sticky either (ADR 0049): a sub-OU may allow sharing while its parent does not.
+		ShareAllowed: nearestOUPolicy(chain, false, func(id int64) *bool { return s.values[id].shareAllowed }),
+		ShareMaxDays: nearestShareMaxDays(chain, s.values),
 	}
 	switch p.ForecastScope.Effective {
 	case scopeAll, scopeOwn, scopeNone:
