@@ -357,6 +357,26 @@ func ensureDefaultExportPolicy(e migExec) error {
 	return err
 }
 
+// Default report share policy (ADR 0049): not allowed (stored 0), 7 days (defaultShareMaxDays).
+const defaultShareAllowedStored = 0
+
+// EnsureDefaultSharePolicy gives the Default OU, the root of inheritance, a concrete value for each
+// share policy column (0 / 7). It fills NULLs only and never overwrites an administrator's decision.
+// Like the export policy it runs at boot and at the end of a restore rather than in step 0026, so an
+// older dump can still be restored.
+func (s *Store) EnsureDefaultSharePolicy() error {
+	return ensureDefaultSharePolicy(s.poolExec())
+}
+
+func ensureDefaultSharePolicy(e migExec) error {
+	_, err := e.exec(`UPDATE user_groups SET
+		share_allowed=COALESCE(share_allowed,?),
+		share_max_days=COALESCE(share_max_days,?)
+		WHERE is_default=1 AND (share_allowed IS NULL OR share_max_days IS NULL)`,
+		defaultShareAllowedStored, defaultShareMaxDays)
+	return err
+}
+
 // SetGroupPriority sets a group's base priority override (ADR 0007). An empty priority stores
 // NULL, so a non-default group then inherits the system default. The group row always exists.
 func (s *Store) SetGroupPriority(groupID int64, priority string) error {

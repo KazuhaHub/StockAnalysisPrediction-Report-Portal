@@ -492,6 +492,9 @@ func (s *Store) init() error {
 	if err := s.EnsureDefaultExportPolicy(); err != nil {
 		return err
 	}
+	if err := s.EnsureDefaultSharePolicy(); err != nil {
+		return err
+	}
 	// A ledger start set before P2 shipped has no unrecorded floor; derive and persist it once.
 	if err := s.EnsureForecastUnrecordedFloor(); err != nil {
 		return err
@@ -1315,6 +1318,9 @@ func (s *Store) DeleteUser(name string) error {
 		// A delegated app administrator (doc 191): the row names the person, and the next holder of a
 		// reusable username must not inherit the delegation.
 		{"DELETE FROM app_platform_app_admins WHERE username=?", name},
+		// Share links (ADR 0049): a link names its sharer, and the next holder of a reusable username
+		// must not inherit links handed out by the previous one.
+		{"DELETE FROM shares WHERE created_by=?", name},
 	}
 	for _, st := range steps {
 		if err := run(st.q, st.arg); err != nil {
@@ -2256,6 +2262,12 @@ func (s *Store) DeleteReport(id int64) (int64, error) {
 	// ledger keeps the report identity it was written with, for display only, and never joins on it
 	// for access once the link is gone.
 	if _, err := tx.Exec(s.bind("UPDATE prediction_sets SET report_id=NULL WHERE report_id=?"), id); err != nil {
+		tx.Rollback()
+		return 0, err
+	}
+	// A link to a report that is gone is refused on every open already (rule 2); removing the row is
+	// tidiness, and it keeps a reused report id from inheriting somebody's link (ADR 0049).
+	if _, err := tx.Exec(s.bind("DELETE FROM shares WHERE resource_type=? AND resource_id=?"), string(ShareResourceReport), id); err != nil {
 		tx.Rollback()
 		return 0, err
 	}

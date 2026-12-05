@@ -587,6 +587,10 @@ func (s *Store) finishRestore(tx *sql.Tx, steps []migration, declared []string, 
 	if err := applyRestorePrior(e, prior); err != nil {
 		return err
 	}
+	// Share links do not survive a restore (ADR 0049): this is the restore path only, never boot.
+	if err := revokeSharesOnRestore(e); err != nil {
+		return err
+	}
 	known := map[string]bool{}
 	for _, m := range steps {
 		known[m.id] = true
@@ -708,6 +712,9 @@ func applyRestorePrior(e migExec, prior restorePrior) error {
 	}
 	if err := ensureDefaultExportPolicy(e); err != nil {
 		return fmt.Errorf("normalise the Default OU export policy on restore: %w", err)
+	}
+	if err := ensureDefaultSharePolicy(e); err != nil {
+		return fmt.Errorf("normalise the Default OU share policy on restore: %w", err)
 	}
 	return nil
 }

@@ -49,7 +49,7 @@ func TestMigration0025UpgradeAndOlderDump(t *testing.T) {
 	}
 	// A dump from before the step restores with an empty table.
 	src := newTestStore(t)
-	dump := withoutSections(t, dumpOf(t, src), step.tables, []string{"0025"})
+	dump := withoutSections(t, dumpOf(t, src), step.tables, []string{"0025", "0026"})
 	if bytes.Contains(dump, []byte("app_platform_app_admins")) {
 		t.Fatal("fixture still describes 0025")
 	}
