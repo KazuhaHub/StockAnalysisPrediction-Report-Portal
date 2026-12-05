@@ -120,6 +120,15 @@ func spaHandlerFSWithBootstrap(sub fs.FS, brand spaBranding, swVersion string, b
 		// title/favicon (hashed asset names make caching safe).
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
+		// The shared-report page (ADR 0049). These belong on the HTML document, not on the JSON it
+		// loads: the page must not be indexed, must not be cached, and must not tell the sites it links
+		// to which page it came from. Every other route keeps the headers above and what
+		// securityHeadersMiddleware set (Referrer-Policy: same-origin).
+		if path.Clean(r.URL.Path) == "/s" {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		}
 		// Defense-in-depth for the SPA document that renders externally-ingested report HTML:
 		// script-src has no 'unsafe-inline', neutralizing inline scripts and event-handler XSS even if
 		// a body slips past sanitization. The narrow external origins are the three captcha SDKs the

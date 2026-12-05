@@ -191,6 +191,10 @@ func (s *Server) cleanupLoop() {
 func (s *Server) cleanupTick() {
 	// The application platform's retention sweep rides this ticker but keeps its own cadence (DATA-08).
 	s.platformRetentionTick(time.Now())
+	// Ended share links (ADR 0049) ride the same ticker on their own daily cadence. Like the platform
+	// sweep it is not a storage-console target: those ship switched off, and a table that is new with a
+	// feature has no upgrade behaviour to protect, so it runs whatever the console says.
+	s.shareRetentionTick(s.shareNow())
 	c := s.cleanupConfigLoad()
 	due, stamp := cleanupDue(c, s.st.GetSetting("cleanup_last_run_period", ""), time.Now(), s.panelLocation())
 	if !due {

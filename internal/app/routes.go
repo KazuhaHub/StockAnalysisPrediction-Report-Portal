@@ -660,6 +660,29 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	s.session(mux, "GET /api/exports/{id}/file", s.apiReaderExportFile)
 	s.session(mux, "GET /api/tasks", s.apiMyTasks)
 
+	// ---- Report share links (docs/adr/0049-report-share-links.md) ----
+	// Deliberately not on /api/v1: a link is a browser feature, and nothing here is a machine surface.
+	// The open endpoint is public by design: it reads no cookie and no token, and answers one uniform
+	// refusal for every link that cannot be served.
+	s.session(mux, "GET /api/shares/policy", s.apiSharePolicy)
+	s.session(mux, "POST /api/shares", s.apiShareCreate)
+	s.session(mux, "GET /api/shares", s.apiShareList)
+	s.session(mux, "PATCH /api/shares/{id}", s.apiShareEdit)
+	s.session(mux, "POST /api/shares/{id}/revoke", s.apiShareRevoke)
+	s.public(mux, "POST /api/share/open", s.apiShareOpen)
+	s.admin(mux, "GET /api/admin/shares", s.apiAdminShareList)
+	s.admin(mux, "POST /api/admin/shares/bulk", s.apiAdminShareBulk)
+	s.admin(mux, "GET /api/admin/shares/limits", s.apiAdminShareLimits)
+	s.admin(mux, "PUT /api/admin/shares/limits", s.apiAdminShareLimitsSave)
+	s.admin(mux, "GET /api/admin/shares/policy", s.apiAdminSharePolicy)
+	s.admin(mux, "PUT /api/admin/shares/policy/{ou}", s.apiAdminSharePolicySave)
+	s.admin(mux, "POST /api/admin/shares/policy/{ou}/preview", s.apiAdminSharePolicyPreview)
+	s.admin(mux, "GET /api/admin/shares/{id}", s.apiAdminShareGet)
+	s.admin(mux, "GET /api/admin/shares/{id}/history", s.apiAdminShareHistory)
+	s.admin(mux, "PATCH /api/admin/shares/{id}", s.apiAdminShareEdit)
+	s.admin(mux, "POST /api/admin/shares/{id}/revoke", s.apiAdminShareRevoke)
+	s.admin(mux, "DELETE /api/admin/shares/{id}", s.apiAdminShareDelete)
+
 	// ---- Downloads: MD / PDF (cookie session) ----
 	s.sessionHTML(mux, "GET /report/{id}/md", s.reportMD)
 	s.sessionHTML(mux, "GET /report/{id}/pdf", s.reportPDF)

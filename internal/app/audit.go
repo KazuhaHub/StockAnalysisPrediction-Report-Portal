@@ -194,6 +194,16 @@ const (
 	// the exported rows records nothing per report.
 	AuditExportCreate   = "export.create"
 	AuditExportDownload = "export.download"
+
+	// Report share links (ADR 0049), target type "share", target id the share id. share.read and
+	// share.lock are written for a caller with no account (actor empty, ip set) and are bounded per link
+	// per day, so an outsider holding a link cannot grow the table without limit.
+	AuditShareCreate = "share.create"
+	AuditShareUpdate = "share.update"
+	AuditShareRevoke = "share.revoke"
+	AuditShareDelete = "share.delete"
+	AuditShareLock   = "share.lock"
+	AuditShareRead   = "share.read"
 )
 
 // WriteAudit records one action. Deliberately best-effort and never returns an error to its caller:
@@ -508,7 +518,10 @@ var auditCategories = []auditCategory{
 		AuditNotificationChange, AuditNotificationPublish, AuditNotificationDispatch,
 		AuditNotificationReview, AuditNotificationReplay, AuditNotificationTest,
 	}},
-	{"exports", []string{AuditExportCreate, AuditExportDownload}},
+	// Sharing sits with exports: both are ways of moving a report out of the portal. A category of its
+	// own would need a label in every language; the action labels it does need are in the locale files.
+	{"exports", []string{AuditExportCreate, AuditExportDownload,
+		AuditShareCreate, AuditShareUpdate, AuditShareRevoke, AuditShareDelete, AuditShareLock, AuditShareRead}},
 	{"data", []string{AuditQuoteOrder}},
 }
 

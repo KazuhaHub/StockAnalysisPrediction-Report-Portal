@@ -926,6 +926,44 @@ def forecast_access_checks():
 
 forecast_access_checks()
 
+def share_link_checks():
+    """A share link is reachable end to end: made by a reader, opened with no cookie, revoked, gone."""
+    print("\nS. Report share links")
+    ou = make_ou("share-ou")
+    sc, _ = admin.req("PUT", f"/api/admin/shares/policy/{ou}", {"allowed": True, "max_days": 30})
+    check("S", "An administrator can switch sharing on for a unit", sc == 200, f"{sc}")
+    sc, ingested = machine.req("POST", "/api/v1/reports", {"symbol": "600519", "date": TODAY, "subtype": "e2e-share",
+                                                           "title": "E2E share", "body_md": "## shared body"}, token=TOKEN)
+    rid = ingested.get("id")
+    reader = make_member("share-reader", ou)
+    check("S", "A reader of that unit exists", reader is not None)
+    if reader is None or not rid:
+        return
+    sc, made = reader.req("POST", "/api/shares", {"report_id": rid, "days": 7})
+    token = made.get("token", "")
+    check("S", "A reader creates a link and receives its token once", sc == 201 and len(token) == 43, f"{sc} {short(made)}")
+    sc, listed = reader.req("GET", "/api/shares")
+    check("S", "The list never carries the token", sc == 200 and token not in json.dumps(listed), f"{sc}")
+    anonymous = Session()
+    sc, opened = anonymous.req("POST", "/api/share/open", {"token": token})
+    check("S", "The link opens with no cookie and carries the closed field list",
+          sc == 200 and opened.get("body") == "## shared body"
+          and sorted(opened) == ["body", "date", "expires_at", "name", "share_id", "shared_by", "symbol", "title", "version_label"],
+          f"{sc} {short(opened)}")
+    sc, _ = reader.req("POST", f"/api/shares/{made.get('id')}/revoke")
+    check("S", "The sharer revokes it", sc == 200, f"{sc}")
+    sc, refused = anonymous.req("POST", "/api/share/open", {"token": token})
+    sc_unknown, unknown = anonymous.req("POST", "/api/share/open", {"token": "x" * 43})
+    check("S", "A revoked link answers the same 404 as an unknown one",
+          sc == 404 and sc_unknown == 404 and refused == unknown and refused.get("code") == "share_unavailable",
+          f"{sc} {short(refused)}")
+    sc, rows = admin.req("GET", "/api/admin/shares?state=ended")
+    check("S", "The administrator's console lists it as ended", sc == 200 and any(r.get("id") == made.get("id") for r in rows.get("shares", [])),
+          f"{sc} {short(rows)}")
+
+
+share_link_checks()
+
 # ---------------------------------------------------------------- restart
 print("\nE. State survives a restart")
 restart()
