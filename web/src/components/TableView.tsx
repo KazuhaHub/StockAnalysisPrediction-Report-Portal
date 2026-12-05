@@ -11,18 +11,20 @@ const DEFAULT: Preference = { hidden: [], fit: true, widths: {}, order: [] }
 const columnKey = <T,>(column: ColumnType<T>) => String(column.key ?? column.dataIndex ?? '')
 
 /** Flat data tables share local display preferences; neither filters nor row data are stored. */
-export function useTableView<T>(name: string, source: ColumnType<T>[], required: string[] = [], labels: Record<string, string> = {}) {
+export function useTableView<T>(name: string, source: ColumnType<T>[], required: string[] = [], labels: Record<string, string> = {}, defaultHidden: string[] = []) {
   const { t } = useTranslation()
   const screens = Grid.useBreakpoint()
   const storageKey = `rp.table.${name}`
+  // What a person who has chosen nothing sees: the columns the table offers but does not lead with.
+  const initial: Preference = { ...DEFAULT, hidden: defaultHidden.filter((key) => !required.includes(key)) }
   const [preference, setPreference] = useState<Preference>(() => {
     try {
       const stored = JSON.parse(localStorage.getItem(storageKey) || 'null')
       const widths = storedColumnWidths(stored)
-      return { hidden: Array.isArray(stored?.hidden) ? stored.hidden.filter((key: unknown) => typeof key === 'string') : [],
+      return { hidden: Array.isArray(stored?.hidden) ? stored.hidden.filter((key: unknown) => typeof key === 'string') : initial.hidden,
         fit: typeof stored?.fit === 'boolean' ? stored.fit : true, widths,
         order: Array.isArray(stored?.order) ? stored.order.filter((key: unknown) => typeof key === 'string') : [] }
-    } catch { return DEFAULT }
+    } catch { return initial }
   })
   const [menuOpen, setMenuOpen] = useState(false)
   const [draftWidths, setDraftWidths] = useState<ColumnWidths | null>(null)
@@ -35,7 +37,7 @@ export function useTableView<T>(name: string, source: ColumnType<T>[], required:
     try { localStorage.setItem(storageKey, JSON.stringify(next)) } catch { /* Display preferences are optional. */ }
   }
   const setHidden = (hidden: string[]) => save({ ...preference, hidden: hidden.filter((key) => !required.includes(key)) })
-  const reset = () => { setDraftWidths(null); save(DEFAULT) }
+  const reset = () => { setDraftWidths(null); save(initial) }
   const byKey = new Map(source.map((column) => [columnKey(column), column]))
   // A column the saved order has never seen (a new feature, a column only some roles get) goes where
   // the source puts it, before the next column it precedes, not after a pinned actions column.

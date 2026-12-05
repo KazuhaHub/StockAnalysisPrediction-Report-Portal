@@ -192,3 +192,25 @@ it('lets a column narrower than the shared floor keep its own minimum', () => {
   fireEvent.click(screen.getByText('Shrink grip'))
   expect(screen.getByTestId('grip').textContent).toBe('44')
 })
+
+function Defaulted() {
+  const view = useTableView('defaulted', [
+    { key: 'name', title: 'Name', width: 300, minWidth: 140 },
+    { key: 'created', title: 'Created', width: 200, minWidth: 100 },
+    { key: 'actions', title: 'Actions', width: 100, minWidth: 80, fixed: 'right' },
+  ], ['name', 'actions'], {}, ['created'])
+  return <><div data-testid="columns">{view.columns.map((column) => column.key).join(',')}</div>
+    <button onClick={() => view.setHidden([])}>Show all</button><button onClick={view.reset}>Reset</button></>
+}
+it('starts with the columns a table names as hidden, until the person chooses otherwise, and reset returns to that', () => {
+  const { unmount } = render(<Defaulted />)
+  expect(screen.getByTestId('columns').textContent).toBe('name,actions')
+  fireEvent.click(screen.getByText('Show all'))
+  expect(screen.getByTestId('columns').textContent).toBe('name,created,actions')
+  unmount()
+  // A stored choice wins over the default, even a choice to show everything.
+  render(<Defaulted />)
+  expect(screen.getByTestId('columns').textContent).toBe('name,created,actions')
+  fireEvent.click(screen.getByText('Reset'))
+  expect(screen.getByTestId('columns').textContent).toBe('name,actions')
+})

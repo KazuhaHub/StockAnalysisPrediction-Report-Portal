@@ -3,6 +3,7 @@ import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
 
 import type { AuditFilterInput } from './exportFilter'
+import type { FilterCondition, FilterOp } from './filterConditions'
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -10,15 +11,13 @@ dayjs.extend(timezone)
 // The audit log's query, apart from the page: the conditions an admin added, the time range, and
 // how both become the API's parameters and the Export hand-off.
 
-export type AuditField = 'action' | 'actor' | 'ip' | 'target'
-export type AuditOp = 'is' | 'is_not'
-export interface AuditCondition {
-  field: AuditField
-  op: AuditOp
-  value: string
-}
+// `target` is the object's id; `target_type` is what kind of object it is, which an id alone does not
+// say: the same number can name a group, a token or a share link.
+export type AuditField = 'action' | 'actor' | 'ip' | 'target' | 'target_type'
+export type AuditOp = FilterOp
+export type AuditCondition = FilterCondition<AuditField>
 
-export const AUDIT_FIELDS: AuditField[] = ['action', 'actor', 'ip', 'target']
+export const AUDIT_FIELDS: AuditField[] = ['action', 'actor', 'ip', 'target', 'target_type']
 
 export type AuditPreset = '1h' | '24h' | '7d' | '30d' | '90d' | 'all'
 export const AUDIT_PRESETS: AuditPreset[] = ['1h', '24h', '7d', '30d', '90d', 'all']
@@ -55,13 +54,13 @@ export function instantToWall(instant: string, tz: string): string {
   return (tz ? dayjs(instant).tz(tz) : dayjs(instant)).format(WALL)
 }
 
-const PARAM: Record<AuditField, string> = { action: 'action', actor: 'actor', ip: 'ip', target: 'target_id' }
+const PARAM: Record<AuditField, string> = { action: 'action', actor: 'actor', ip: 'ip', target: 'target_id', target_type: 'target_type' }
 
 export function auditQueryParams(conditions: AuditCondition[], range: AuditRange, now: Date = new Date()): URLSearchParams {
   const qs = new URLSearchParams()
   for (const c of conditions) {
     const value = c.value.trim()
-    if (value) qs.set(c.op === 'is' ? PARAM[c.field] : `not_${PARAM[c.field]}`, value)
+    if (value) qs.set(c.op === 'is' || c.field === 'target_type' ? PARAM[c.field] : `not_${PARAM[c.field]}`, value)
   }
   const { from, to } = rangeBounds(range, now)
   if (from) qs.set('from', from)
@@ -74,11 +73,14 @@ export function auditExportInput(conditions: AuditCondition[], range: AuditRange
   // Export reads an open "after" as strictly later than from, where the page reads from-on; closing
   // a preset at now makes it an inclusive between, so Export keeps exactly the rows on the page.
   if (out.from && !out.to) out.to = now.toISOString()
-  const key = { action: 'action', actor: 'actor', ip: 'ip', target: 'target' } as const
+  const key = { action: 'action', actor: 'actor', ip: 'ip', target: 'target', target_type: 'targetType' } as const
   const notKey = { action: 'notAction', actor: 'notActor', ip: 'notIp', target: 'notTarget' } as const
   for (const c of conditions) {
     const value = c.value.trim()
-    if (value) out[c.op === 'is' ? key[c.field] : notKey[c.field]] = value
+    if (!value) continue
+    // The audit API has no negated object type, so the panel never offers one.
+    if (c.op === 'is' || c.field === 'target_type') out[key[c.field]] = value
+    else out[notKey[c.field]] = value
   }
   return out
 }

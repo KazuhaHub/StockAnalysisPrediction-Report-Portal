@@ -12,6 +12,7 @@ import { layoutForDiagram } from '../lib/mermaidLayout'
 import { inMermaidTurn } from '../lib/mermaidTurn'
 import { flattenMermaidSVG } from '../lib/flattenSvg'
 import { cacheMermaidSVG } from '../lib/mermaidCache'
+import { useMermaidCacheEnabled } from '../lib/mermaidCacheContext'
 
 let nextChartID = 0
 const MAX_MERMAID_SOURCE_SIZE = 50_000
@@ -86,6 +87,7 @@ export default function MermaidBlock({ source }: { source: string }) {
   const [view, setView] = useState<ChartView>(DEFAULT_VIEW)
   const [dragging, setDragging] = useState(false)
   const theme = useDocumentTheme()
+  const cacheEnabled = useMermaidCacheEnabled()
   const id = useRef(`rp-mermaid-${(nextChartID += 1)}`)
   const viewportRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
@@ -171,11 +173,11 @@ export default function MermaidBlock({ source }: { source: string }) {
   }, [source, theme])
 
   useEffect(() => {
-    if (!svg) return
+    if (!svg || !cacheEnabled) return
     const renderedSVG = canvasRef.current?.querySelector('svg')
     if (!(renderedSVG instanceof SVGSVGElement)) return
     void cacheMermaidSVG(source, flattenMermaidSVG(renderedSVG), theme)
-  }, [source, svg, theme])
+  }, [source, svg, theme, cacheEnabled])
 
   const changeScale = (nextScale: (current: number) => number, originX?: number, originY?: number) => {
     const rect = viewportRef.current?.getBoundingClientRect()

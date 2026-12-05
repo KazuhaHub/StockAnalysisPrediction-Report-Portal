@@ -30,9 +30,17 @@ function SavingEditor() {
     <Button onClick={() => setSaved(true)}>Save and leave</Button></>
 }
 
+// An editor beside a list that keeps its own state in the address: those keys are not navigation away.
+function ListEditor() {
+  const [value, setValue] = useState('')
+  usePendingSettings(!!value, false, { ignoreQuery: ['page', 'q'] })
+  return <Input aria-label="draft" value={value} onChange={(event) => setValue(event.target.value)} />
+}
+
 function mount(initialEntries = ['/editor']) {
   const router = createMemoryRouter([{ path: '*', element: <App><Routes>
     <Route path="/editor" element={<AdminDraftBoundary><Editor /></AdminDraftBoundary>} />
+    <Route path="/listing" element={<AdminDraftBoundary><ListEditor /></AdminDraftBoundary>} />
     <Route path="/saving" element={<AdminDraftBoundary><SavingEditor /></AdminDraftBoundary>} />
     <Route path="/other" element={<div>Other page content</div>} />
   </Routes></App> }], { initialEntries })
@@ -41,6 +49,26 @@ function mount(initialEntries = ['/editor']) {
 }
 
 describe('pending administration drafts', () => {
+  it('lets the query keys a draft declares change without asking, while it is dirty', async () => {
+    const router = mount(['/listing'])
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Pending' } })
+    await act(async () => { await router.navigate('/listing?page=2&q=maotai') })
+    expect(router.state.location.search).toBe('?page=2&q=maotai')
+    expect(screen.queryByRole('button', { name: 'manage.stay' })).toBeNull()
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('Pending')
+  })
+
+  it('still asks when a key the draft did not declare changes, or the page is left', async () => {
+    const router = mount(['/listing?page=2'])
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Pending' } })
+    await act(async () => { await router.navigate('/listing?page=2&scope=ou&ou=7') })
+    fireEvent.click(await screen.findByRole('button', { name: 'manage.stay' }))
+    expect(router.state.location.search).toBe('?page=2')
+    await act(async () => { await router.navigate('/other') })
+    await screen.findByRole('button', { name: 'manage.leave' })
+    expect(router.state.location.pathname).toBe('/listing')
+  })
+
   it('guards changing the organizational scope on the same settings page', async () => {
     const router = mount()
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Pending scope' } })

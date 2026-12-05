@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, App, Card, ConfigProvider, Divider, Input, InputNumber, Radio, Select, Space, Switch, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { api, errText } from '../../api/client'
 import type { LoadOpts } from '../../lib/loadFailure'
 import { useLoadFailure } from '../../lib/useOnReconnect'
@@ -499,6 +500,9 @@ function GlobalSecuritySettings() {
               />
             </Row>
           ))}
+          <Typography.Text type="secondary">
+            <Link to="/manage/shares">{t('security.shareLimitsLink')}</Link>
+          </Typography.Text>
         </Space>
       </Card>
       </SettingsPanel>

@@ -15,9 +15,9 @@ beforeEach(() => {
   ] })
   api.patch.mockReset().mockResolvedValue({})
 })
-function mount(entry = '/manage/security?scope=ou&ou=7') {
+function mount(entry = '/manage/security?scope=ou&ou=7', remount?: 'scope') {
   const router = createMemoryRouter([{ path: '*', element: <ConfigProvider theme={{ token: { motion: false } }}><App>
-    <AdminDraftBoundary><PolicyPage section="security"><div>Global security controls</div></PolicyPage></AdminDraftBoundary>
+    <AdminDraftBoundary><PolicyPage section="security" remount={remount}><div>Global security controls</div></PolicyPage></AdminDraftBoundary>
   </App></ConfigProvider> }], { initialEntries: [entry] })
   render(<RouterProvider router={router} />)
   return router
@@ -34,6 +34,27 @@ describe('Feature-owned organizational policy', () => {
     expect(await screen.findByText('ou.sectionSecurity')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /ou.globalScope/ }))
     expect(await screen.findByText('Global security controls')).toBeTruthy()
+  })
+  it('returns a list that keeps its state in the address to page one, with no drawer open, when the scope changes', async () => {
+    const router = mount('/manage/shares?scope=ou&ou=1&page=3&share=9&state=all', 'scope')
+    await screen.findByText('ou.sectionSecurity')
+    fireEvent.click(within(screen.getByRole('tree')).getByText('Research'))
+    await waitFor(() => expect(router.state.location.search).toContain('ou=7'))
+    const after = new URLSearchParams(router.state.location.search)
+    expect(after.has('page')).toBe(false)
+    expect(after.has('share')).toBe(false)
+    // The rest of the list's state is the person's own view and stays.
+    expect(after.get('state')).toBe('all')
+    fireEvent.click(screen.getByRole('button', { name: /ou.globalScope/ }))
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('scope')).toBe('global'))
+    expect(new URLSearchParams(router.state.location.search).has('page')).toBe(false)
+  })
+  it('leaves every parameter alone on a page that remounts on any URL change', async () => {
+    const router = mount('/manage/security?scope=ou&ou=1&page=3')
+    await screen.findByText('ou.sectionSecurity')
+    fireEvent.click(within(screen.getByRole('tree')).getByText('Research'))
+    await waitFor(() => expect(router.state.location.search).toContain('ou=7'))
+    expect(new URLSearchParams(router.state.location.search).get('page')).toBe('3')
   })
   it('collapses the whole scope rail and keeps both scope controls in one header', async () => {
     mount('/manage/security')

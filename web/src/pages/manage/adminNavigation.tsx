@@ -3,7 +3,7 @@ import {
   ApiOutlined, AppstoreAddOutlined, AuditOutlined, BarChartOutlined, BranchesOutlined, ControlOutlined,
   DatabaseOutlined, ExportOutlined, FileTextOutlined, FundProjectionScreenOutlined, GlobalOutlined,
   LoginOutlined, KeyOutlined, LineChartOutlined, LinkOutlined, LockOutlined, MailOutlined,
-  MessageOutlined, NotificationOutlined, PlayCircleOutlined, SlidersOutlined, TagsOutlined, TeamOutlined,
+  MessageOutlined, NotificationOutlined, PlayCircleOutlined, ShareAltOutlined, SlidersOutlined, TagsOutlined, TeamOutlined,
 } from '@ant-design/icons'
 
 export interface AdminPage {
@@ -33,6 +33,8 @@ export const ADMIN_GROUPS: { key: string; label: string; pages: AdminPage[] }[] 
     { key: 'sso', label: 'nav.sso', icon: <LoginOutlined />, warm: '/api/admin/sso/providers', related: ['users', 'security', 'site'] },
     { key: 'security', label: 'nav.security', icon: <LockOutlined />, warm: '/api/admin/security', related: ['sso', 'users', 'email'] },
     { key: 'tokens', label: 'settings.tokens', icon: <KeyOutlined />, warm: '/api/admin/tokens', related: ['apidoc', 'notifications', 'audit'] },
+    // Report share links (ADR 0049): who can reach reports, so it sits with the other access pages.
+    { key: 'shares', label: 'nav.shareLinks', icon: <ShareAltOutlined />, warm: '/api/admin/shares/limits', related: ['users', 'versions', 'exports', 'audit'], readerPage: { to: '/shares', label: 'nav.shares' } },
   ] },
   { key: 'batch', label: 'nav.group.batch', pages: [
     { key: 'batch', label: 'nav.batchAdmin', icon: <PlayCircleOutlined />, warm: '/api/admin/batch/targets', related: ['runqueue', 'rundefaults', 'users'] },

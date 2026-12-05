@@ -31,6 +31,8 @@ const StockPage = lazyRetry(() => import('./pages/StockPage'))
 const RunPage = lazyRetry(() => import('./pages/RunPage'))
 const ReviewPage = lazyRetry(() => import('./pages/ReviewPage'))
 const ReaderExportPage = lazyRetry(() => import('./pages/ReaderExportPage'))
+const MySharesPage = lazyRetry(() => import('./pages/MySharesPage'))
+const SharesPage = lazyRetry(() => import('./pages/manage/SharesPage'))
 const ReportEditorPage = lazyRetry(() => import('./pages/ReportEditorPage'))
 const ManageLayout = lazyRetry(() => import('./pages/manage/ManageLayout'))
 const AdminDraftBoundary = lazyRetry(() => import('./pages/manage/AdminDraftBoundary'))
@@ -148,6 +150,8 @@ function AppRoutes() {
         {/* Reader report export (ADR 0046). The page checks the resolved policy itself and says so when
             export is not allowed for the reader's OU. */}
         <Route path="/exports" element={<ReaderExportPage />} />
+        {/* The reader's own share links (ADR 0049); the page lists whatever the account made. */}
+        <Route path="/shares" element={<MySharesPage />} />
         {/* The forecast record is for readers the access model admits, not only administrators. The
             page asks the reader routes and shows the server's refusal itself, so a stale hint ends in
             a message rather than a redirect loop. */}
@@ -260,6 +264,7 @@ function AppRoutes() {
           <Route path="sso" element={<SSOPage />} />
           <Route path="security" element={<SecurityPage />} />
           <Route path="tokens" element={<TokensPage />} />
+          <Route path="shares" element={<SharesPage />} />
           <Route path="batch" element={<BatchAdminPage />} />
           <Route path="runqueue" element={<RunQueueSettingsPage />} />
           <Route path="rundefaults" element={<RunDefaultsPage />} />

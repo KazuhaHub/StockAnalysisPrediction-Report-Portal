@@ -129,6 +129,26 @@ describe('AuditPage', () => {
     )
   })
 
+  it('seeds a target filter from the URL, so a share link\'s history opens filtered to it', async () => {
+    mount('/manage/audit?target_type=share&target_id=42')
+    await waitFor(() => {
+      const url = apiMock.get.mock.calls.map(([u]) => String(u)).find((u) => u.includes('target_type=share'))
+      expect(url).toBeTruthy()
+      expect(url).toContain('target_id=42')
+    })
+  })
+
+  it('links a share link\'s row to that link\'s drawer in the console', async () => {
+    apiMock.get.mockResolvedValue({
+      ...RESP,
+      items: [{ id: 9, at: '2026-08-01 09:00:00', actor: 'li', actor_ou: 0, action: 'share.revoke', target_type: 'share', target_id: '42', detail: '{}' }],
+      total: 1,
+    })
+    mount()
+    const link = await screen.findByRole('link', { name: /42/ })
+    expect(link.getAttribute('href')).toBe('/manage/shares?share=42')
+  })
+
   // Like the Workspace audit log: a category first, then an event within it. A category alone filters
   // to all of its events, and the event list narrows to the category picked.
   it('filters by category, and narrows the event list to it', async () => {

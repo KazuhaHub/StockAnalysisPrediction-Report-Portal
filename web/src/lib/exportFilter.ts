@@ -341,6 +341,8 @@ export interface AuditFilterInput {
   notIp?: string
   target?: string
   notTarget?: string
+  /** The kind of object the row is about. */
+  targetType?: string
   q?: string
   /** A civil date, the older form of from. */
   since?: string
@@ -364,6 +366,7 @@ export function auditFilterToTree(a: AuditFilterInput): ExportFilter {
   add('ip', 'is_not', a.notIp)
   add('target_id', 'is', a.target)
   add('target_id', 'is_not', a.notTarget)
+  add('target_type', 'is', a.targetType)
   add('q', 'contains', a.q)
   add('at', 'after', a.since)
   if (a.from && a.to) items.push({ field: 'at', operator: 'between', values: [a.from, a.to] })

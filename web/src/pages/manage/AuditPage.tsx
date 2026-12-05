@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { auditTime } from '../../lib/auditTime'
 import { formatRegion } from '../../lib/geo'
 import {
@@ -27,6 +27,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { useTableView } from '../../components/TableView'
 import { ExportOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { api } from '../../api/client'
 import { auditDetail, headline, listSeparator, type ChangeMember, type DetailPart } from '../../lib/auditDetail'
 import type { AuditEntry, AuditResp } from '../../api/types'
@@ -59,6 +60,18 @@ function actorOf(r: AuditEntry, t: TFunc): string {
         typeof detail.token_name === 'string' && detail.token_name.trim()) return detail.token_name
   } catch { /* Older records may have plain-text details. */ }
   return t('audit.machine')
+}
+
+// What a row is about. A share link's row leads to that link's drawer on the Share links page, where its
+// history and actions are; every other object is plain text, as before.
+function TargetLabel({ r, t }: { r: AuditEntry; t: TFunction }) {
+  const label = `${t(`audit.t.${r.target_type}`, r.target_type)} ${r.target_id}`
+  if (r.target_type !== 'share' || !r.target_id) return <>{label}</>
+  return (
+    <Link to={`/manage/shares?share=${encodeURIComponent(r.target_id)}`} onClick={(e) => e.stopPropagation()}>
+      {label}
+    </Link>
+  )
 }
 
 function ClientSummaryLine({ detail, fontSize, t }: { detail: string; fontSize: number; t: TFunc }) {
@@ -329,7 +342,7 @@ function AuditRecordView({ r, tz, ouNames, locale, compact }: { r: AuditEntry; t
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.action}</Typography.Text>
               </Space>,
             )}
-            {field(t('audit.target'), `${t(`audit.t.${r.target_type}`, r.target_type)} ${r.target_id}`)}
+            {field(t('audit.target'), <TargetLabel r={r} t={t} />)}
             {field(t('audit.detail'), <DetailParts t={t} parts={full} full />)}
           </>
         )}
@@ -376,9 +389,18 @@ export default function AuditPage() {
   const [err, setErr] = useState('')
   // Seed the action condition from `?action=`, so a link from an incident surface (the
   // store-failure line, the ledger-start audit link) opens already filtered.
+  // `?target_type=&target_id=` seeds the same way, so a link from one object's own page (a share link's
+  // drawer) opens the log narrowed to that object. The type matters: an id alone would also match a
+  // group or a token with the same number.
   const [conditions, setConditions] = useState<AuditCondition[]>(() => {
+    const seeded: AuditCondition[] = []
     const a = params.get('action')
-    return a ? [{ field: 'action', op: 'is', value: a }] : []
+    if (a) seeded.push({ field: 'action', op: 'is', value: a })
+    const type = params.get('target_type')
+    if (type) seeded.push({ field: 'target_type', op: 'is', value: type })
+    const target = params.get('target_id')
+    if (target) seeded.push({ field: 'target', op: 'is', value: target })
+    return seeded
   })
   const [category, setCategory] = useState<string | undefined>(() => params.get('category') ?? undefined)
   // Rows expanded in place, below themselves, as Cloudflare's logs do: several can be open at once,
@@ -408,7 +430,7 @@ export default function AuditPage() {
   // Like Workspace, the log opens on the last seven days. A link that arrives with filters points at
   // specific events, which may be older, so it opens on all time.
   const [range, setRange] = useState<AuditRange>(() =>
-    params.has('action') || params.has('category') ? { preset: 'all' } : { preset: '7d' },
+    params.has('action') || params.has('category') || params.has('target_type') || params.has('target_id') ? { preset: 'all' } : { preset: '7d' },
   )
   // The one event the log is narrowed to, if any: what the category has to contain.
   const action = conditions.find((c) => c.field === 'action' && c.op === 'is')?.value
@@ -568,7 +590,7 @@ export default function AuditPage() {
       width: 150,
       render: (_, r) => (
         <Typography.Text type="secondary">
-          {t(`audit.t.${r.target_type}`, r.target_type)} {r.target_id}
+          <TargetLabel r={r} t={t} />
         </Typography.Text>
       ),
     },
@@ -748,7 +770,7 @@ export default function AuditPage() {
           </div>
         )}
         <Typography.Text type="secondary" className="rp-audit-row__target">
-          {t(`audit.t.${r.target_type}`, r.target_type)} {r.target_id}
+          <TargetLabel r={r} t={t} />
         </Typography.Text>
         {at.local && (
           <Typography.Text type="secondary" style={{ fontSize: 11 }}>
