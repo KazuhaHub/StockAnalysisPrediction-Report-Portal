@@ -21,7 +21,7 @@ const FORECAST_SCOPES = ['all', 'own', 'none'] as const
 // The windows a run cap can be measured over. "total" is the life of the ACCOUNT — a trial with a
 // fixed number of runs — and is the one that never refills.
 const QUOTA_PERIODS = ['day', 'week', 'month', 'total'] as const
-export type OUPolicySection = 'directory' | 'runs' | 'security' | 'forecast' | 'access' | 'targets'
+export type OUPolicySection = 'directory' | 'runs' | 'security' | 'forecast' | 'access' | 'targets' | 'shares'
 const SECTION_FIELDS: Record<OUPolicySection, string[]> = {
   directory: ['name', 'description', 'parent_id'],
   runs: ['allow_urgent', 'urgent_unlimited', 'weight', 'max_queued', 'run_window', 'priority', 'daily_run_quota', 'run_quota_period'],
@@ -29,6 +29,8 @@ const SECTION_FIELDS: Record<OUPolicySection, string[]> = {
   forecast: ['forecast_scope'],
   access: ['restricted'],
   targets: [],
+  // Report share links (ADR 0049) keep their policy on the Share links page, which renders its own unit editor.
+  shares: [],
 }
 const POLICY_FIELDS = new Set(Object.values(SECTION_FIELDS).flat())
 

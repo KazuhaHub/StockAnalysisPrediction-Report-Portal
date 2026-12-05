@@ -7,6 +7,7 @@ import { api, qs, ApiError } from '../api/client'
 import type { ReportPredictions, RunResp, SubTab } from '../api/types'
 import Markdown from '../components/Markdown'
 import EditReportButton from '../components/EditReportButton'
+import ShareButton from '../components/ShareButton'
 import ReaderControls from '../components/ReaderControls'
 import VersionSwitcher from '../components/VersionSwitcher'
 import { ExportPdfButton } from '../components/ExportButtons'
@@ -160,6 +161,7 @@ export default function RunPage() {
                 report={{ title: rep.displayTitle, date: rep.date, source: rep.source, html: rep.html, md: rep.md }}
               />
               <EditReportButton reportId={rep.id} />
+              <ShareButton reportId={rep.id} />
             </Space>
           )}
         </Space>

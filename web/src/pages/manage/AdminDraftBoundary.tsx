@@ -4,17 +4,36 @@ import { Modal } from 'antd'
 import { useBlocker } from 'react-router'
 import { useTranslation } from 'react-i18next'
 
-type DraftState = { dirty: boolean; saving: boolean }
+type DraftState = { dirty: boolean; saving: boolean; ignoreQuery?: string }
+export interface PendingOptions {
+  /** Query keys that belong to something beside the draft (a list's search, sort, page). Changing only these is not leaving the draft. */
+  ignoreQuery?: readonly string[]
+}
+
+/** Whether going from one address to another leaves a draft that ignores the given query keys. */
+function leaves(draft: DraftState, from: { pathname: string; search: string }, to: { pathname: string; search: string }) {
+  if (from.pathname !== to.pathname) return true
+  if (!draft.ignoreQuery) return from.search !== to.search
+  const ignored = draft.ignoreQuery.split(',')
+  const rest = (search: string) => {
+    const params = new URLSearchParams(search)
+    ignored.forEach((key) => params.delete(key))
+    params.sort()
+    return params.toString()
+  }
+  return rest(from.search) !== rest(to.search)
+}
 const DraftRegistry = createContext<((id: string, state: DraftState | null) => void) | null>(null)
 
 /** Register only pending state; credentials and draft values never leave the editor. */
-export function usePendingSettings(dirty: boolean, saving = false) {
+export function usePendingSettings(dirty: boolean, saving = false, options?: PendingOptions) {
   const register = useContext(DraftRegistry)
   const id = useId()
+  const ignoreQuery = options?.ignoreQuery?.length ? [...options.ignoreQuery].join(',') : undefined
   useEffect(() => {
-    register?.(id, { dirty, saving })
+    register?.(id, { dirty, saving, ignoreQuery })
     return () => register?.(id, null)
-  }, [register, id, dirty, saving])
+  }, [register, id, dirty, saving, ignoreQuery])
   useEffect(() => {
     markDraft(id, dirty)
     return () => markDraft(id, false)
@@ -45,7 +64,7 @@ export default function AdminDraftBoundary({ children }: { children: ReactNode }
       delete next[id]
       latest.current = next
     } else {
-      if (current[id]?.dirty === state.dirty && current[id]?.saving === state.saving) return
+      if (current[id]?.dirty === state.dirty && current[id]?.saving === state.saving && current[id]?.ignoreQuery === state.ignoreQuery) return
       latest.current = { ...current, [id]: state }
     }
     setDrafts(latest.current)
@@ -53,8 +72,7 @@ export default function AdminDraftBoundary({ children }: { children: ReactNode }
   const states = useMemo(() => Object.values(drafts), [drafts])
   const saving = states.some((draft) => draft.saving)
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
-    Object.values(latest.current).some((draft) => draft.dirty || draft.saving) &&
-    (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search))
+    Object.values(latest.current).some((draft) => (draft.dirty || draft.saving) && leaves(draft, currentLocation, nextLocation)))
   return (
     <DraftRegistry value={register}>
       {children}

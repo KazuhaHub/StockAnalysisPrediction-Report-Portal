@@ -1,0 +1,122 @@
+import { App, ConfigProvider } from 'antd'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import ShareButton from './ShareButton'
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), del: vi.fn() }))
+const gates = vi.hoisted(() => ({ admin: false }))
+vi.mock('../api/client', () => ({ api, errText: String, ApiError: class extends Error {} }))
+vi.mock('../auth', () => ({ useAuth: () => ({ admin: gates.admin }) }))
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, v?: Record<string, unknown>) => (v ? `${key} ${JSON.stringify(v)}` : key), i18n: { language: 'en-US' } }) }))
+
+function policy(p: { allowed: boolean; max_days: number }) {
+  api.get.mockImplementation((url: string) => {
+    if (url === '/api/shares/policy') return Promise.resolve(p)
+    return Promise.resolve({ shares: [] })
+  })
+}
+function mount() {
+  render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><ShareButton reportId={9} /></App></ConfigProvider></MemoryRouter>)
+}
+const open = async () => fireEvent.click(await screen.findByRole('button', { name: /share\.button/ }))
+
+beforeEach(() => {
+  Object.values(api).forEach((m) => m.mockReset())
+  gates.admin = false
+  api.post.mockResolvedValue({ id: 5, token: 'tok-123', expires_at: '2026-12-31T00:00:00Z' })
+})
+
+describe('the Share button', () => {
+  it('is not offered when the policy does not allow sharing', async () => {
+    policy({ allowed: false, max_days: 30 })
+    mount()
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/shares/policy'))
+    expect(screen.queryByRole('button', { name: /share\.button/ })).toBeNull()
+  })
+
+  it('offers Never only when there is no limit', async () => {
+    policy({ allowed: true, max_days: 30 })
+    mount()
+    await open()
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'share.lifetime.label' }))
+    expect(await screen.findAllByText(/share\.lifetime\.days/)).toBeTruthy()
+    expect(screen.queryByText('share.lifetime.never')).toBeNull()
+  })
+
+  it('offers Never when the maximum is -1', async () => {
+    policy({ allowed: true, max_days: -1 })
+    mount()
+    await open()
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'share.lifetime.label' }))
+    expect((await screen.findAllByText('share.lifetime.never')).length).toBeGreaterThan(0)
+  })
+
+  it('shows the link once, with the sentence that it cannot be shown again, and never again after Done', async () => {
+    policy({ allowed: true, max_days: 30 })
+    mount()
+    await open()
+    fireEvent.click(await screen.findByRole('button', { name: 'share.create' }))
+    const url = (await screen.findByLabelText('share.created.url')) as HTMLInputElement
+    expect(url.value).toBe(`${window.location.origin}/s#tok-123`)
+    expect(screen.getByText('share.created.once')).toBeTruthy()
+    // The request carried the report, a lifetime and the generated passcode.
+    const body = api.post.mock.calls[0][1]
+    expect(api.post.mock.calls[0][0]).toBe('/api/shares')
+    expect(body.report_id).toBe(9)
+    expect(body.days).toBe(7)
+    expect(typeof body.passcode).toBe('string')
+    expect(body.passcode).toHaveLength(10)
+    // Creating another starts a fresh form and the old address is gone.
+    fireEvent.click(screen.getByRole('button', { name: 'share.created.another' }))
+    await screen.findByRole('button', { name: 'share.create' })
+    expect(screen.queryByDisplayValue(/tok-123/)).toBeNull()
+  })
+
+  it('sends no passcode when the person chooses none', async () => {
+    policy({ allowed: true, max_days: 30 })
+    mount()
+    await open()
+    fireEvent.click(await screen.findByLabelText('share.passcodeNone'))
+    fireEvent.click(screen.getByRole('button', { name: 'share.create' }))
+    await screen.findByLabelText('share.created.url')
+    expect('passcode' in api.post.mock.calls[0][1]).toBe(false)
+  })
+
+  it('lists the caller\'s links for this report with their state', async () => {
+    api.get.mockImplementation((url: string) => url === '/api/shares/policy'
+      ? Promise.resolve({ allowed: true, max_days: 30 })
+      : Promise.resolve({ shares: [{ id: 1, report_id: 9, created_at: '2026-11-01T00:00:00Z', expires_at: '2027-01-01T00:00:00Z', revoked_at: null, has_passcode: true, locked: true, views: 3, last_opened_at: null, state: 'live' }] }))
+    mount()
+    await open()
+    expect(await screen.findByText('share.state.live')).toBeTruthy()
+    expect(screen.getByLabelText('share.locked')).toBeTruthy()
+    expect(api.get).toHaveBeenCalledWith('/api/shares?report_id=9')
+    expect(screen.getByRole('button', { name: 'share.revoke' })).toBeTruthy()
+  })
+
+  it('shows an administrator everyone\'s links for the report, with a way into the console', async () => {
+    gates.admin = true
+    policy({ allowed: true, max_days: -1 })
+    mount()
+    await open()
+    const manage = await screen.findByRole('link', { name: 'share.links.manageAll' })
+    expect(manage.getAttribute('href')).toBe('/manage/shares?report_id=9&state=all')
+    expect(api.get.mock.calls.some(([u]) => String(u).startsWith('/api/admin/shares?report_id=9'))).toBe(true)
+  })
+
+  it('words an ended link as ended, not as "expires" in the past', async () => {
+    const base = { report_id: 9, created_at: '2026-11-01T00:00:00Z', has_passcode: false, locked: false, views: 0, last_opened_at: null }
+    api.get.mockImplementation((url: string) => url === '/api/shares/policy'
+      ? Promise.resolve({ allowed: true, max_days: 30 })
+      : Promise.resolve({ shares: [
+          { ...base, id: 1, expires_at: '2026-11-10T00:00:00Z', revoked_at: null, state: 'expired' },
+          { ...base, id: 2, expires_at: '2027-01-01T00:00:00Z', revoked_at: '2026-11-05T00:00:00Z', state: 'revoked' },
+        ] }))
+    mount()
+    await open()
+    expect(await screen.findByText(/share\.expiredAgo/)).toBeTruthy()
+    expect(screen.getByText(/share\.revokedAgo/)).toBeTruthy()
+    expect(screen.queryByText(/share\.expiresIn/)).toBeNull()
+  })
+})

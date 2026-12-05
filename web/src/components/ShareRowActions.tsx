@@ -1,0 +1,77 @@
+import { App, Button, Dropdown } from 'antd'
+import { EllipsisOutlined } from '@ant-design/icons'
+import { useTranslation } from 'react-i18next'
+import Confirm, { confirmAction } from './Confirm'
+import { api } from '../api/client'
+import { shareErrText } from '../lib/shareErrors'
+import { notifyError } from '../lib/notify'
+import type { ShareRow } from '../api/shares'
+import type { EditableShare } from './EditShareModal'
+
+/**
+ * What can be done to one link (ADR 0049). A live link has exactly one destructive action, Revoke, as a
+ * button; Edit sits in the menu beside it. An ended link has the menu only: Extend for an expired one, and
+ * Delete where the caller may delete (an administrator, and only once the link has ended).
+ */
+export default function ShareRowActions({ row, admin, canDelete, editDisabled, onEdit, onChanged }: {
+  row: Pick<ShareRow, 'id' | 'state' | 'has_passcode'>
+  /** The administrator's endpoints, for the console and for another person's link. */
+  admin: boolean
+  canDelete?: boolean
+  /** Edit and Extend wait for something the dialog needs (the longest lifetime). */
+  editDisabled?: boolean
+  onEdit: (row: EditableShare) => void
+  onChanged: () => void
+}) {
+  const { t } = useTranslation()
+  const { message, modal } = App.useApp()
+  const ended = row.state === 'expired' || row.state === 'revoked'
+  const revoke = async () => {
+    try {
+      await api.post(admin ? `/api/admin/shares/${row.id}/revoke` : `/api/shares/${row.id}/revoke`)
+      message.success(t('share.revokedDone'))
+      onChanged()
+    } catch (e) {
+      notifyError(shareErrText(e, t))
+    }
+  }
+  const remove = () =>
+    confirmAction(modal, {
+      title: t('share.deleteTitle'),
+      okText: t('share.deleteAction'),
+      description: t('share.deleteBody'),
+      irreversible: true,
+      onOk: async () => {
+        try {
+          await api.del(`/api/admin/shares/${row.id}`)
+          message.success(t('share.deletedDone'))
+          onChanged()
+        } catch (e) {
+          notifyError(shareErrText(e, t))
+        }
+      },
+    }, t)
+  const items = [
+    ...(!ended ? [{ key: 'edit', label: t('share.edit'), disabled: editDisabled }] : []),
+    ...(row.state === 'expired' ? [{ key: 'extend', label: t('share.extend'), disabled: editDisabled }] : []),
+    ...(ended && canDelete ? [{ key: 'delete', label: t('share.delete'), danger: true }] : []),
+  ]
+  return (
+    <span className="rp-share-row-actions">
+      {!ended && (
+        <Confirm title={t('share.revokeTitle')} description={t('share.revokeBody')} okText={t('share.revokeAction')} irreversible onConfirm={revoke}>
+          <Button size="small" danger>{t('share.revoke')}</Button>
+        </Confirm>
+      )}
+      {items.length > 0 && (
+        <Dropdown trigger={['click']} menu={{ items, onClick: ({ key, domEvent }) => {
+          domEvent.stopPropagation()
+          if (key === 'delete') remove()
+          else onEdit(row)
+        } }}>
+          <Button size="small" type="text" icon={<EllipsisOutlined aria-hidden="true" />} aria-label={t('share.more')} onClick={(e) => e.stopPropagation()} />
+        </Dropdown>
+      )}
+    </span>
+  )
+}

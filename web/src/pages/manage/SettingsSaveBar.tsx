@@ -2,19 +2,21 @@ import { useEffect } from 'react'
 import { Button, Typography } from 'antd'
 import { SaveOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
-import { usePendingSettings } from './AdminDraftBoundary'
+import { usePendingSettings, type PendingOptions } from './AdminDraftBoundary'
 
 // Renders nothing while there is nothing to save, so a clean page reserves no space. Once dirty it
 // slides up as a bar pinned to the bottom of the page's scroll area (see .rp-settings-save-dock).
-export default function SettingsSaveBar({ dirty, saving, onSave, onDiscard, scope }: {
+export default function SettingsSaveBar({ dirty, saving, onSave, onDiscard, scope, ignoreQuery }: {
   dirty: boolean
   saving: boolean
   onSave: () => void
   onDiscard: () => void
   scope?: string
+  /** Query keys of a list on the same page, which may change while this draft is pending. */
+  ignoreQuery?: PendingOptions['ignoreQuery']
 }) {
   const { t } = useTranslation()
-  usePendingSettings(dirty, saving)
+  usePendingSettings(dirty, saving, { ignoreQuery })
   const shown = dirty || saving
   // Lets the back-to-top button lift above the dock while it is on screen.
   useEffect(() => {

@@ -18,7 +18,13 @@ const TREE_ID = 'rp-policy-scope-tree'
 export type FeaturePolicySection = Exclude<OUPolicySection, 'directory'>
 
 /** The persistent scope rail sits between primary navigation and the feature's editor. */
-export function PolicyPage({ section, children, renderOU }: { section: FeaturePolicySection; children: ReactNode; renderOU?: (group: UserGroupRow, groups: UserGroupRow[]) => ReactNode }) {
+export function PolicyPage({ section, children, renderOU, remount = 'url' }: {
+  section: FeaturePolicySection
+  children: ReactNode
+  renderOU?: (group: UserGroupRow, groups: UserGroupRow[]) => ReactNode
+  /** What remounts the editor: any URL change (default), or only a change of scope and unit. A page that keeps its own list state in the URL needs the second. */
+  remount?: 'url' | 'scope'
+}) {
   const { t } = useTranslation()
   const { catchLoad, retryKey } = useLoadFailure()
   const [params, setParams] = useSearchParams()
@@ -59,6 +65,8 @@ export function PolicyPage({ section, children, renderOU }: { section: FeaturePo
     const next = new URLSearchParams(params)
     next.set('scope', id === undefined ? 'global' : 'ou')
     if (id !== undefined) next.set('ou', String(id))
+    // A list that keeps its own state in the address starts again on its first page, with no row open.
+    if (remount === 'scope') { next.delete('page'); next.delete('share') }
     if (next.toString() !== params.toString()) { fold(id !== undefined); setParams(next) } else fold(id !== undefined)
   }
   return <div className={`rp-policy-workspace ${!phone && collapsed ? 'rp-policy-workspace--collapsed' : ''}`}>
@@ -76,7 +84,7 @@ export function PolicyPage({ section, children, renderOU }: { section: FeaturePo
       </LoadGate>}</div>
       {!collapsed && <Typography.Paragraph type="secondary">{t('ou.featureScopeHint')}</Typography.Paragraph>}
     </aside>
-    <div className="rp-policy-content" key={params.toString()}>
+    <div className="rp-policy-content" key={remount === 'scope' ? `${scoped ? 'ou' : 'global'}:${scoped ? selected?.id ?? '' : ''}` : params.toString()}>
       {scoped ? <LoadGate loading={loading} error={error} onRetry={load}>
         {selected ? renderOU ? renderOU(selected, groups) : <OrgUnitDetail key={`${section}:${selected.id}`} sections={[section]} group={selected} groups={groups}
           onChanged={() => { void load({ quiet: true }) }} onDeleted={() => {}} /> : <Alert type="warning" showIcon title={t('ou.scopeMissing')} />}

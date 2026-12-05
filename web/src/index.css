@@ -2599,7 +2599,7 @@ body {
 .ant-drawer .rp-audit-filter-panel__head > .ant-typography {
   visibility: hidden;
 }
-/* Audit log filters (pages/manage/AuditFilterPanel.tsx): one row per condition, attribute,
+/* The filter panel of the audit log and the share links console (components/FilterPanel.tsx): one row per condition, attribute,
    operator and value, as Cloudflare's log filters lay them out. */
 .rp-audit-filter-panel {
   display: flex;
@@ -2635,6 +2635,19 @@ body {
     grid-template-areas:
       'field op remove'
       'value value .';
+  }
+}
+/* A condition whose attribute has no operator (a date range, an object type) leaves that column out. */
+.rp-audit-filter-row--bare {
+  grid-template-columns: 110px minmax(0, 1fr) 24px;
+  grid-template-areas: 'field value remove';
+}
+@container (max-width: 440px) {
+  .rp-audit-filter-row--bare {
+    grid-template-columns: minmax(0, 1fr) 24px;
+    grid-template-areas:
+      'field remove'
+      'value value';
   }
 }
 /* Audit time range (pages/manage/AuditTimeRange.tsx): presets beside an absolute range. */
@@ -3516,3 +3529,35 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 .rp-installation-gaps { margin: 0; padding-inline-start: 18px; }
 .rp-installation-operation { display: flex; flex-direction: column; gap: 4px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--ant-color-border-secondary); }
 .rp-installation-overview, .rp-installation-operations { min-width: 0; }
+
+/* Report share links (ADR 0049). The shared page stands alone: no shell, so it sets its own width. */
+.rp-share-page { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; min-height: 100vh; }
+.rp-share-passcode { max-width: 420px; margin: 12vh auto 0; }
+.rp-share-foot { margin-top: 12px; font-size: 12px; }
+/* A deterrent and a tracing aid for screenshots, not a protection: sharer, link id and the open time,
+   tiled over the page, readable but not in the way of reading. */
+.rp-share-watermark {
+  position: fixed; inset: 0; z-index: 5; display: grid; pointer-events: none; overflow: hidden;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); grid-auto-rows: 140px; align-content: space-around;
+  user-select: none;
+}
+.rp-share-watermark > span {
+  display: flex; align-items: center; justify-content: center; text-align: center; padding: 8px;
+  font-size: 13px; color: var(--ant-color-text); opacity: 0.08; transform: rotate(-24deg);
+}
+.rp-share-generated { display: flex; gap: 8px; align-items: center; }
+.rp-share-generated > .ant-input { flex: 1 1 auto; min-width: 0; }
+.rp-share-link-list { margin-top: 12px; }
+.rp-share-link-list .ant-list-item { padding-inline: 0; }
+/* A column must hold a whole .rp-settings-field row (180px + 16px + 160px); under that it is one column. */
+.rp-share-limits-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 0 32px; }
+.rp-share-policy-live { margin: 0 0 12px; }
+.rp-share-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.rp-share-toolbar__search { width: 280px; max-width: 100%; }
+.rp-share-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.rp-share-state { display: inline-flex; align-items: center; gap: 4px; }
+.rp-share-row-actions { display: inline-flex; align-items: center; gap: 4px; }
+.rp-share-history .ant-timeline-item-content { min-width: 0; overflow-wrap: anywhere; }
+.rp-share-dialog { width: 420px; max-width: 100%; }
+.rp-share-link-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 6px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.rp-share-link-line__text { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }

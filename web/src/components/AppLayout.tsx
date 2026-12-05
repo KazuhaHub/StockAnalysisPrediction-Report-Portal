@@ -1,7 +1,7 @@
 import { useCrumbTailValue } from '../lib/crumbTail'
 import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Badge, Breadcrumb, Button, Divider, Dropdown, Grid, Layout, Popover, Segmented, Select, Space, theme } from 'antd'
-import { AppstoreOutlined, AuditOutlined, DownOutlined, DownloadOutlined, EditOutlined, GlobalOutlined, LineChartOutlined, LogoutOutlined, MessageOutlined, PlayCircleOutlined, SettingOutlined, UnorderedListOutlined, UserOutlined } from '@ant-design/icons'
+import { AppstoreOutlined, AuditOutlined, DownOutlined, DownloadOutlined, EditOutlined, GlobalOutlined, LineChartOutlined, LogoutOutlined, MessageOutlined, PlayCircleOutlined, SettingOutlined, ShareAltOutlined, UnorderedListOutlined, UserOutlined } from '@ant-design/icons'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { ConnectionContent, ConnectionNotice } from './ConnectionBoundary'
 import { useTranslation } from 'react-i18next'
@@ -31,6 +31,7 @@ import LoginActivityNotice from './LoginActivityNotice'
 import NotificationStack from './NotificationStack'
 import NotificationBell from './NotificationBell'
 import { useExportPolicy } from '../lib/useExportPolicy'
+import { useSharePolicy } from '../lib/useSharePolicy'
 import { EXPORTS_CHANGED_EVENT, type ExportsChangedDetail } from '../lib/exportJobs'
 import { isActiveTask } from '../lib/useMyTasks'
 import { useTaskCenter } from '../lib/useTaskCenter'
@@ -150,6 +151,9 @@ function AppShell() {
   // have the console instead.
   const { policy: exportPolicy } = useExportPolicy(!admin && !!user)
   const canExport = !admin && !!exportPolicy?.allowed
+  // Report share links (ADR 0049): "My shares" is offered wherever sharing is (an administrator always).
+  const { policy: sharePolicy } = useSharePolicy(!!user)
+  const canShare = !!sharePolicy?.allowed
   // One Tasks entry for whoever can submit runs or exports (ADR 0047). Its feed also drives the
   // completion toasts, so it runs wherever the header does.
   const showTasks = canRun || canExport
@@ -553,6 +557,20 @@ function AppShell() {
                     }}
                   >
                     {t('nav.exports')}
+                  </Button>
+                )}
+                {canShare && (
+                  <Button
+                    type="text"
+                    block
+                    icon={<ShareAltOutlined />}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
+                    onClick={() => {
+                      setAccountOpen(false)
+                      navigate('/shares')
+                    }}
+                  >
+                    {t('nav.shares')}
                   </Button>
                 )}
                 {admin && (

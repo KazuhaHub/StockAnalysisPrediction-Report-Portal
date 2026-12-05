@@ -8,6 +8,7 @@ import { fetchQuoteWithHistory } from '../lib/quoteFetch'
 import type { PredictionSet, QuoteResp, ReportPredictions, StockResp } from '../api/types'
 import Markdown from '../components/Markdown'
 import EditReportButton from '../components/EditReportButton'
+import ShareButton from '../components/ShareButton'
 import ReaderControls from '../components/ReaderControls'
 import CompareModal from '../components/CompareModal'
 import TimelinePanel from '../components/TimelinePanel'
@@ -724,6 +725,7 @@ export default function StockPage() {
                         {t('compare.button')}
                       </Button>
                       <EditReportButton reportId={shownRep.id} />
+                      <ShareButton reportId={shownRep.id} />
                       {exportControls}
                       <ReaderControls />
                     </Space>
