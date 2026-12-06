@@ -159,16 +159,13 @@ func platformReadSettingsNetworkPolicy(e migExec, installation string, policyRev
 		Bounds: platformSettingsBounds{RequestBytes: p.RequestBytes, ResponseBytes: p.ResponseBytes, DeadlineMS: p.Deadline.Milliseconds(), Concurrency: p.Concurrency}}, nil
 }
 
-// platformSettingsServiceEgress is {lastSession, lastSummary}. LastSummary is always null: the window summary
-// is a telemetry log line, written by the task worker that runs the egress coordinator, which is a different
-// process from this one, so no in-memory state of it can be read here. The field stays for the response shape.
+// platformSettingsServiceEgress is {lastSession}.
 type platformSettingsServiceEgress struct {
 	LastSession *platformSettingsEgressEvent `json:"lastSession"`
-	LastSummary *platformSettingsEgressEvent `json:"lastSummary"`
 }
 
 // platformSettingsEgressEvent is one audit row of background egress: its time, which event it is
-// (opened, closed or summary) and the recorded detail, which never carries a path, query, body or header.
+// (opened or closed) and the recorded detail, which never carries a path, query, body or header.
 type platformSettingsEgressEvent struct {
 	At     string          `json:"at"`
 	Event  string          `json:"event"`
@@ -630,7 +627,7 @@ func platformMigrationRecoveryProjection(e migExec, installation string) (*platf
 }
 
 // loadPlatformSettingsServiceEgress reads the newest session event (opened or closed) of one installation from
-// audit_log. The summary is not an audit row, so LastSummary stays null. The rows are Portal's own (actor
+// audit_log. The rows are Portal's own (actor
 // system); an installation sees only its own.
 func loadPlatformSettingsServiceEgress(e migExec, installation string) (platformSettingsServiceEgress, error) {
 	var result platformSettingsServiceEgress
