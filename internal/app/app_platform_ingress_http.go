@@ -23,10 +23,6 @@ import (
 // writes to the database. Every authentication failure is the same 401 with the same body.
 
 const (
-	// platformIngressAuditSummary is the action of the summary rows an earlier version wrote. Nothing
-	// writes it now (the summary is a telemetry log line); it is kept so the status timeline leaves
-	// the old rows out.
-	platformIngressAuditSummary = "app_platform.ingress_summary"
 	// platformIngressMaxBody is the largest body any route may declare; a request over it is refused
 	// before the route is even looked up.
 	platformIngressMaxBody = 4096

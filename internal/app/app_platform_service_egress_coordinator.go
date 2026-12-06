@@ -92,8 +92,6 @@ type platformServiceEgressCoordinator struct {
 	endpoint  func() (platformRuntimeEndpoint, bool)
 	now       func() time.Time
 	audit     *platformServiceEgressAggregator
-	// refusals limits the proxy refusal rows (doc 184 section 7).
-	refusals platformProxyRefusalLimiter
 	// loadSession reads the authority a session is still bound to; reloadTimeout
 	// bounds each such reload of the drift loop. Both are seams for tests.
 	loadSession   func(context.Context, platformServiceEgressSessionState) (platformServiceEgressAuthority, error)
@@ -517,9 +515,16 @@ func (c *platformServiceEgressCoordinator) watch(l *platformServiceEgressLive) {
 }
 
 func (c *platformServiceEgressCoordinator) flushSummaries(now time.Time, flush bool) {
-	// A summary is telemetry, not an audit record: one log line per installation per window.
+	// A summary is telemetry, not an audit record: one log line per installation per window. The denied
+	// calls the cap withheld are the exception: the audit log keeps one row saying how many.
 	for _, row := range c.audit.due(now, flush) {
-		c.logf("%s", platformTelemetryLine("service_egress_summary", row.installation, row.detail))
+		c.server.logPlatformTelemetry("service_egress_summary", row.installation, row.detail)
+		if row.suppressed > 0 {
+			c.auditLog(platformServiceEgressAuditDenied, row.installation, map[string]any{
+				"suppressed": row.suppressed, "session_id": row.session.id, "opened_session_id": row.session.opened,
+				"window_start_ms": row.start.UnixMilli(), "window_end_ms": now.UnixMilli(),
+			})
+		}
 	}
 }
 

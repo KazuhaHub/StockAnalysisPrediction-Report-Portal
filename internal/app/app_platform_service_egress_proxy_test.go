@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -272,12 +273,12 @@ func TestPlatformServiceEgressProxyOnlyInstallationWithOldRunnerOpensNothing(t *
 	}
 }
 
-func TestPlatformServiceEgressProxyReportsBecomeAuditRowsAndRefusalLogLines(t *testing.T) {
+func TestPlatformServiceEgressProxyReportsBecomeAuditRowsAndSummaryRefusals(t *testing.T) {
 	t.Parallel()
 	s, installation := platformServiceEgressProxyFixture(t, false)
 	platformProxySeedGrant(t, s, installation, []string{"qt.gtimg.cn"}, appplatform.ProxyDailyBytesMax)
 	f := newFakeEgressRunner()
-	c, _ := newEgressTestCoordinator(t, s, f)
+	c, clock := newEgressTestCoordinator(t, s, f)
 	c.tick(context.Background())
 	session := nextEgressSession(t, f)
 	send := func(r broker.ProxyReport) {
@@ -303,63 +304,71 @@ func TestPlatformServiceEgressProxyReportsBecomeAuditRowsAndRefusalLogLines(t *t
 	send(broker.ProxyReport{Kind: broker.ProxyReportUsage, Day: "2026-11-19", Bytes: 1234, Budget: appplatform.ProxyDailyBytesMax})
 	waitEgress(t, func() bool {
 		return len(egressAuditRows(t, s, "app_platform.proxy_rollup", installation)) == 2 &&
-			len(egressTelemetry(c, "proxy_refused", installation)) == 1 &&
+			egressProxyRefusalTotal(c, installation) == 4 &&
 			len(egressAuditRows(t, s, "app_platform.proxy_usage", installation)) == 1
 	})
 	rollups := egressAuditRows(t, s, "app_platform.proxy_rollup", installation)
 	if egressAuditField(t, rollups[1], "host") != "qt.gtimg.cn" || egressAuditField(t, rollups[1], "hour") != "2026-11-19T10:00:00Z" || egressAuditField(t, rollups[1], "tunnels") != float64(1) {
 		t.Fatalf("rollup row: %s", rollups[1])
 	}
-	refusal := egressTelemetry(c, "proxy_refused", installation)[0]
-	if egressAuditField(t, refusal, "host") != "evil.example.com" || egressAuditField(t, refusal, "code") != "host_not_reviewed" || egressAuditField(t, refusal, "count") != float64(4) {
-		t.Fatalf("refusal row: %s", refusal)
-	}
-	// A second refusal row for the same host and code within a minute is dropped.
+	// Refusals are counted per host and code, and logged once per window with the egress summary: another
+	// refusal of the same host and code adds to its count, another code is another entry.
 	send(broker.ProxyReport{Kind: broker.ProxyReportRefusal, Host: "evil.example.com", Code: "host_not_reviewed", Count: 9})
 	send(broker.ProxyReport{Kind: broker.ProxyReportRefusal, Host: "evil.example.com", Code: "port_not_permitted", Count: 1})
-	waitEgress(t, func() bool { return len(egressTelemetry(c, "proxy_refused", installation)) == 2 })
-	time.Sleep(200 * time.Millisecond)
-	if rows := egressTelemetry(c, "proxy_refused", installation); len(rows) != 2 {
-		t.Fatalf("refusal rows are not rate limited: %v", rows)
+	waitEgress(t, func() bool { return egressProxyRefusalTotal(c, installation) == 14 })
+	if lines := egressTelemetry(c, "service_egress_summary", installation); len(lines) != 0 {
+		t.Fatal("a window was reported before it ended", lines)
 	}
-	// A refusal is a telemetry log line, never an audit row.
+	clock.Advance(platformServiceEgressSummaryWindow + time.Second)
+	c.flushSummaries(clock.Now(), false)
+	lines := egressTelemetry(c, "service_egress_summary", installation)
+	if len(lines) != 1 {
+		t.Fatalf("one summary line per window: %v", lines)
+	}
+	var summary struct {
+		Refusals []struct {
+			Host  string `json:"host"`
+			Code  string `json:"code"`
+			Count int64  `json:"count"`
+		} `json:"proxy_refusals"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &summary); err != nil || len(summary.Refusals) != 2 ||
+		summary.Refusals[0].Code != "host_not_reviewed" || summary.Refusals[0].Count != 13 ||
+		summary.Refusals[1].Code != "port_not_permitted" || summary.Refusals[1].Count != 1 {
+		t.Fatalf("refusals in the summary: %s %v", lines[0], err)
+	}
+	if kinds := egressTelemetry(c, "proxy_refused", installation); len(kinds) != 0 {
+		t.Fatalf("a refusal has a line of its own: %v", kinds)
+	}
+	// A refusal is never an audit row.
 	if audited := egressAuditRows(t, s, "app_platform.proxy_refused", installation); len(audited) != 0 {
 		t.Fatalf("a refusal was written to the audit log: %v", audited)
 	}
 }
 
-func TestPlatformProxyRefusalLimiter(t *testing.T) {
+// The hosts of one window are text the application chose, so the entries are bounded; the rest is counted.
+func TestPlatformServiceEgressSummaryBoundsProxyRefusalEntries(t *testing.T) {
 	t.Parallel()
-	var l platformProxyRefusalLimiter
+	a := newPlatformServiceEgressAggregator()
 	now := time.Now()
-	a, b := platformFixtureID(1), platformFixtureID(2)
-	if !l.allow(a, "x.example.com", "busy", now) || l.allow(a, "x.example.com", "busy", now.Add(30*time.Second)) {
-		t.Fatal("one row per installation, host and code per minute")
+	ref := platformServiceEgressSessionRef{id: "s", opened: "s"}
+	total := int64(0)
+	for i := 0; i < platformProxyRefusalRows+36; i++ {
+		a.recordProxyRefusal("inst", ref, now, "h"+strconv.Itoa(i)+".example.com", "busy", 2, nil)
+		total += 2
 	}
-	if !l.allow(a, "x.example.com", "host_not_reviewed", now) || !l.allow(b, "x.example.com", "busy", now) {
-		t.Fatal("another code or another installation shares the key")
+	rows := a.due(now.Add(platformServiceEgressSummaryWindow), false)
+	if len(rows) != 1 {
+		t.Fatal("a window of refusals only is still reported", len(rows))
 	}
-	if !l.allow(a, "x.example.com", "busy", now.Add(61*time.Second)) {
-		t.Fatal("a minute later the key is free again")
+	var detail struct {
+		Refusals []map[string]any `json:"proxy_refusals"`
+		Other    int64            `json:"proxy_refusals_other"`
 	}
-	// The host is text the application chose: one installation's variety is capped, and does not take
-	// another installation's rows with it.
-	c, d := platformFixtureID(3), platformFixtureID(4)
-	allowed := 0
-	for i := 0; i < 200; i++ {
-		if l.allow(c, "h"+string(rune('a'+i/26))+string(rune('a'+i%26))+".example.com", "busy", now) {
-			allowed++
-		}
+	if err := json.Unmarshal(rows[0].detail, &detail); err != nil || len(detail.Refusals) != platformProxyRefusalRows || detail.Other != 72 {
+		t.Fatalf("bounded refusals: %d entries, other %d, %v", len(detail.Refusals), detail.Other, err)
 	}
-	if allowed != platformProxyRefusalRows {
-		t.Fatalf("%d rows for one installation in a minute, want %d", allowed, platformProxyRefusalRows)
-	}
-	if !l.allow(d, "h.example.com", "busy", now) {
-		t.Fatal("an installation's flood suppressed another installation's row")
-	}
-	if !l.allow(c, "late.example.com", "busy", now.Add(61*time.Second)) {
-		t.Fatal("the window does not slide")
-	}
+	_ = total
 }
 
 func TestPlatformServiceEgressProxyReportsAreIgnoredWithoutTheResource(t *testing.T) {
@@ -379,8 +388,8 @@ func TestPlatformServiceEgressProxyReportsAreIgnoredWithoutTheResource(t *testin
 		t.Fatal(err)
 	}
 	time.Sleep(300 * time.Millisecond)
-	if rows := egressTelemetry(c, "proxy_refused", installation); len(rows) != 0 {
-		t.Fatalf("a session without the proxy wrote a proxy row: %v", rows)
+	if n := egressProxyRefusalTotal(c, installation); n != 0 {
+		t.Fatalf("a session without the proxy counted %d refusals", n)
 	}
 	if audited := egressAuditRows(t, s, "app_platform.proxy_refused", installation); len(audited) != 0 {
 		t.Fatalf("a session without the proxy wrote a refusal row: %v", audited)

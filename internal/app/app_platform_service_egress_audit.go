@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -41,10 +42,7 @@ import (
 const (
 	platformServiceEgressAuditOpened = "app_platform.service_egress_opened"
 	platformServiceEgressAuditClosed = "app_platform.service_egress_closed"
-	// platformServiceEgressAuditSummary is the action of the summary rows an earlier version wrote.
-	// Nothing writes it now; it is kept so the status timeline leaves the old rows out.
-	platformServiceEgressAuditSummary = "app_platform.service_egress_summary"
-	platformServiceEgressAuditDenied  = "app_platform.service_egress_denied"
+	platformServiceEgressAuditDenied = "app_platform.service_egress_denied"
 
 	platformServiceEgressSummaryWindow   = 10 * time.Minute
 	platformServiceEgressDeniedPerWindow = 10
@@ -99,6 +97,10 @@ type platformServiceEgressWindow struct {
 	bytesOut, bytesIn int64
 	origins           map[string]bool
 	deniedSuppressed  int
+	// proxyRefusals counts the forward proxy's refusals by host and code (doc 184); proxyRefusalsOther
+	// counts those past platformProxyRefusalRows entries.
+	proxyRefusals      map[string]*platformProxyRefusal
+	proxyRefusalsOther int64
 	// bindings counts the calls that named a credential binding (doc 176) which
 	// resolved to a reviewed one, by binding name and outcome class. Names are
 	// reviewed binding names, never values; at most platformSecretBindingLimit.
@@ -325,6 +327,44 @@ func (a *platformServiceEgressAggregator) admitDenied(installation string, sessi
 type platformServiceEgressSummaryRow struct {
 	installation string
 	detail       []byte
+	// suppressed is how many denied calls the cap withheld in the window; session and start say whose and when.
+	suppressed int
+	session    platformServiceEgressSessionRef
+	start      time.Time
+}
+
+// platformProxyRefusal is the refusals of one host and code in a window. Annotation is the pinned and pin
+// detail of a host pinned in the policy of the session that reported it (doc 186).
+type platformProxyRefusal struct {
+	Host, Code string
+	Count      int64
+	Annotation map[string]any
+}
+
+// recordProxyRefusal counts count refusals of host with code in the installation's window.
+func (a *platformServiceEgressAggregator) recordProxyRefusal(installation string, session platformServiceEgressSessionRef, now time.Time, host, code string, count int64, annotation map[string]any) {
+	if count <= 0 {
+		count = 1
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	w := a.window(installation, session, now)
+	if w == nil {
+		return
+	}
+	key := host + "\x00" + code
+	if r := w.proxyRefusals[key]; r != nil {
+		r.Count += count
+		return
+	}
+	if len(w.proxyRefusals) >= platformProxyRefusalRows {
+		w.proxyRefusalsOther += count
+		return
+	}
+	if w.proxyRefusals == nil {
+		w.proxyRefusals = map[string]*platformProxyRefusal{}
+	}
+	w.proxyRefusals[key] = &platformProxyRefusal{Host: host, Code: code, Count: count, Annotation: annotation}
 }
 
 // due removes and returns the summaries of the windows that are over (all of
@@ -338,7 +378,7 @@ func (a *platformServiceEgressAggregator) due(now time.Time, flush bool) []platf
 			continue
 		}
 		delete(a.windows, installation)
-		if len(w.counts) == 0 && w.notices == 0 && w.deniedSuppressed == 0 && len(w.postgres) == 0 && len(w.postgresUnresolved) == 0 {
+		if len(w.counts) == 0 && w.notices == 0 && w.deniedSuppressed == 0 && len(w.postgres) == 0 && len(w.postgresUnresolved) == 0 && len(w.proxyRefusals) == 0 && w.proxyRefusalsOther == 0 {
 			continue
 		}
 		origins := make([]string, 0, len(w.origins))
@@ -391,9 +431,29 @@ func (a *platformServiceEgressAggregator) due(now time.Time, flush bool) []platf
 		if len(w.postgresUnresolved) > 0 {
 			summary["postgres_unresolved"] = w.postgresUnresolved
 		}
+		if len(w.proxyRefusals) > 0 {
+			refusals := make([]map[string]any, 0, len(w.proxyRefusals))
+			for _, r := range slices.SortedFunc(maps.Values(w.proxyRefusals), func(x, y *platformProxyRefusal) int {
+				if c := strings.Compare(x.Host, y.Host); c != 0 {
+					return c
+				}
+				return strings.Compare(x.Code, y.Code)
+			}) {
+				entry := map[string]any{"host": r.Host, "code": r.Code, "count": r.Count}
+				for k, v := range r.Annotation {
+					entry[k] = v
+				}
+				refusals = append(refusals, entry)
+			}
+			summary["proxy_refusals"] = refusals
+		}
+		if w.proxyRefusalsOther > 0 {
+			summary["proxy_refusals_other"] = w.proxyRefusalsOther
+		}
 		detail, err := json.Marshal(summary)
 		if err == nil {
-			rows = append(rows, platformServiceEgressSummaryRow{installation: installation, detail: detail})
+			rows = append(rows, platformServiceEgressSummaryRow{installation: installation, detail: detail,
+				suppressed: w.deniedSuppressed, session: w.session, start: w.start})
 		}
 	}
 	slices.SortFunc(rows, func(x, y platformServiceEgressSummaryRow) int {

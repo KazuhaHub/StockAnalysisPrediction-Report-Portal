@@ -22,10 +22,6 @@ const (
 	platformPublicEnabledAudit       = "app_platform.public_projection_enabled"
 	platformPublicPolicyChangedAudit = "app_platform.public_projection_policy_changed"
 	platformPublicDisabledAudit      = "app_platform.public_projection_disabled"
-	// platformPublicSummaryAudit is the action of the summary rows an earlier version wrote. Nothing
-	// writes it now (the summary is a telemetry log line); it is kept so the status timeline leaves
-	// the old rows out.
-	platformPublicSummaryAudit = "app_platform.public_projection_summary"
 
 	// The sentence an administrator must be shown before anonymous exposure (doc 179 section 4).
 	// The settings page shows it in en-US, zh-CN and zh-TW; the digest binds the English text.

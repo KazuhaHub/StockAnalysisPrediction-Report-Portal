@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -150,9 +149,7 @@ func newEgressTestCoordinator(t *testing.T, s *Server, f *fakeEgressRunner) (*pl
 	c := newPlatformServiceEgressCoordinator(s, f)
 	clock := &egressTestClock{now: time.Now()}
 	c.now = clock.Now
-	lines := &egressTestLog{}
-	c.logf = lines.add
-	egressTestLogs.Store(c, lines)
+	egressTestLogs.Store(c, captureTelemetry(s))
 	c.endpoint = func() (platformRuntimeEndpoint, bool) {
 		return platformRuntimeEndpoint{path: "/run/portal-apps/runner.sock", controllerUID: 41001, controllerGID: 41001}, true
 	}
@@ -160,39 +157,31 @@ func newEgressTestCoordinator(t *testing.T, s *Server, f *fakeEgressRunner) (*pl
 	return c, clock
 }
 
-// egressTestLog collects the log lines of one test coordinator: the telemetry lines (window summaries and
-// proxy refusals) are not audit rows, so a test reads them here.
-type egressTestLog struct {
-	mu    sync.Mutex
-	lines []string
-}
-
-func (l *egressTestLog) add(format string, args ...any) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.lines = append(l.lines, fmt.Sprintf(format, args...))
-}
-
-var egressTestLogs sync.Map // *platformServiceEgressCoordinator -> *egressTestLog
+var egressTestLogs sync.Map // *platformServiceEgressCoordinator -> *telemetryCapture
 
 // egressTelemetry returns the detail JSON of every telemetry line of one kind and installation that the
-// coordinator logged, oldest first.
+// coordinator's server logged, oldest first.
 func egressTelemetry(c *platformServiceEgressCoordinator, kind, installation string) []string {
 	v, ok := egressTestLogs.Load(c)
 	if !ok {
 		return nil
 	}
-	l := v.(*egressTestLog)
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	prefix := platformTelemetryLine(kind, installation, nil)
-	var out []string
-	for _, line := range l.lines {
-		if detail, found := strings.CutPrefix(line, prefix); found {
-			out = append(out, detail)
-		}
+	return v.(*telemetryCapture).details(kind, installation)
+}
+
+// egressProxyRefusalTotal is the proxy refusals the open window of an installation has counted.
+func egressProxyRefusalTotal(c *platformServiceEgressCoordinator, installation string) int64 {
+	c.audit.mu.Lock()
+	defer c.audit.mu.Unlock()
+	w := c.audit.windows[installation]
+	if w == nil {
+		return 0
 	}
-	return out
+	var n int64
+	for _, r := range w.proxyRefusals {
+		n += r.Count
+	}
+	return n
 }
 
 func nextEgressSession(t *testing.T, f *fakeEgressRunner) *fakeEgressSession {
@@ -934,8 +923,20 @@ func testPlatformServiceEgressAuditOpenedClosedSummaryDeniedCap(t *testing.T, pg
 		t.Fatal("summary", rows[0], err)
 	}
 	// A summary is a telemetry log line, never an audit row.
-	if audited := egressAuditRows(t, s, platformServiceEgressAuditSummary, installation); len(audited) != 0 {
+	if audited := egressAuditRows(t, s, "app_platform.service_egress_summary", installation); len(audited) != 0 {
 		t.Fatal("a summary was written to the audit log", audited)
+	}
+	// The calls the cap withheld are still recorded in the audit log: one row for the window, with how many.
+	denied := egressAuditRows(t, s, platformServiceEgressAuditDenied, installation)
+	if len(denied) != platformServiceEgressDeniedPerWindow+1 {
+		t.Fatal("the window's overflow was not recorded as one denied row", len(denied))
+	}
+	overflow := denied[len(denied)-1]
+	if egressAuditField(t, overflow, "suppressed") != float64(3) || egressAuditField(t, overflow, "opened_session_id") != session.command.SessionID ||
+		egressAuditField(t, overflow, "session_id") != session.command.SessionID ||
+		egressAuditField(t, overflow, "window_start_ms") == nil || egressAuditField(t, overflow, "window_end_ms") == nil ||
+		egressAuditField(t, overflow, "origin") != nil || egressAuditField(t, overflow, "method") != nil {
+		t.Fatal("overflow row", overflow)
 	}
 	// The next window starts empty, so an idle one writes nothing.
 	c.flushSummaries(clock.Now().Add(30*time.Minute), false)
@@ -951,6 +952,10 @@ func testPlatformServiceEgressAuditOpenedClosedSummaryDeniedCap(t *testing.T, pg
 	}
 	if len(egressTelemetry(c, "service_egress_summary", installation)) != 2 {
 		t.Fatal("shutdown did not flush the summary")
+	}
+	// Windows that withheld nothing add no overflow row.
+	if n := len(egressAuditRows(t, s, platformServiceEgressAuditDenied, installation)); n != platformServiceEgressDeniedPerWindow+1 {
+		t.Fatal("a window that withheld nothing wrote a denied row", n)
 	}
 }
 
