@@ -1,6 +1,7 @@
 # ADR 0050 — The portal as an MCP server
 
-**Status: Proposed.** 2026-12-06. Builds on ADR 0002 (extension model), ADR 0022 (OU tree), ADR 0024
+**Status: Proposed; scope, credentials and OU governance decided by the owner on 2026-12-06, data
+model awaiting approval.** 2026-12-06. Builds on ADR 0002 (extension model), ADR 0022 (OU tree), ADR 0024
 (report versions) and ADR 0046 (the OU policy model and its "re-resolve at use" rule). Distinct from
 doc 183 section 11, Q10, which declined to relay an installed app's own MCP server; this ADR is about
 the portal's own research library.
@@ -40,7 +41,26 @@ So the question is not mainly the protocol, which is small, but whose identity a
   update with its own PR.
 - `/mcp` sits behind the same per-source request ceiling as `/api/v1/*` (`limits.go`).
 
-### Tools (read-only)
+### Scope: everything a signed-in person can do, except administration (owner decision 2026-12-06)
+
+The rule is one sentence: **a capability a signed-in person has in the browser, outside
+administration, is an MCP tool, with the same permission check, the same OU and app-access rules and
+the same audit as in the browser.** Nothing under `/api/admin/*` becomes a tool (accounts, OUs,
+roles, tokens, settings, webhooks, installing or configuring apps, storage cleanup, audit log).
+
+Tools call the same service functions the browser's handlers call; they never make an HTTP request
+to the portal itself, so a check cannot exist in one path and be missing in the other. Each tool's
+input schema is strict (unknown fields are refused), and every result is capped in size so one call
+cannot pull the library out in one answer.
+
+A tool is listed to a caller only if the caller may use it: the OU's MCP level (below), the role
+permission the browser action needs, and, for a built-in app's tools, the app being open for the
+caller's OU (ADR 0048). A tool the caller cannot use is absent from `tools/list`, not listed and
+then refused.
+
+### Tool catalogue, in phases
+
+**Phase 1 — read the library** (level `read`):
 
 | Tool | Answers | Built on |
 | --- | --- | --- |
@@ -48,76 +68,177 @@ So the question is not mainly the protocol, which is small, but whose identity a
 | `get_report` | One report's Markdown, with title, date, type and version; long bodies are returned in pages (`cursor`) | `GET /api/v1/reports/{id}` |
 | `stock_timeline` | The dates and types of reports on one stock | the stock page's timeline query |
 | `find_symbol` | Codes and names matching a partial code or name | `GET /api/v1/symbols` |
-| `now` | The portal's clock: UTC instant and the panel-timezone date, so "today" means what the portal means | `GET /api/v1/now` |
+| `now` | The portal's clock: UTC instant and the panel-timezone date | `GET /api/v1/now` |
 
-Tools call the store functions the API handlers call; they never make an HTTP request to the portal
-itself. Each tool's input schema is strict (unknown fields are refused), and every result is capped
-in size so one call cannot pull the library out in one answer.
+**Phase 2 — run analyses** (level `account`, role `run_batch`, the run app open for the OU):
 
-Not in this ADR: tools that write (ingest, delete, tracking updates), starting a run, share links,
-exports, predictions, MCP resources and prompts. Each can be proposed on its own once the read path
-has shipped; starting a run in particular spends a group's run quota and needs its own design.
+| Tool | Does | Built on |
+| --- | --- | --- |
+| `list_run_targets` | The workflows the caller may run, with their inputs | the run dialog's target list |
+| `start_run` | Submits one run (or a batch of rows) with the same priority, urgent tickets, run quota and schedule rules as the run dialog; returns at once | the batch submit path (ADR 0001, 0004–0008) |
+| `get_run` | A run's state, queue position, and when finished the ids and titles of the reports it produced | the run queue and job rows |
+| `list_my_runs` | The caller's own runs, newest first | "My tasks" (ADR 0047) |
+| `cancel_run` | Cancels the caller's own queued or running run, as the browser's cancel does | the batch cancel path |
+
+Scheduled tasks (create, list, pause, delete a recurring run) follow in the same phase under the
+Scheduled tasks app's switch. Each write is audited exactly as the browser action is, with the
+credential named in the row.
+
+**Phase 4 — the rest of the reader surface** (each under the permission and policy the browser
+already uses): favorites, notifications (list, mark read), reader export (submit, status, a
+short-lived download link, ADR 0046), share links (create, list, revoke, ADR 0049, still under the
+OU's share policy), forecasts the reader may see (ADR 0039), report editing (`report_edit`, ADR 0026)
+and installed apps' own reader actions through the scopes their manifest declares (ADR 0003), never
+more than the app bridge would grant.
+
+Phase 3 is OAuth (below). MCP resources and prompts are not used; everything is a tool.
+
+### Getting a run's result back
+
+A run takes minutes, longer than any client holds a request open, and an MCP server cannot call a
+client that has disconnected. So `start_run` never waits for the report. The result comes back by
+whichever of these the client supports, all built on what exists:
+
+1. **MCP tasks.** Where the client supports the protocol's task mechanism (a call that returns a task
+   handle the client later polls for status and result), `start_run` answers with a task whose id is
+   the run's job id, and the task's result is what `get_run` returns once the run has finished. No
+   new storage: the job row is the task. This is the preferred path; it is checked against the
+   protocol revision current at build time, since the mechanism is new.
+2. **Polling `get_run`.** Every client can do this; the tool's description tells the model to call
+   it again later, and the answer says roughly how long the queue ahead is.
+3. **Portal notification.** When a run started through MCP finishes, the person gets the same
+   in-portal notification a run started in the browser gives, so a person who walked away still
+   learns the result.
+4. **Webhook, for systems.** A server-to-server caller (Dify, a script) subscribes to the existing
+   `batch.job.finished` event (ADR 0002) and is called back with the signed payload, which carries
+   the report ids. MCP itself adds no callback URL parameter: a URL supplied in a tool call would let
+   any credential holder make the portal call arbitrary addresses.
+
+The server stays stateless and never opens an SSE stream (see Endpoint and transport).
 
 ### Identity: whose call this is
 
 Every call resolves to exactly one of two principals, and the tools apply that principal's rules:
 
-- **A reader.** The call reads what the account reads in the browser: the OU's read scope, its
-  version grants (ADR 0024), the enrolment hold and the account's disabled state, all re-resolved on
-  every call. A report the reader cannot open is "not found", never "forbidden", so the tool does not
-  confirm it exists.
+- **An account**, through one of its own credentials (below). The call reads what the account reads
+  in the browser: the OU's read scope, its version grants (ADR 0024), the enrolment hold and the
+  account's disabled state, all re-resolved on every call. A report the account cannot open is "not
+  found", never "forbidden", so the tool does not confirm it exists.
 - **A machine token with scope `query` or `all`.** The call reads what the machine API reads today:
   everything. This keeps Dify and other trusted systems working through MCP with the tokens they
-  already hold.
+  already hold. Machine tokens belong to no account and no OU, so the OU policy below does not apply
+  to them; only the portal-wide switch does.
 
-How a reader's assistant proves it is that reader is the open decision below (Q1). Whichever is
-chosen, the credential is shown once, stored only as a hash, can be listed and revoked by its owner
-under "My account", and stops working when the account is disabled.
+### Account credentials: both, personal tokens first (owner decision 2026-12-06)
+
+An account's assistant proves who it is in one of two ways, built in this order:
+
+1. **Personal access tokens.** The account creates a token under "My account", names it, picks its
+   access level (no higher than its OU allows, see below) and a lifetime (no longer than its OU
+   allows), and pastes it into the client as a Bearer header. This covers every client that lets
+   you set a header (Claude Code, Cursor, Dify).
+2. **OAuth 2.1, with the portal as authorization server**, as the MCP authorization specification
+   describes: protected-resource metadata, authorization code with PKCE, the person signs in and
+   approves the client in the browser. Clients that add an MCP server by URL alone (Claude Desktop,
+   claude.ai connectors) need this. The consent page shows the access level being granted, capped by
+   the OU like a personal token. Built second, in its own pull requests, after personal tokens ship.
+
+Either way the credential is shown or issued once, stored only as a hash, listed under "My account"
+with its client, level, last use and expiry, revocable there by its owner and by an administrator,
+and refused on the next call once the account is disabled, moved to an OU that turns MCP off, or the
+credential is revoked or expired.
+
+### OU policy: who may use MCP, and with what access (owner decision 2026-12-06)
+
+MCP for accounts is governed per OU, with the same model as reader export (ADR 0046) and share
+links (ADR 0049): a nullable value per OU, NULL inherits, the nearest explicit value wins
+(`nearestOUPolicy`), and the Default OU is the root and may not inherit. The console shows each OU's
+own value, its effective value and the OU it comes from.
+
+| Policy | Values | Root default |
+| --- | --- | --- |
+| MCP access | `off`; `read` (read tools only, whatever the account's role); `account` (every tool the account's role permits) | `off` |
+| Longest credential lifetime | 1..365 days | 90 |
+
+`account` is "follow the identity": a tool that writes is offered only to an account whose role
+holds the permission the same action needs in the browser (editing a report needs `report_edit`,
+starting a run needs `PermRunBatch`). `read` offers only the tools that change nothing (phase 1 and
+the read halves of later phases), whatever the role, so an OU can let its members query the library
+from an assistant without letting that assistant spend run quota or edit anything.
+
+A credential's own level is the lower of the level it was created with and the OU's current level,
+read at each call: switching an OU from `account` to `read` narrows every credential in it at once,
+switching it to `off` stops them, and switching it back restores them up to the level each was
+created with. A credential never gains a level it was not created with.
+
+Administrators follow the policy like everyone else (as apps do since the ADR 0048 amendment); the
+OU policy page never depends on MCP, so nobody locks themselves out.
 
 ### Audit and limits
 
 Reads are not audited row by row, as `GET /api/v1/*` reads are not; the credential's
-`last_used_at` is updated. Creating and revoking a reader credential are audited. An administrator
-can turn the endpoint off as a whole (a DB setting, default **off** until the first release that
-ships it is deployed and checked); when off, `/mcp` answers 404 like any unrouted path.
+`last_used_at` is updated. Audited: creating, revoking and expiring a credential, an OAuth consent,
+and every change to the OU policy. Each write tool, once one exists, is audited exactly as the same
+action is in the browser, with the credential named in the row.
 
-## Owner decisions needed
+A portal-wide switch (a DB setting) turns `/mcp` on or off for everyone, machine tokens included.
+It is **off** by default; when off, `/mcp` and the OAuth endpoints answer 404 like any unrouted path.
 
-**Q1. How does a reader's assistant authenticate?**
+## Data model (needs the owner's approval before any code)
 
-- **(a) Personal access tokens.** A reader creates a token under "My account" and pastes it into the
-  client's configuration as a Bearer header. Small to build and works with every client that lets
-  you set a header (Claude Code, Cursor, Dify). It needs storage that ties a token to an account,
-  which is a **schema change**: either an `owner` column on `api_tokens` or a new side table.
-- **(b) OAuth 2.1 with the portal as authorization server**, as the MCP authorization specification
-  describes (protected-resource metadata, authorization code with PKCE, the reader signs in and
-  approves in the browser). Clients that add MCP servers by URL alone (Claude Desktop and claude.ai
-  connectors) need this. Larger: it adds authorization and token endpoints, client registration and
-  a consent page, and it also needs storage for grants and refresh tokens (a schema change).
-- **(c) Both, (a) first.** Ship (a), which covers the clients most of the team uses today, then add
-  (b) as a second ADR when a URL-only client is needed.
+Proposed, following the existing patterns; nothing here is written until the layout is agreed:
 
-Recommendation: **(c)**. The table layout for (a) is a separate question to settle before any code.
+- Two nullable columns on `user_groups`: `mcp_access TEXT` (`off` / `read` / `account`, NULL
+  inherits) and `mcp_token_max_days INTEGER` (NULL inherits). The Default OU's NULLs are filled at
+  boot with `off` / `90`, as `ensureDefaultExportPolicy` does, so the migration step changes nobody's
+  access.
+- A new table for account credentials, separate from `api_tokens` (machine tokens stay ownerless):
+  `account_tokens(id, username, name, kind, token_hash, token_prefix, level, client_name,
+  created_at, expires_at, last_used_at, revoked_at)`, where `kind` is `personal` or `oauth`, so OAuth
+  access tokens and personal tokens share one list, one revoke and one lookup.
+- For OAuth only (second phase): `oauth_clients` (registered clients and their redirect URIs) and
+  `oauth_refresh_tokens` (hashed, rotating, tied to an `account_tokens` row). Authorization codes
+  live for 60 seconds and are kept in memory; a restart in that minute only makes the person approve
+  again.
 
-**Q2. Should machine tokens be accepted on `/mcp` at all?** Recommendation: yes, `query` and `all`,
-so Dify can move from hand-written tool schemas to MCP without a new credential. The alternative is
-readers only, keeping MCP strictly personal.
+## Decisions
 
-**Q3. Default state.** Recommendation: off by default, turned on by an administrator, as above.
+- **Q1 (account credentials):** both, personal tokens first, OAuth second (2026-12-06).
+- **OU governance:** per-OU on/off and access level, `read` or `account` ("follow the identity"),
+  root off (2026-12-06).
+- **Scope:** every non-administrative capability, built-in apps included; runs are started through
+  MCP and their result returned by task, polling, notification or webhook (2026-12-06).
+- **Q2 (machine tokens on `/mcp`):** recommended yes for `query` and `all`, read only, so Dify can
+  move to MCP without a new credential. Open.
+- **Q3 (portal-wide default):** off. Recommended; open.
 
 ## Tests (each must fail before the code exists)
 
 1. Without credentials `POST /mcp` answers 401 with the MCP authorization challenge header, never the
-   SPA; `GET /mcp` answers 405; with the endpoint turned off both answer 404. Fails open if any of
+   SPA; `GET /mcp` answers 405; with the portal-wide switch off both answer 404. Fails open if any of
    these answers 200.
-2. `tools/list` returns exactly the five tools above, each with a strict input schema; a write tool
-   appearing in the list fails the test.
-3. A reader whose OU cannot read a version gets "not found" from `get_report` for a report of that
-   version and does not see it in `search_reports`; moving the reader to an OU that can read it makes
+2. `tools/list` for a `read` credential returns exactly the five read tools, each with a strict input
+   schema; a write tool appearing for a `read` credential fails the test (fails closed when write
+   tools are added).
+3. An account whose OU cannot read a version gets "not found" from `get_report` for a report of that
+   version and does not see it in `search_reports`; moving the account to an OU that can read it makes
    it appear on the next call with the same credential. Fails if the first call returns the report.
-4. A disabled account's credential is refused on the next call; a revoked credential likewise.
-5. A machine `ingest` token is refused (scope), a `query` token reads every version (today's rule).
-6. A result over the size cap is paged, and the pages joined equal the report body.
-7. Every tool works on SQLite and Postgres (the `TEST_POSTGRES_DSN` suite).
-8. An end-to-end check in `scripts/e2e_check.py`: create a reader credential through the account API,
-   call `tools/call` with it, revoke it, and see the next call refused.
+4. OU policy: with the root `off`, a personal token cannot be created and an existing one is refused;
+   setting a child OU to `read` lets its members create `read` tokens but not `account` ones; turning
+   the child back to inherit (`off`) refuses those tokens on the next call; turning it on again
+   restores them. An `account` token in an OU narrowed to `read` gets the read tool list.
+5. A token's lifetime above the OU's longest lifetime is refused at creation.
+6. A disabled account's credential, a revoked one and an expired one are each refused on the next call.
+7. A machine `ingest` token is refused (scope); a `query` token reads every version (today's rule) and
+   is unaffected by any OU policy.
+11. Phase 2: an `account` credential without `run_batch`, or in an OU where the run app is closed,
+    does not see `start_run` and is refused if it calls it anyway; with both, `start_run` spends the
+    same run quota and urgent tickets as the run dialog (a second submit over quota is refused as in
+    the browser), and the run appears in "My tasks" and the audit log naming the credential.
+12. Phase 2: `get_run` on another account's run answers "not found"; on the caller's finished run it
+    returns the produced report ids, and `get_report` reads them. Where the client asks for a task,
+    the task's result equals that `get_run` answer.
+8. A result over the size cap is paged, and the pages joined equal the report body.
+9. Every tool and the policy resolution work on SQLite and Postgres (the `TEST_POSTGRES_DSN` suite).
+10. An end-to-end check in `scripts/e2e_check.py`: set an OU to `read`, create a personal token
+    through the account API, call `tools/call` with it, revoke it, and see the next call refused.
