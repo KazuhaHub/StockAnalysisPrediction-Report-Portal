@@ -343,6 +343,8 @@ export interface AuditFilterInput {
   notTarget?: string
   /** The kind of object the row is about. */
   targetType?: string
+  /** The audit page's source switch; 'all' (or unset) adds nothing. */
+  source?: 'people' | 'system' | 'all'
   q?: string
   /** A civil date, the older form of from. */
   since?: string
@@ -367,6 +369,9 @@ export function auditFilterToTree(a: AuditFilterInput): ExportFilter {
   add('target_id', 'is', a.target)
   add('target_id', 'is_not', a.notTarget)
   add('target_type', 'is', a.targetType)
+  // The system actor's name, as the audit API's source filter defines it. ANDed with a typed actor.
+  if (a.source === 'people') add('actor', 'is_not', 'system')
+  else if (a.source === 'system') add('actor', 'is', 'system')
   add('q', 'contains', a.q)
   add('at', 'after', a.since)
   if (a.from && a.to) items.push({ field: 'at', operator: 'between', values: [a.from, a.to] })
