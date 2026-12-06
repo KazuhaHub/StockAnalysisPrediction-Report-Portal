@@ -1,7 +1,7 @@
 # ADR 0050 — The portal as an MCP server
 
-**Status: Proposed; scope, credentials and OU governance decided by the owner on 2026-12-06, data
-model awaiting approval.** 2026-12-06. Builds on ADR 0002 (extension model), ADR 0022 (OU tree), ADR 0024
+**Status: Accepted.** 2026-12-06; scope, credentials, OU governance and administration decided by the
+owner that day, data model and the remaining questions delegated to this document. Builds on ADR 0002 (extension model), ADR 0022 (OU tree), ADR 0024
 (report versions) and ADR 0046 (the OU policy model and its "re-resolve at use" rule). Distinct from
 doc 183 section 11, Q10, which declined to relay an installed app's own MCP server; this ADR is about
 the portal's own research library.
@@ -184,22 +184,45 @@ action is in the browser, with the credential named in the row.
 A portal-wide switch (a DB setting) turns `/mcp` on or off for everyone, machine tokens included.
 It is **off** by default; when off, `/mcp` and the OAuth endpoints answer 404 like any unrouted path.
 
-## Data model (needs the owner's approval before any code)
+### Administration
 
-Proposed, following the existing patterns; nothing here is written until the layout is agreed:
+MCP is managed in three places, each where the thing it governs already lives:
+
+- **The OU policy pages** carry the two OU values (MCP access, longest credential lifetime), with own
+  value, effective value and source OU, like export and sharing.
+- **The account's page** (the dedicated user page that replaces the edit dialog) has an "MCP and API
+  access" section: the account's effective MCP level and where it comes from, and every credential
+  the account holds (name, kind, client, level, created, last used and from which address, expiry),
+  with revoke one and revoke all. An administrator can revoke but never create or read a credential
+  for someone else: a credential is only ever shown to the person who created it.
+- **A portal-wide "MCP" settings page** under Accounts & security: the portal-wide switch, the
+  endpoint URL to give to clients, whether machine tokens may use it, and a list of every account
+  credential across the portal (filter by account, OU, kind, last use) for bulk revocation. Machine
+  tokens stay on the existing API tokens page.
+
+## Data model (approved 2026-12-06, owner delegated the layout)
+
+Migration step `0027`, shaped like step `0013` (ADR 0046) and step `0026` (ADR 0049): nullable
+columns and new tables only, every existing row unchanged, `restoreRule{olderDumpOK: true}`.
 
 - Two nullable columns on `user_groups`: `mcp_access TEXT` (`off` / `read` / `account`, NULL
   inherits) and `mcp_token_max_days INTEGER` (NULL inherits). The Default OU's NULLs are filled at
-  boot with `off` / `90`, as `ensureDefaultExportPolicy` does, so the migration step changes nobody's
-  access.
-- A new table for account credentials, separate from `api_tokens` (machine tokens stay ownerless):
-  `account_tokens(id, username, name, kind, token_hash, token_prefix, level, client_name,
-  created_at, expires_at, last_used_at, revoked_at)`, where `kind` is `personal` or `oauth`, so OAuth
-  access tokens and personal tokens share one list, one revoke and one lookup.
-- For OAuth only (second phase): `oauth_clients` (registered clients and their redirect URIs) and
-  `oauth_refresh_tokens` (hashed, rotating, tied to an `account_tokens` row). Authorization codes
-  live for 60 seconds and are kept in memory; a restart in that minute only makes the person approve
-  again.
+  boot and on restore with `off` / `90`, as `ensureDefaultExportPolicy` does, so applying the step
+  changes nobody's access. A value outside the set reads as `off` (fail closed).
+- A new table for account credentials, separate from `api_tokens` so machine tokens stay ownerless
+  and nothing that reads `api_tokens` changes:
+  `account_tokens(id, username, name, kind, token_hash, token_prefix, level, client_id,
+  created_at, expires_at, last_used_at, last_used_ip, revoked_at, revoked_by)`.
+  `kind` is `personal` or `oauth`, so OAuth access tokens and personal tokens share one list, one
+  revoke and one lookup. `token_hash` is unique; an index on `(username, revoked_at)` serves the
+  account page. `expires_at` is required: there is no credential without an end. A revoked or
+  expired row is kept 30 days for the account page and the audit trail, then removed by the existing
+  cleanup loop.
+- Phase 3 (OAuth) only, in its own later step: `oauth_clients(id, name, redirect_uris, created_at,
+  last_used_at)` and `oauth_refresh_tokens(id, token_hash, account_token_id, expires_at,
+  rotated_at)`, refresh tokens rotating on every use with reuse detection revoking the chain, as the
+  OAuth 2.1 draft requires. OAuth access tokens live one hour; authorization codes live 60 seconds and
+  stay in memory, so a restart in that minute only makes the person approve again.
 
 ## Decisions
 
@@ -208,9 +231,11 @@ Proposed, following the existing patterns; nothing here is written until the lay
   root off (2026-12-06).
 - **Scope:** every non-administrative capability, built-in apps included; runs are started through
   MCP and their result returned by task, polling, notification or webhook (2026-12-06).
-- **Q2 (machine tokens on `/mcp`):** recommended yes for `query` and `all`, read only, so Dify can
-  move to MCP without a new credential. Open.
-- **Q3 (portal-wide default):** off. Recommended; open.
+- **Administration:** OU policy pages, the account's own page, and a portal-wide MCP page (2026-12-06).
+- **Q2 (machine tokens on `/mcp`):** yes, for `query` and `all`, read tools only, behind a separate
+  switch on the MCP page that is on by default once MCP itself is on (2026-12-06, delegated).
+- **Q3 (portal-wide default):** off (2026-12-06, delegated).
+- **Data model:** as above (2026-12-06, delegated).
 
 ## Tests (each must fail before the code exists)
 
@@ -231,14 +256,17 @@ Proposed, following the existing patterns; nothing here is written until the lay
 6. A disabled account's credential, a revoked one and an expired one are each refused on the next call.
 7. A machine `ingest` token is refused (scope); a `query` token reads every version (today's rule) and
    is unaffected by any OU policy.
-11. Phase 2: an `account` credential without `run_batch`, or in an OU where the run app is closed,
+8. Phase 2: an `account` credential without `run_batch`, or in an OU where the run app is closed,
     does not see `start_run` and is refused if it calls it anyway; with both, `start_run` spends the
     same run quota and urgent tickets as the run dialog (a second submit over quota is refused as in
     the browser), and the run appears in "My tasks" and the audit log naming the credential.
-12. Phase 2: `get_run` on another account's run answers "not found"; on the caller's finished run it
+9. Phase 2: `get_run` on another account's run answers "not found"; on the caller's finished run it
     returns the produced report ids, and `get_report` reads them. Where the client asks for a task,
     the task's result equals that `get_run` answer.
-8. A result over the size cap is paged, and the pages joined equal the report body.
-9. Every tool and the policy resolution work on SQLite and Postgres (the `TEST_POSTGRES_DSN` suite).
-10. An end-to-end check in `scripts/e2e_check.py`: set an OU to `read`, create a personal token
+10. A result over the size cap is paged, and the pages joined equal the report body.
+11. Every tool and the policy resolution work on SQLite and Postgres (the `TEST_POSTGRES_DSN` suite).
+12. An administrator sees an account's credentials on its page and can revoke them, but no response
+    to an administrator ever contains a credential value or hash; the revoked credential is refused
+    on its next call and the revocation is audited naming the administrator.
+13. An end-to-end check in `scripts/e2e_check.py`: set an OU to `read`, create a personal token
     through the account API, call `tools/call` with it, revoke it, and see the next call refused.
