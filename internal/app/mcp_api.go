@@ -71,7 +71,7 @@ func (s *Server) apiMCPTokenList(w http.ResponseWriter, _ *http.Request, user st
 	for _, t := range toks {
 		out = append(out, mcpTokenJSON(t, pol.Access, now))
 	}
-	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "policy": mcpPolicyJSON(pol), "tokens": out})
+	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "public_url": s.publicBaseURL(), "policy": mcpPolicyJSON(pol), "tokens": out})
 }
 
 type mcpTokenInput struct {
@@ -326,7 +326,8 @@ func (s *Server) apiAdminMCPTokens(w http.ResponseWriter, r *http.Request, _ str
 		}
 		item := mcpTokenJSON(row.AccountToken, access, f.Now)
 		item["ou"] = row.OU
-		if node, ok := snap.graph.nodes[row.OU]; ok {
+		// An account in no unit sits in the Default unit, and is shown under its name.
+		if node, ok := snap.graph.nodes[leaf]; ok {
 			item["ou_name"] = node.name
 		}
 		items = append(items, item)
@@ -585,7 +586,7 @@ func (s *Server) apiAdminMCPPolicySave(w http.ResponseWriter, r *http.Request, u
 
 // GET /api/admin/mcp/settings
 func (s *Server) apiAdminMCPSettings(w http.ResponseWriter, _ *http.Request, _ string) {
-	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "path": "/mcp"})
+	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "path": "/mcp", "public_url": s.publicBaseURL()})
 }
 
 // PUT /api/admin/mcp/settings
@@ -606,7 +607,7 @@ func (s *Server) apiAdminMCPSettingsSave(w http.ResponseWriter, r *http.Request,
 		s.recordChange(r, user, AuditPolicyChange, "settings", setMCPEnabled,
 			map[string]any{"field": setMCPEnabled, "from": from, "to": *in.Enabled})
 	}
-	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "path": "/mcp"})
+	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "path": "/mcp", "public_url": s.publicBaseURL()})
 }
 
 // revokeMCPTokensOf ends every live MCP credential of an account because the secret it was issued under is

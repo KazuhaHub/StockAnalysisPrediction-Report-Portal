@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
 import { MemoryRouter } from 'react-router'
 import McpTokensPanel from './McpTokensPanel'
 import { findFailure } from '../test/notifications'
+import { mockWideViewport } from '../test/wide'
 
 const { apiMock, authMock, ApiErrorMock } = vi.hoisted(() => {
   class ApiErrorMock extends Error {
@@ -76,7 +77,7 @@ describe('McpTokensPanel', () => {
     expect(screen.getAllByText('198.51.100.9').length).toBe(2)
     expect(screen.getByText('mcp.status.active')).toBeTruthy()
     expect(screen.getByText('mcp.status.expired')).toBeTruthy()
-    expect(screen.getByText('mcp.me.limits:{"level":"mcp.level.account","days":90}')).toBeTruthy()
+    expect(screen.getByText('mcp.me.limits:{"level":"mcp.level.account","count":90}')).toBeTruthy()
   })
 
   it('says a token acts at a lower level when its unit has narrowed it', async () => {
@@ -119,6 +120,7 @@ describe('McpTokensPanel', () => {
     await waitFor(() => expect(apiMock.get.mock.calls.filter(([u]) => u === '/api/me/mcp/tokens').length).toBe(2))
     fireEvent.click(screen.getByRole('button', { name: 'mcp.me.saved' }))
     await waitFor(() => expect(document.body.textContent).not.toContain(RAW))
+    expect(screen.queryByLabelText('mcp.me.tokenValue')).toBeNull()
   })
 
   it('offers only the levels the unit allows, and a lifetime no longer than its longest', async () => {
@@ -137,7 +139,8 @@ describe('McpTokensPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: /mcp.me.create$/ }))
     await screen.findByPlaceholderText('mcp.me.namePlaceholder')
     fireEvent.mouseDown(within(dialog()).getAllByRole('combobox')[0])
-    expect(await screen.findAllByText('mcp.level.read')).not.toHaveLength(0)
+    await waitFor(() => { if (!document.querySelector('.ant-select-dropdown')) throw new Error('the list is not open') })
+    expect(document.querySelector('.ant-select-item-option[title="mcp.level.read"]')).not.toBeNull()
     expect(document.querySelector('.ant-select-item-option[title="mcp.level.account"]')).toBeNull()
   })
 
@@ -204,5 +207,91 @@ describe('McpTokensPanel', () => {
     apiMock.get.mockImplementation(() => Promise.resolve(list))
     fireEvent.click(screen.getByRole('button', { name: /common.retry/ }))
     expect(await screen.findByText('laptop')).toBeTruthy()
+  })
+})
+
+describe('McpTokensPanel on a wide screen', () => {
+  mockWideViewport()
+  beforeEach(() => {
+    list = { enabled: true, policy: { access: 'account', max_days: 90, ou: 1 }, tokens: [tok({ id: 1 })] }
+    apiMock.get.mockReset().mockImplementation(() => Promise.resolve(list))
+  })
+
+  it('keeps the source address out of the default columns', async () => {
+    mount()
+    await screen.findByText('laptop')
+    expect(screen.queryByText('198.51.100.9')).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: 'mcp.col.address' })).toBeNull()
+  })
+})
+
+describe('McpTokensPanel with the portal address', () => {
+  beforeEach(() => {
+    list = { enabled: true, public_url: 'https://portal.example.com', policy: { access: 'account', max_days: 90, ou: 1 }, tokens: [] }
+    apiMock.get.mockReset().mockImplementation(() => Promise.resolve(list))
+    apiMock.stepUp.mockReset().mockResolvedValue({ ok: true, token: RAW, item: tok({ id: 3 }) })
+  })
+
+  it('writes the client lines with the configured public URL, not the address in the browser bar', async () => {
+    mount()
+    await fillAndSubmit()
+    fireEvent.change(await proofInput(), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+    await screen.findByLabelText('mcp.me.tokenValue')
+    const claude = document.querySelector('pre.rp-code')!.textContent!
+    expect(claude).toContain('https://portal.example.com/mcp')
+    expect(claude).not.toContain(window.location.origin)
+  })
+})
+
+describe('McpTokensPanel creating through an identity provider (step-up by SSO only)', () => {
+  const realLocation = window.location
+  let assigned = ''
+  beforeEach(() => {
+    sessionStorage.clear()
+    assigned = ''
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { pathname: '/account/security', search: '?section=mcp', origin: realLocation.origin, set href(v: string) { assigned = v }, get href() { return assigned } },
+    })
+    list = { enabled: true, policy: { access: 'account', max_days: 90, ou: 1 }, tokens: [] }
+    apiMock.get.mockReset().mockImplementation((url: string) => Promise.resolve(url === '/api/account/stepup/policy'
+      ? { password: false, sso: true, providers: [{ slug: 'corp', kind: 'oidc', name: 'Corp', icon: '' }] }
+      : list))
+    apiMock.stepUp.mockReset().mockResolvedValue({ ok: true, token: RAW, item: tok({ id: 3, name: 'work laptop' }) })
+  })
+  afterEach(() => { Object.defineProperty(window, 'location', { configurable: true, value: realLocation }); sessionStorage.clear() })
+
+  it('remembers the form, never a token, and comes back to the same section', async () => {
+    mount()
+    await fillAndSubmit()
+    fireEvent.click(await screen.findByRole('button', { name: /account.confirmViaSSO/ }))
+    // The round trip returns to this very section, so the panel is mounted again on the far side.
+    expect(assigned).toContain('/api/auth/oidc/corp/start?purpose=step_up&next=')
+    expect(decodeURIComponent(assigned)).toContain('next=/account/security?section=mcp')
+    expect(sessionStorage.getItem('rp_stepup_resume')).toBe('mcp-create')
+    const kept = Object.values(sessionStorage).join(' ')
+    expect(kept).toContain('work laptop')
+    expect(kept).not.toContain('rpm_')
+    expect(apiMock.stepUp).not.toHaveBeenCalled()
+  })
+
+  it('finishes the creation on the way back with an empty typed proof, and forgets the form', async () => {
+    mount()
+    await fillAndSubmit()
+    fireEvent.click(await screen.findByRole('button', { name: /account.confirmViaSSO/ }))
+    cleanup()
+    mount()
+    await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalledTimes(1))
+    expect(apiMock.stepUp).toHaveBeenCalledWith('POST', '/api/me/mcp/tokens', '', { name: 'work laptop', level: 'read', days: 30 })
+    expect((await screen.findByLabelText('mcp.me.tokenValue') as HTMLInputElement).value).toBe(RAW)
+    expect(sessionStorage.getItem('rp_stepup_resume')).toBeNull()
+    expect(Object.values(sessionStorage).join(' ')).not.toContain('work laptop')
+  })
+
+  it('does not create anything on a visit that is not a step-up return', async () => {
+    mount()
+    await screen.findByRole('button', { name: /mcp.me.create$/ })
+    expect(apiMock.stepUp).not.toHaveBeenCalled()
   })
 })

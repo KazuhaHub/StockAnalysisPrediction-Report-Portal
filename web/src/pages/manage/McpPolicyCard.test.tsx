@@ -102,6 +102,37 @@ describe('McpPolicyCard', () => {
     expect(screen.getByRole('button', { name: 'common.save' })).toBeTruthy()
   })
 
+  it('shows an error with a retry, not an editor, for a unit the server could not resolve', async () => {
+    groups[1] = { ...groups[1], access: { ...res(null, 'off', 0), available: false } }
+    mount(7)
+    expect(await screen.findByText('mcp.policy.unavailable')).toBeTruthy()
+    expect(screen.queryByRole('combobox', { name: 'mcp.policy.access' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'ou.override' })).toBeNull()
+    groups[1] = { ...groups[1], access: res(null, 'off', 1) }
+    fireEvent.click(screen.getByRole('button', { name: /common.retry/ }))
+    expect((await screen.findAllByRole('button', { name: 'ou.override' })).length).toBe(2)
+  })
+
+  it('shows the same error for a unit that is not in the answer at all', async () => {
+    mount(99)
+    expect(await screen.findByText('mcp.policy.unavailable')).toBeTruthy()
+  })
+
+  it('never shows the Default unit as inheriting, even if the server sent no own value for it', async () => {
+    groups[0] = { ...groups[0], access: res(null, 'read', 1), token_max_days: res(null, 60, 1) }
+    mount(1)
+    expect(await screen.findByRole('combobox', { name: 'mcp.policy.access' })).toBeTruthy()
+    expect((screen.getByRole('spinbutton', { name: 'mcp.policy.maxDays' }) as HTMLInputElement).value).toBe('60')
+    expect(screen.queryByRole('button', { name: 'ou.override' })).toBeNull()
+  })
+
+  it('starts an override of the lifetime from the value in force, with no made-up default', async () => {
+    groups[1] = { ...groups[1], token_max_days: res(null, 45, 1) }
+    mount(7)
+    fireEvent.click((await screen.findAllByRole('button', { name: 'ou.override' }))[1])
+    expect((await screen.findByRole('spinbutton', { name: 'mcp.policy.maxDays' }) as HTMLInputElement).value).toBe('45')
+  })
+
   it('says so, with a retry, when the policy cannot be read', async () => {
     api.get.mockRejectedValue(new Error('boom'))
     mount(7)

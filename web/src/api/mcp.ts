@@ -40,6 +40,8 @@ export interface McpHolderPolicy {
 /** GET /api/me/mcp/tokens, and the same shape for an administrator reading one account. */
 export interface McpTokenList {
   enabled: boolean
+  /** The portal's trusted public URL, '' when none is set. */
+  public_url: string
   policy: McpHolderPolicy
   tokens: McpToken[]
   username?: string
@@ -100,6 +102,8 @@ export interface McpPolicySaved {
 export interface McpSettings {
   enabled: boolean
   path: string
+  /** The portal's trusted public URL, '' when none is set. */
+  public_url: string
 }
 
 export const MCP_LEVELS: McpLevel[] = ['off', 'read', 'account']

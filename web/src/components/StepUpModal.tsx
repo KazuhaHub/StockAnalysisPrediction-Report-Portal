@@ -12,12 +12,16 @@ import { LoadingPlaceholder } from './LoadGate'
 // looks like a token to a proxy log.
 const resumeKey = 'rp_stepup_resume'
 
-/** Read and clear the pending action, if this load is the far side of a step-up round-trip. */
-export function takeStepUpResume(): string | null {
+/**
+ * Read and clear the pending action, if this load is the far side of a step-up round-trip. With `only`, an
+ * action other than that one is left in place: several cards on one page each look for their own, and one
+ * must not swallow another's.
+ */
+export function takeStepUpResume(only?: string): string | null {
   try {
     const v = sessionStorage.getItem(resumeKey)
-    if (v) sessionStorage.removeItem(resumeKey)
-    return v
+    if (v && (only === undefined || v === only)) sessionStorage.removeItem(resumeKey)
+    return only !== undefined && v !== only ? null : v
   } catch {
     return null // private mode / storage disabled: the action is simply not resumed
   }
@@ -83,7 +87,8 @@ export default function ProofModal({
     } catch {
       /* storage disabled — the trip still works, it just will not resume itself */
     }
-    const next = encodeURIComponent(window.location.pathname)
+    // The query comes back too: a page that keeps its section in the address returns to that section.
+    const next = encodeURIComponent(window.location.pathname + window.location.search)
     window.location.href = `/api/auth/${kind}/${slug}/start?purpose=step_up&next=${next}`
   }
 

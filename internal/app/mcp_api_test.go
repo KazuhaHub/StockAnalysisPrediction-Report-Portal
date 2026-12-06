@@ -516,3 +516,43 @@ func TestMCPSwitchIsOffByDefault(t *testing.T) {
 		t.Fatal("a portal that never set the switch must have MCP off")
 	}
 }
+
+// The address clients are given is built from the trusted public URL, never from the request, so both reads
+// carry it (empty when unset) and the screens show it instead of the origin they happen to be served from.
+func TestMCPReadsCarryThePublicURL(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		e.s.st.SetSetting("public_url", "https://portal.example/")
+		if got := decodeMap(t, e.do("admin", "GET", "/api/admin/mcp/settings", ""))["public_url"]; got != "https://portal.example" {
+			t.Fatalf("settings public_url = %v", got)
+		}
+		if got := decodeMap(t, e.do("alice", "GET", "/api/me/mcp/tokens", ""))["public_url"]; got != "https://portal.example" {
+			t.Fatalf("own list public_url = %v", got)
+		}
+		e.s.st.SetSetting("public_url", "")
+		if got := decodeMap(t, e.do("admin", "GET", "/api/admin/mcp/settings", ""))["public_url"]; got != "" {
+			t.Fatalf("unset public_url = %v", got)
+		}
+	})
+}
+
+// An account assigned to no unit sits in the Default unit; the portal-wide list says so by name instead of
+// leaving the unit blank.
+func TestMCPAdminTokenListNamesTheDefaultUnitForAccountsInNone(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		snap, err := e.s.st.loadOUPolicySnapshotFrom(e.s.st.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		def := snap.graph.defaultID
+		e.setOU(def, mcpLevelRead, 30)
+		e.addReader("dora", 0)
+		e.mint("dora", "read", 5)
+		items := decodeMap(t, e.do("admin", "GET", "/api/admin/mcp/tokens?account=dora", ""))["tokens"].([]any)
+		if len(items) != 1 {
+			t.Fatalf("items = %v", items)
+		}
+		if got := items[0].(map[string]any)["ou_name"]; got != snap.graph.nodes[def].name {
+			t.Fatalf("ou_name = %v, want %q", got, snap.graph.nodes[def].name)
+		}
+	})
+}

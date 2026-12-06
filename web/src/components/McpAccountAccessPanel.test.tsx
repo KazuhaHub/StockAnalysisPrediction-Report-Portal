@@ -99,6 +99,15 @@ describe('McpAccountAccessPanel', () => {
     expect(screen.queryByRole('link', { name: /mcp.user.source/ })).toBeNull()
   })
 
+  it('says so, with a retry, when the tokens cannot be read', async () => {
+    apiMock.get.mockImplementation((url: string) => (url === '/api/admin/mcp/policy' ? Promise.resolve(tree) : Promise.reject(new Error('boom'))))
+    mount()
+    expect(await screen.findByText('mcp.loadFailed')).toBeTruthy()
+    apiMock.get.mockImplementation((url: string) => Promise.resolve(url === '/api/admin/mcp/policy' ? tree : own))
+    fireEvent.click(screen.getByRole('button', { name: /common.retry/ }))
+    expect(await screen.findByText('laptop')).toBeTruthy()
+  })
+
   it('reports a failed revoke and keeps the list', async () => {
     apiMock.del.mockRejectedValue(new Error('offline'))
     mount()

@@ -1,5 +1,5 @@
 import { App, ConfigProvider } from 'antd'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AdminDraftBoundary from './AdminDraftBoundary'
@@ -26,7 +26,7 @@ const tok = (over: Record<string, unknown>) => ({
   created_at: '2026-12-01T09:00:00Z', expires_at: '2027-01-01T09:00:00Z', last_used_at: '', last_used_ip: '', revoked_at: '', revoked_by: '',
   ou: 7, ou_name: 'Research', ...over,
 })
-let settings: { enabled: boolean; path: string }
+let settings: { enabled: boolean; path: string; public_url?: string }
 let tokens: Record<string, unknown>[]
 const tokenCalls = () => api.get.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/api/admin/mcp/tokens'))
 
@@ -79,6 +79,50 @@ describe('McpPage', () => {
       expect(document.body.textContent).not.toMatch(/rpm_[A-Za-z0-9]{20,}/)
     })
 
+    it('builds the address from the public URL when one is set, and says so', async () => {
+      settings = { enabled: false, path: '/mcp', public_url: 'https://portal.example.com' }
+      mount()
+      expect(await screen.findByDisplayValue('https://portal.example.com/mcp')).toBeTruthy()
+      expect(screen.getByText(/mcp.page.endpointFromPublicUrl/)).toBeTruthy()
+      expect(screen.queryByText(/mcp.page.endpointFromOrigin/)).toBeNull()
+    })
+
+    it('falls back to the address in use when no public URL is set, and says so', async () => {
+      mount()
+      expect(await screen.findByDisplayValue(`${window.location.origin}/mcp`)).toBeTruthy()
+      expect(screen.getByText(/mcp.page.endpointFromOrigin/)).toBeTruthy()
+    })
+
+    it('keeps the filters and the page in the address, and reads them back from it', async () => {
+      const router = mount()
+      await screen.findByText('laptop')
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: 'mcp.col.kind' }))
+      fireEvent.click(await screen.findByTitle('mcp.kind.oauth'))
+      fireEvent.click(screen.getByRole('checkbox', { name: 'mcp.page.activeOnly' }))
+      await waitFor(() => expect(router.state.location.search).toContain('kind=oauth'))
+      expect(router.state.location.search).toContain('active=1')
+      fireEvent.change(screen.getByRole('textbox', { name: 'mcp.page.filterAccount' }), { target: { value: 'ali' } })
+      await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('q')).toBe('ali'))
+      cleanup()
+      api.get.mockClear()
+      mount('/manage/mcp?q=bob&kind=personal&use=never&unit=7&active=1&page=2')
+      await waitFor(() => expect(tokenCalls().some((u) => u.includes('account=bob') && u.includes('kind=personal') && u.includes('never_used=1') && u.includes('ou=7') && u.includes('active=1') && u.includes('offset=20'))).toBe(true))
+      expect((screen.getByRole('textbox', { name: 'mcp.page.filterAccount' }) as HTMLInputElement).value).toBe('bob')
+    })
+
+    it('does not ask the server on every keystroke of the search', async () => {
+      mount()
+      await screen.findByText('laptop')
+      const before = tokenCalls().length
+      const box = screen.getByRole('textbox', { name: 'mcp.page.filterAccount' })
+      fireEvent.change(box, { target: { value: 'a' } })
+      fireEvent.change(box, { target: { value: 'al' } })
+      fireEvent.change(box, { target: { value: 'ali' } })
+      expect(tokenCalls().length).toBe(before)
+      await waitFor(() => expect(tokenCalls().some((u) => u.includes('account=ali'))).toBe(true))
+      expect(tokenCalls().some((u) => u.includes('account=al&') || u.endsWith('account=al'))).toBe(false)
+    })
+
     it('turns MCP on with one save and no confirmation', async () => {
       mount()
       fireEvent.click(await screen.findByRole('switch', { name: 'mcp.page.enabled' }))
@@ -106,7 +150,7 @@ describe('McpPage', () => {
       fireEvent.mouseDown(screen.getByRole('combobox', { name: 'mcp.col.ou' }))
       fireEvent.click(await screen.findByTitle('Research'))
       await waitFor(() => expect(tokenCalls().some((u) => u.includes('account=ali') && u.includes('ou=7'))).toBe(true))
-      fireEvent.mouseDown(screen.getByRole('combobox', { name: 'mcp.col.name' }))
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: 'mcp.col.kind' }))
       fireEvent.click(await screen.findByTitle('mcp.kind.oauth'))
       await waitFor(() => expect(tokenCalls().some((u) => u.includes('kind=oauth'))).toBe(true))
       fireEvent.mouseDown(screen.getByRole('combobox', { name: 'mcp.col.lastUsed' }))

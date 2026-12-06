@@ -290,6 +290,22 @@ it('reads the MCP token list only when its section is opened', async () => {
   expect(apiMock.get).toHaveBeenCalledWith('/api/me/mcp/tokens')
 })
 
+it('opens the section named in the address, so a return from the identity provider lands on it', async () => {
+  apiMock.get.mockImplementation((url: string) => Promise.resolve(url === '/api/me/mcp/tokens' ? mcpList : { passkeys: [] }))
+  renderPage('/account/security?section=mcp')
+  expect(await screen.findByText('mcp.me.title')).toBeTruthy()
+  expect(screen.getByRole('tab', { name: 'mcp.me.tab' }).getAttribute('aria-selected')).toBe('true')
+})
+
+it('leaves another card\'s pending step-up in place when it looks for its own', async () => {
+  sessionStorage.setItem('rp_stepup_resume', 'mcp-create')
+  try {
+    renderPage()
+    await screen.findByLabelText('account.currentPassword')
+    expect(sessionStorage.getItem('rp_stepup_resume')).toBe('mcp-create')
+  } finally { sessionStorage.removeItem('rp_stepup_resume') }
+})
+
 it('offers MCP tokens to a federated account too', async () => {
   authMock.federated = true
   try {

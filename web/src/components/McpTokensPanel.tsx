@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, App, Button, Card, Form, Input, InputNumber, Modal, Select, Space, Tabs, Typography } from 'antd'
 import { CopyOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
@@ -12,12 +12,34 @@ import { notifyError } from '../lib/notify'
 import useFormDraft from '../pages/manage/useFormDraft'
 import LoadGate from './LoadGate'
 import McpTokenTable from './McpTokenTable'
-import ProofModal from './StepUpModal'
+import ProofModal, { takeStepUpResume } from './StepUpModal'
 
 // The signed-in account's MCP tokens (ADR 0050, "Account credentials"): list, create with a step-up, show the
 // value once with the lines to paste into a client, revoke. What the account may create is what its unit
 // grants now, read from the same answer as the list, so the form never offers what the server would refuse.
 //
+// An account that signs in through an identity provider re-proves itself by leaving the page, so the form is
+// kept in sessionStorage across the round trip (name, level and lifetime only, never a value) and the creation
+// is finished when the page comes back, as passkey registration is. The section is in the address, so the
+// return lands here.
+const DRAFT_KEY = 'rp_mcp_create_draft'
+const RESUME = 'mcp-create'
+
+function keepDraft(v: McpTokenCreate) {
+  try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(v)) } catch { /* storage disabled: the trip still works, it just will not resume itself */ }
+}
+function dropDraft() {
+  try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* nothing kept */ }
+}
+function takeDraft(): McpTokenCreate | null {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY)
+    sessionStorage.removeItem(DRAFT_KEY)
+    const v = raw ? JSON.parse(raw) : null
+    return v && typeof v.name === 'string' && (v.level === 'read' || v.level === 'account') && Number.isInteger(v.days) ? v : null
+  } catch { return null }
+}
+
 // A token's value lives in this component's state while the "new token" dialog is open and nowhere else:
 // closing the dialog drops it, and the list only ever carries a prefix.
 
@@ -74,6 +96,18 @@ export default function McpTokensPanel() {
   const [created, setCreated] = useState<McpTokenCreated | null>(null)
   const draft = useFormDraft(form, open, creating, () => setOpen(false))
 
+  // The far side of a trip to the identity provider: the proof is a cookie the browser already carries, so the
+  // interrupted creation runs with an empty typed proof.
+  const resumed = useRef(false)
+  useEffect(() => {
+    if (resumed.current) return
+    resumed.current = true
+    if (takeStepUpResume(RESUME) !== RESUME) { dropDraft(); return }
+    const kept = takeDraft()
+    if (kept) void create('', kept)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const levels = useMemo(() => (['read', 'account'] as McpTokenLevel[]).filter((level) => mcpRank(level) <= mcpRank(access)), [access])
   const openCreate = () => {
     form.resetFields()
@@ -86,14 +120,17 @@ export default function McpTokensPanel() {
   const submitForm = async () => {
     // A field the form refuses already says why, beside the field.
     try { await form.validateFields() } catch { return }
+    const v = form.getFieldsValue(true) as FormValues
+    keepDraft({ name: v.name.trim(), level: v.level, days: v.days })
     setProofOpen(true)
   }
-  const create = async (proof: string) => {
+  const create = async (proof: string, given?: McpTokenCreate) => {
     setProofOpen(false)
+    dropDraft()
     setCreating(true)
     try {
       const v = form.getFieldsValue(true) as FormValues
-      const body: McpTokenCreate = { name: v.name.trim(), level: v.level, days: v.days }
+      const body: McpTokenCreate = given ?? { name: v.name.trim(), level: v.level, days: v.days }
       const result = await api.stepUp<McpTokenCreated>('POST', '/api/me/mcp/tokens', proof, body)
       setOpen(false)
       setCreated(result)
@@ -113,7 +150,7 @@ export default function McpTokensPanel() {
           {!portalOff && unitOff && <Alert type="warning" showIcon title={t('mcp.me.offOU')} />}
           {canCreate && (
             <Typography.Text type="secondary">
-              {t('mcp.me.limits', { level: t(`mcp.level.${access}`), days: maxDays })}
+              {t('mcp.me.limits', { level: t(`mcp.level.${access}`), count: maxDays })}
             </Typography.Text>
           )}
           <div>
@@ -145,7 +182,7 @@ export default function McpTokensPanel() {
           >
             <Select options={levels.map((level) => ({ value: level, label: t(`mcp.level.${level}`) }))} />
           </Form.Item>
-          <Form.Item name="days" label={t('mcp.me.days')} extra={t('mcp.me.daysHint', { max: maxDays })} rules={[{ required: true, type: 'number', min: 1, max: maxDays }]}>
+          <Form.Item name="days" label={t('mcp.me.days')} extra={t('mcp.me.daysHint', { count: maxDays })} rules={[{ required: true, type: 'number', min: 1, max: maxDays }]}>
             <InputNumber min={1} max={maxDays} precision={0} suffix={t('mcp.me.daysUnit')} style={{ width: 160 }} />
           </Form.Item>
         </Form>
@@ -154,20 +191,21 @@ export default function McpTokensPanel() {
       <ProofModal
         open={proofOpen}
         totpEnabled={totpEnabled}
-        onCancel={() => setProofOpen(false)}
-        onSubmit={create}
+        resume={RESUME}
+        onCancel={() => { setProofOpen(false); dropDraft() }}
+        onSubmit={(proof) => create(proof)}
       />
 
-      <CreatedModal created={created} onClose={() => setCreated(null)} />
+      <CreatedModal created={created} base={data?.public_url} onClose={() => setCreated(null)} />
     </Card>
   )
 }
 
 /** The new token's value, once, with what to paste into a client. Closing it forgets the value. */
-function CreatedModal({ created, onClose }: { created: McpTokenCreated | null; onClose: () => void }) {
+function CreatedModal({ created, base, onClose }: { created: McpTokenCreated | null; base?: string; onClose: () => void }) {
   const { t } = useTranslation()
   const { message } = App.useApp()
-  const url = mcpEndpoint()
+  const url = mcpEndpoint(base)
   const token = created?.token ?? ''
   const copy = async (text: string) => {
     if (await copyText(text)) message.success(t('mcp.me.copied'))

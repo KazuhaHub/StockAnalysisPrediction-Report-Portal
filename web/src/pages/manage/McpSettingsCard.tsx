@@ -7,7 +7,7 @@ import type { McpSettings } from '../../api/mcp'
 import LoadGate from '../../components/LoadGate'
 import { confirmAction } from '../../components/Confirm'
 import { settleOnAnswer, type LoadOpts } from '../../lib/loadFailure'
-import { copyText, mcpErrText } from '../../lib/mcp'
+import { copyText, mcpEndpoint, mcpErrText } from '../../lib/mcp'
 import { notifyError } from '../../lib/notify'
 import { useLoadFailure } from '../../lib/useOnReconnect'
 import SettingsField from './SettingsField'
@@ -61,7 +61,9 @@ export default function McpSettingsCard() {
     void put()
   }
 
-  const url = `${window.location.origin}${saved?.path ?? '/mcp'}`
+  // The trusted public URL when one is set; otherwise the address this page was served from, and the card says so.
+  const fromPublicUrl = !!saved?.public_url
+  const url = mcpEndpoint(saved?.public_url, saved?.path ?? '/mcp')
   const copy = async () => {
     if (await copyText(url)) message.success(t('mcp.me.copied'))
     else message.warning(t('mcp.me.copyFailed'))
@@ -74,7 +76,7 @@ export default function McpSettingsCard() {
           <SettingsField label={t('mcp.page.enabled')} hint={t('mcp.page.enabledHint')}>
             <Switch checked={enabled} onChange={setEnabled} />
           </SettingsField>
-          <SettingsField label={t('mcp.page.endpoint')} hint={t('mcp.page.endpointHint')}>
+          <SettingsField label={t('mcp.page.endpoint')} hint={`${t('mcp.page.endpointHint')} ${t(fromPublicUrl ? 'mcp.page.endpointFromPublicUrl' : 'mcp.page.endpointFromOrigin')}`}>
             <Input
               readOnly
               value={url}

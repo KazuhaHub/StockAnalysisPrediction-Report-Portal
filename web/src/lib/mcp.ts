@@ -5,8 +5,11 @@ import type { Translate } from './translate'
 
 // Helpers for the MCP screens (ADR 0050, docs/mcp.md).
 
-/** The address clients connect to: the portal's own origin plus /mcp. */
-export const mcpEndpoint = (origin: string = window.location.origin): string => `${origin}/mcp`
+/**
+ * The address clients connect to: the portal's public URL (a setting the server trusts) plus /mcp, and only
+ * when none is set the origin this page was served from. `fromPublicUrl` says which of the two it is.
+ */
+export const mcpEndpoint = (publicUrl?: string, path = '/mcp'): string => `${(publicUrl || window.location.origin).replace(/\/+$/, '')}${path}`
 
 /** The Claude Code command that adds this portal as an MCP server (docs/mcp.md). */
 export function claudeCodeSnippet(url: string, token: string): string {
@@ -29,7 +32,9 @@ export const mcpStatusTone = (status: McpTokenStatus): StatusTone =>
 export function mcpErrText(e: unknown, t: Translate): string {
   if (e instanceof ApiError && e.code) {
     const key = `err.${e.code}`
-    const values = e.data && typeof e.data === 'object' ? (e.data as Record<string, unknown>) : {}
+    const values: Record<string, unknown> = e.data && typeof e.data === 'object' ? { ...(e.data as Record<string, unknown>) } : {}
+    // A sentence about a number of days is a plural: `count` is what picks the singular or the plural string.
+    if (typeof values.max_days === 'number') values.count = values.max_days
     const text = t(key, values)
     if (text !== key) return text
   }
