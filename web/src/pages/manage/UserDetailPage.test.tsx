@@ -187,8 +187,8 @@ describe('UserDetailPage', () => {
 
     it('keeps the tab in the address', async () => {
       mount()
-      fireEvent.click(await screen.findByRole('tab', { name: 'userDetail.tabSecurity' }))
-      await waitFor(() => expect(where()).toBe('/manage/users/alice?tab=security'))
+      fireEvent.click(await screen.findByRole('tab', { name: 'userDetail.tabSessions' }))
+      await waitFor(() => expect(where()).toBe('/manage/users/alice?tab=sessions'))
       expect(await screen.findByText('198.51.100.1')).toBeTruthy()
       fireEvent.click(screen.getByRole('tab', { name: 'userDetail.tabOverview' }))
       await waitFor(() => expect(where()).toBe('/manage/users/alice'))
@@ -205,7 +205,7 @@ describe('UserDetailPage', () => {
       mount()
       const name = await screen.findByLabelText('users.displayName')
       expect(screen.queryByText('manage.unsavedChanges')).toBeNull()
-      expect((screen.getByLabelText('users.username') as HTMLInputElement).disabled).toBe(true)
+      expect(screen.queryByLabelText('users.username')).toBeNull()
       fireEvent.change(name, { target: { value: 'Alice C.' } })
       expect(await screen.findByText('manage.unsavedChanges')).toBeTruthy()
       fireEvent.click(screen.getByRole('button', { name: 'common.save' }))
@@ -245,24 +245,77 @@ describe('UserDetailPage', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'manage.stay' }))
       expect(where()).toBe('/manage/users/alice')
       // The tab is part of this page, so switching it never asks, and the draft survives it.
-      fireEvent.click(screen.getByRole('tab', { name: 'userDetail.tabSecurity' }))
-      await waitFor(() => expect(where()).toBe('/manage/users/alice?tab=security'))
+      fireEvent.click(screen.getByRole('tab', { name: 'userDetail.tabSignin' }))
+      await waitFor(() => expect(where()).toBe('/manage/users/alice?tab=signin'))
       fireEvent.click(screen.getByRole('tab', { name: 'userDetail.tabOverview' }))
       expect((await screen.findByLabelText('users.displayName') as HTMLInputElement).value).toBe('Draft')
     })
   })
 
-  describe('security', () => {
-    it('reads sessions and sign-in history through the admin endpoints', async () => {
-      mount('/manage/users/alice?tab=security')
-      expect(await screen.findByText('198.51.100.1')).toBeTruthy()
-      expect(api.get).toHaveBeenCalledWith('/api/admin/users/alice/sessions')
-      await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/admin/users/alice/login-activity?limit=10'))
-      await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/admin/users/alice/factors'))
+  describe('tabs', () => {
+    it('splits the old Security tab into separate tabs, and has no Security tab left', async () => {
+      mount()
+      await screen.findByRole('heading', { name: 'Alice Chen' })
+      expect(screen.getAllByRole('tab').map((x) => x.textContent)).toEqual([
+        'userDetail.tabOverview', 'userDetail.tabSignin', 'userDetail.tabSessions', 'userDetail.tabMcp', 'userDetail.tabAudit',
+      ])
     })
 
-    it('revokes one session', async () => {
+    it('maps a legacy ?tab=security link onto the sign-in tab', async () => {
       mount('/manage/users/alice?tab=security')
+      expect((await screen.findByRole('tab', { name: 'userDetail.tabSignin' })).getAttribute('aria-selected')).toBe('true')
+      expect(await screen.findByText('userDetail.localIdentity')).toBeTruthy()
+    })
+
+    it('puts only identity and second factors on the sign-in tab', async () => {
+      mount('/manage/users/alice?tab=signin')
+      expect(await screen.findByText('userDetail.identityTitle')).toBeTruthy()
+      expect(await screen.findByText('factors.title')).toBeTruthy()
+      expect(screen.queryByText('sessions.title')).toBeNull()
+      expect(screen.queryByText('mcp.user.title')).toBeNull()
+      expect(screen.queryByText('userDetail.loginHistory')).toBeNull()
+    })
+
+    it('puts active sessions and recent sign-ins on the sessions tab', async () => {
+      mount('/manage/users/alice?tab=sessions')
+      expect(await screen.findByText('198.51.100.1')).toBeTruthy()
+      expect(await screen.findByText('userDetail.loginHistory')).toBeTruthy()
+      expect(api.get).toHaveBeenCalledWith('/api/admin/users/alice/sessions')
+      await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/admin/users/alice/login-activity?limit=10'))
+      expect(screen.queryByText('factors.title')).toBeNull()
+      expect(api.get).not.toHaveBeenCalledWith('/api/admin/users/alice/factors')
+    })
+
+    it('puts the MCP and API access card alone on its tab', async () => {
+      mount('/manage/users/alice?tab=mcp')
+      expect(await screen.findByText('mcp.user.title')).toBeTruthy()
+      expect(screen.queryByText('sessions.title')).toBeNull()
+      expect(screen.queryByText('factors.title')).toBeNull()
+    })
+  })
+
+  describe('overview', () => {
+    it('shows the username as read-only text, not a disabled field', async () => {
+      mount()
+      await screen.findByRole('heading', { name: 'Alice Chen' })
+      expect(screen.queryByDisplayValue('alice')).toBeNull()
+      const label = screen.getByText('users.username')
+      expect(label.closest('.ant-form-item')?.textContent).toContain('alice')
+      // The editable fields are still inputs.
+      expect((screen.getByLabelText('users.displayName') as HTMLInputElement).value).toBe('Alice Chen')
+    })
+
+    it('lays the profile fields out in a grid beside the access card', async () => {
+      mount()
+      await screen.findByRole('heading', { name: 'Alice Chen' })
+      expect(document.querySelector('.rp-user-detail__overview > .ant-card .rp-user-detail__fields')).toBeTruthy()
+      expect(document.querySelector('.rp-user-detail__overview .rp-access-summary, .rp-user-detail__overview > .ant-card + *')).toBeTruthy()
+    })
+  })
+
+  describe('security panels', () => {
+    it('revokes one session', async () => {
+      mount('/manage/users/alice?tab=sessions')
       fireEvent.click(await screen.findByRole('button', { name: 'sessions.revoke' }))
       const popover = await waitFor(() => {
         const p = document.querySelector('.ant-popover:not(.ant-popover-hidden)')
@@ -276,7 +329,7 @@ describe('UserDetailPage', () => {
     it('shows the SSO binding and unlinks it', async () => {
       account.users = [{ ...alice, federated: true, sso_slug: 'corp' }]
       account.identity = { provider: 'oidc', issuer: 'https://idp', subject: 'sub-1', slug: 'corp' }
-      mount('/manage/users/alice?tab=security')
+      mount('/manage/users/alice?tab=signin')
       expect(await screen.findByText('sub-1')).toBeTruthy()
       // Long identifiers go through the shared shortener, which keeps the whole value on hover.
       expect(screen.getByTitle('https://idp')).toBeTruthy()
@@ -294,7 +347,7 @@ describe('UserDetailPage', () => {
     it('says so, with a retry, when the binding could not be read instead of claiming a local account', async () => {
       const base = api.get.getMockImplementation()!
       api.get.mockImplementation((url: string) => (url.endsWith('/identity') ? Promise.reject(new Error('boom')) : base(url)))
-      mount('/manage/users/alice?tab=security')
+      mount('/manage/users/alice?tab=signin')
       expect(await screen.findByText('userDetail.identityFailed')).toBeTruthy()
       expect(screen.queryByText('userDetail.localIdentity')).toBeNull()
       api.get.mockImplementation(base)
@@ -303,7 +356,7 @@ describe('UserDetailPage', () => {
     })
 
     it('has an MCP and API access section with the account\'s tokens, and no way to create one', async () => {
-      mount('/manage/users/alice?tab=security')
+      mount('/manage/users/alice?tab=mcp')
       expect(await screen.findByText('mcp.user.title')).toBeTruthy()
       expect(await screen.findByText('laptop')).toBeTruthy()
       expect(api.get).toHaveBeenCalledWith('/api/admin/users/alice/mcp/tokens')
@@ -311,7 +364,7 @@ describe('UserDetailPage', () => {
     })
 
     it('says a local account signs in with its password', async () => {
-      mount('/manage/users/alice?tab=security')
+      mount('/manage/users/alice?tab=signin')
       expect(await screen.findByText('userDetail.localIdentity')).toBeTruthy()
     })
   })
@@ -324,7 +377,49 @@ describe('UserDetailPage', () => {
       // The object column says whose record a row is about, so a row where the account only acted is not misread.
       expect(screen.getByRole('columnheader', { name: 'audit.target' })).toBeTruthy()
       expect(screen.getByText(/^audit\.t\.user.* alice$/)).toBeTruthy()
-      expect(screen.getByRole('link', { name: 'userDetail.openAudit' }).getAttribute('href')).toBe('/manage/audit?account=alice')
+      expect(screen.getByRole('link', { name: 'userDetail.openAudit' }).getAttribute('href')).toBe('/manage/audit?account=alice&source=all&range=all')
+    })
+
+    const auditCalls = () => api.get.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/api/admin/audit?'))
+    const lastAudit = () => new URLSearchParams(auditCalls()[auditCalls().length - 1].split('?')[1])
+
+    it('sends the filters carried in the address with the account scope', async () => {
+      mount('/manage/users/alice?tab=audit&a_cat=auth&a_c=action.is.login.ok&a_c=ip.is_not.10.0.0.1&a_range=7d&a_q=probe&a_src=people&a_page=2')
+      await waitFor(() => expect(auditCalls().length).toBeGreaterThan(0))
+      const qs = lastAudit()
+      expect(qs.get('account')).toBe('alice')
+      expect(qs.get('category')).toBe('auth')
+      expect(qs.get('action')).toBe('login.ok')
+      expect(qs.get('not_ip')).toBe('10.0.0.1')
+      expect(qs.get('q')).toBe('probe')
+      expect(qs.get('source')).toBe('people')
+      expect(qs.get('offset')).toBe('20')
+      expect(qs.get('from')).toBeTruthy()
+    })
+
+    it('hands the same filters to the full audit log', async () => {
+      mount('/manage/users/alice?tab=audit&a_cat=auth&a_c=action.is.login.ok&a_range=7d&a_q=probe&a_src=system')
+      const href = (await screen.findByRole('link', { name: 'userDetail.openAudit' })).getAttribute('href')!
+      const qs = new URLSearchParams(href.split('?')[1])
+      expect(href.startsWith('/manage/audit?')).toBe(true)
+      expect([qs.get('account'), qs.get('category'), qs.get('action'), qs.get('range'), qs.get('q'), qs.get('source')]).toEqual(['alice', 'auth', 'login.ok', '7d', 'probe', 'system'])
+    })
+
+    it('keeps the search and the source in the address, namespaced, beside the tab', async () => {
+      mount('/manage/users/alice?tab=audit')
+      fireEvent.change(await screen.findByPlaceholderText('audit.search'), { target: { value: 'reset' } })
+      await waitFor(() => expect(where()).toBe('/manage/users/alice?tab=audit&a_q=reset'))
+      await waitFor(() => expect(lastAudit().get('q')).toBe('reset'))
+      fireEvent.click(screen.getByText('audit.source.system'))
+      await waitFor(() => expect(where()).toContain('a_src=system'))
+      await waitFor(() => expect(lastAudit().get('source')).toBe('system'))
+      expect(where()).toContain('tab=audit')
+    })
+
+    it('drops the audit filters when the tab is left', async () => {
+      mount('/manage/users/alice?tab=audit&a_q=reset&a_src=people')
+      fireEvent.click(await screen.findByRole('tab', { name: 'userDetail.tabSessions' }))
+      await waitFor(() => expect(where()).toBe('/manage/users/alice?tab=sessions'))
     })
   })
 
