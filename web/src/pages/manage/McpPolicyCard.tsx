@@ -1,0 +1,149 @@
+import { useEffect, useState } from 'react'
+import { Alert, App, Card, Select, Space, Typography } from 'antd'
+import { useTranslation } from 'react-i18next'
+import { api } from '../../api/client'
+import { MCP_DAYS_CEILING, MCP_DEFAULT_DAYS, MCP_LEVELS, mcpRank, type McpLevel, type McpPolicyEntry, type McpPolicyList, type McpPolicyPatch, type McpPolicyResult, type McpPolicySaved } from '../../api/mcp'
+import CompactNumberInput from '../../components/CompactNumberInput'
+import LoadGate from '../../components/LoadGate'
+import { settleOnAnswer, type LoadOpts } from '../../lib/loadFailure'
+import { mcpErrText } from '../../lib/mcp'
+import { notifyError } from '../../lib/notify'
+import { useLoadFailure } from '../../lib/useOnReconnect'
+import InheritField from './InheritField'
+import SettingsSaveBar from './SettingsSaveBar'
+
+// One unit's MCP policy (ADR 0050, "OU policy"): whether its members may use MCP and at what level, and the
+// longest lifetime they may give a token. Each setting inherits from the parent unit or is set here, as in
+// every other unit policy; the Default unit is the root and sets both. A save changes nothing about existing
+// tokens: a narrower level applies to them on their next call, and raising it again restores them.
+
+interface Draft {
+  accessInherit: boolean
+  access: McpLevel
+  daysInherit: boolean
+  days: number
+}
+
+const draftOf = (e: McpPolicyEntry): Draft => ({
+  accessInherit: e.access.own === null,
+  access: e.access.effective,
+  daysInherit: e.token_max_days.own === null,
+  days: e.token_max_days.effective > 0 ? e.token_max_days.effective : MCP_DEFAULT_DAYS,
+})
+
+/** What the draft changes, in the tri-state body the server takes: absent = unchanged, null = inherit. */
+export function mcpPolicyPatch(e: McpPolicyEntry, d: Draft): McpPolicyPatch {
+  const patch: McpPolicyPatch = {}
+  const access = d.accessInherit ? null : d.access
+  if (access !== e.access.own) patch.access = access
+  const days = d.daysInherit ? null : d.days
+  if (days !== e.token_max_days.own) patch.token_max_days = days
+  return patch
+}
+
+/** The value a field resolves to if this unit stopped overriding it: the parent's answer. */
+function inheritedOf<T>(own: McpPolicyResult<T>, parent: McpPolicyResult<T> | undefined): { value: T; source: number } {
+  if (own.own === null || !parent) return { value: own.effective, source: own.source_ou }
+  return { value: parent.effective, source: parent.source_ou }
+}
+
+export default function McpPolicyCard({ ou }: { ou: number }) {
+  const { t } = useTranslation()
+  const { catchLoad, retryKey } = useLoadFailure({ guardDrafts: true })
+  const [data, setData] = useState<McpPolicyList | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const load = (opts?: LoadOpts) => {
+    setError('')
+    return api.get<McpPolicyList>('/api/admin/mcp/policy')
+      .then((r) => setData(r))
+      .then(...settleOnAnswer(() => setLoading(false), opts))
+      .catch(catchLoad(setError, opts))
+  }
+  useEffect(() => { void load() }, [retryKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const entry = data?.groups.find((g) => g.id === ou)
+  return (
+    <Card size="small" title={t('mcp.policy.title')}>
+      <LoadGate loading={loading} error={error} onRetry={load} minHeight={120}>
+        {entry && data && (
+          // A fresh draft whenever the server's answer for this unit changes.
+          <Editor key={`${entry.id}:${JSON.stringify([entry.access.own, entry.token_max_days.own, entry.access.effective, entry.token_max_days.effective])}`}
+            entry={entry} entries={data.groups} ceiling={data.ceiling_days || MCP_DAYS_CEILING}
+            onSaved={() => { void load({ quiet: true }) }} />
+        )}
+      </LoadGate>
+    </Card>
+  )
+}
+
+function Editor({ entry, entries, ceiling, onSaved }: {
+  entry: McpPolicyEntry
+  entries: McpPolicyEntry[]
+  ceiling: number
+  onSaved: () => void
+}) {
+  const { t } = useTranslation()
+  const { message } = App.useApp()
+  const [draft, setDraft] = useState<Draft>(() => draftOf(entry))
+  const [baseline, setBaseline] = useState(() => JSON.stringify(draftOf(entry)))
+  const [busy, setBusy] = useState(false)
+  const patch = mcpPolicyPatch(entry, draft)
+  const dirty = JSON.stringify(draft) !== baseline && Object.keys(patch).length > 0
+  const parent = entries.find((g) => g.id === (entry.parent_id || entries.find((x) => x.is_default)?.id))
+  const from = (id: number) => (id === 0 ? t('ou.systemDefault') : (entries.find((g) => g.id === id)?.name ?? String(id)))
+  const inAccess = inheritedOf(entry.access, parent?.access)
+  const inDays = inheritedOf(entry.token_max_days, parent?.token_max_days)
+  const effectiveAccess = draft.accessInherit ? inAccess.value : draft.access
+  const narrowing = mcpRank(effectiveAccess) < mcpRank(entry.access.effective) && entry.live_tokens > 0
+
+  const save = async () => {
+    setBusy(true)
+    try {
+      await api.put<McpPolicySaved>(`/api/admin/mcp/policy/${entry.id}`, patch)
+      setBaseline(JSON.stringify(draft))
+      message.success(t('common.saved'))
+      onSaved()
+    } catch (e) {
+      notifyError(mcpErrText(e, t))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+      <Typography.Text type="secondary">{t('mcp.policy.live', { count: entry.live_tokens })}</Typography.Text>
+      <InheritField
+        label={t('mcp.policy.access')}
+        hint={t('mcp.policy.accessHint')}
+        from={from(inAccess.source)}
+        inherited={t(`mcp.level.${inAccess.value}`)}
+        inheriting={draft.accessInherit}
+        onInheritingChange={(v) => setDraft((d) => ({ ...d, accessInherit: v }))}
+        canInherit={!entry.is_default}
+      >
+        <Select
+          aria-label={t('mcp.policy.access')}
+          style={{ minWidth: 160 }}
+          value={draft.access}
+          onChange={(v: McpLevel) => setDraft((d) => ({ ...d, access: v }))}
+          options={MCP_LEVELS.map((level) => ({ value: level, label: t(`mcp.level.${level}`) }))}
+        />
+      </InheritField>
+      <InheritField
+        label={t('mcp.policy.maxDays')}
+        hint={`${t('mcp.policy.maxDaysHint')} ${t('mcp.policy.ceiling', { count: ceiling })}`}
+        from={from(inDays.source)}
+        inherited={t('mcp.policy.days', { count: inDays.value })}
+        inheriting={draft.daysInherit}
+        onInheritingChange={(v) => setDraft((d) => ({ ...d, daysInherit: v }))}
+        canInherit={!entry.is_default}
+      >
+        <CompactNumberInput aria-label={t('mcp.policy.maxDays')} min={1} max={ceiling} precision={0} value={draft.days}
+          onChange={(v) => setDraft((d) => ({ ...d, days: typeof v === 'number' ? v : MCP_DEFAULT_DAYS }))} after={t('share.unit.days')} />
+      </InheritField>
+      {narrowing && <Alert type="info" showIcon title={t('mcp.policy.narrowing')} />}
+      <SettingsSaveBar dirty={dirty} saving={busy} onSave={() => void save()} onDiscard={() => setDraft(JSON.parse(baseline))} />
+    </Space>
+  )
+}

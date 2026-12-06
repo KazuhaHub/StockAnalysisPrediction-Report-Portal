@@ -219,10 +219,12 @@ It is **off** by default; when off, `/mcp` and the OAuth endpoints answer 404 li
 
 ### Administration
 
-Phase 1 ships the endpoint, the tools and the administration **API** only. The phase-1 UI (the "My
-account" token section, the OU policy fields, the portal-wide MCP page and the user page section below)
-ships in a follow-up PR; until then the same operations are available through the endpoints under
-`/api/me/mcp/*` and `/api/admin/mcp/*`, which is also what `scripts/e2e_check.py` drives.
+Phase 1 shipped the endpoint, the tools and the administration **API**; the UI described below followed
+in its own change. Every operation is available through the endpoints under `/api/me/mcp/*` and
+`/api/admin/mcp/*`, which is also what `scripts/e2e_check.py` drives. The screens: an "MCP tokens" section
+under My account (`/account/security`), and the console page `/manage/mcp`, which carries the OU policy
+(own value, effective value and source unit, in the scope rail beside the share links and export policies)
+and the portal-wide switch, address and token list. The account's page has the "MCP and API access" section.
 
 MCP is managed in three places, each where the thing it governs already lives:
 

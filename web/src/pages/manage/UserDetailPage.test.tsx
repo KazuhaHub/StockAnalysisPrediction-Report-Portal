@@ -23,6 +23,15 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (k: string, o?: Record<string, unknown>) => (o ? `${k}:${JSON.stringify(o)}` : k), i18n: { resolvedLanguage: 'en-US' } }),
 }))
 
+const mcpPolicyOf = <T,>(own: T | null, effective: T, source: number) => ({ own, effective, source_ou: source, inherited: own === null, available: true })
+const mcpTree = { ceiling_days: 365, groups: [
+  { id: 1, name: 'Default', parent_id: 0, is_default: true, access: mcpPolicyOf('read', 'read', 1), token_max_days: mcpPolicyOf(90, 90, 1), live_tokens: 1 },
+  { id: 7, name: 'Research Desk', parent_id: 1, is_default: false, access: mcpPolicyOf(null, 'read', 1), token_max_days: mcpPolicyOf(null, 90, 1), live_tokens: 0 },
+] }
+const mcpToken = { id: 5, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective_level: 'read', client_id: '', status: 'active',
+  created_at: '2026-12-01T09:00:00Z', expires_at: '2027-01-01T09:00:00Z', last_used_at: '', last_used_ip: '', revoked_at: '', revoked_by: '' }
+const mcpOwn = { username: 'alice', enabled: true, policy: { access: 'read', max_days: 90, ou: 7 }, tokens: [mcpToken] }
+
 const alice = {
   username: 'alice', role: 'user', display_name: 'Alice Chen', email: 'alice@example.com', active: true,
   last_login: '2026-12-01 09:00', last_seen: '2026-12-05 10:30', primary_group: 7, expires_at: '', federated: false,
@@ -64,6 +73,8 @@ describe('UserDetailPage', () => {
       if (url.endsWith('/sessions')) return Promise.resolve({ items: [
         { id: 's1', created_at: 1791100000, last_seen: 1791100000, expires_at: 1791186400, ip: '198.51.100.1', current: false, client: { browser: 'Chrome' } }], timezone: 'UTC' })
       if (url.includes('/login-activity')) return Promise.resolve({ items: [], total: 0, timezone: 'UTC', keep: 100 })
+      if (url === '/api/admin/mcp/policy') return Promise.resolve(mcpTree)
+      if (url.endsWith('/mcp/tokens')) return Promise.resolve(mcpOwn)
       if (url.endsWith('/factors')) return Promise.resolve({ totp: { enabled: false, since: '' }, passkeys: [], recovery_codes_left: 0, required: false, federated: false })
       if (url.startsWith('/api/admin/audit')) return Promise.resolve({ items: [
         { id: 1, at: '2026-12-05T10:00:00Z', actor: 'root', actor_ou: 0, action: 'user.change', target_type: 'user', target_id: 'alice', detail: '{}', ip: '' }],
@@ -289,6 +300,14 @@ describe('UserDetailPage', () => {
       api.get.mockImplementation(base)
       fireEvent.click(screen.getByRole('button', { name: 'common.retry' }))
       expect(await screen.findByText('userDetail.localIdentity')).toBeTruthy()
+    })
+
+    it('has an MCP and API access section with the account\'s tokens, and no way to create one', async () => {
+      mount('/manage/users/alice?tab=security')
+      expect(await screen.findByText('mcp.user.title')).toBeTruthy()
+      expect(await screen.findByText('laptop')).toBeTruthy()
+      expect(api.get).toHaveBeenCalledWith('/api/admin/users/alice/mcp/tokens')
+      expect(screen.queryByRole('button', { name: 'mcp.me.create' })).toBeNull()
     })
 
     it('says a local account signs in with its password', async () => {

@@ -33,6 +33,7 @@ const ReviewPage = lazyRetry(() => import('./pages/ReviewPage'))
 const ReaderExportPage = lazyRetry(() => import('./pages/ReaderExportPage'))
 const MySharesPage = lazyRetry(() => import('./pages/MySharesPage'))
 const SharesPage = lazyRetry(() => import('./pages/manage/SharesPage'))
+const McpPage = lazyRetry(() => import('./pages/manage/McpPage'))
 const ReportEditorPage = lazyRetry(() => import('./pages/ReportEditorPage'))
 const ManageLayout = lazyRetry(() => import('./pages/manage/ManageLayout'))
 const AdminDraftBoundary = lazyRetry(() => import('./pages/manage/AdminDraftBoundary'))
@@ -267,6 +268,7 @@ function AppRoutes() {
           <Route path="security" element={<SecurityPage />} />
           <Route path="tokens" element={<TokensPage />} />
           <Route path="shares" element={<SharesPage />} />
+          <Route path="mcp" element={<McpPage />} />
           <Route path="batch" element={<BatchAdminPage />} />
           <Route path="runqueue" element={<RunQueueSettingsPage />} />
           <Route path="rundefaults" element={<RunDefaultsPage />} />

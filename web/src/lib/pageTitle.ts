@@ -22,6 +22,7 @@ const MANAGE: Record<string, string> = {
   security: 'nav.security',
   tokens: 'settings.tokens',
   shares: 'nav.shareLinks',
+  mcp: 'nav.mcp',
   batch: 'nav.batchAdmin',
   runqueue: 'manage.label.runqueue',
   rundefaults: 'nav.runDefaults',

@@ -1,0 +1,112 @@
+// The MCP management API (ADR 0050): an account's own tokens, the administrator's view of them, the
+// per-unit policy and the portal-wide switch. Backend: internal/app/mcp_api.go.
+
+export type McpLevel = 'off' | 'read' | 'account'
+/** The level a token is created with: a token is never "off". */
+export type McpTokenLevel = Exclude<McpLevel, 'off'>
+export type McpTokenStatus = 'active' | 'expired' | 'revoked'
+
+/** One credential as the server shows it: never the value, never the hash. */
+export interface McpToken {
+  id: number
+  username: string
+  name: string
+  kind: 'personal' | 'oauth'
+  /** The first characters of the value, enough to recognise it in a list. */
+  prefix: string
+  level: McpTokenLevel
+  /** The level it acts at now (the lower of its own and its unit's); empty once it has ended. */
+  effective_level: McpLevel | ''
+  client_id: string
+  status: McpTokenStatus
+  created_at: string
+  expires_at: string
+  last_used_at: string
+  last_used_ip: string
+  revoked_at: string
+  revoked_by: string
+  /** Portal-wide list only: the unit the holder is in (0 = none, which is the Default unit). */
+  ou?: number
+  ou_name?: string
+}
+
+/** What the holder's unit grants right now. `ou` is the unit the account sits in. */
+export interface McpHolderPolicy {
+  access: McpLevel
+  max_days: number
+  ou: number
+}
+
+/** GET /api/me/mcp/tokens, and the same shape for an administrator reading one account. */
+export interface McpTokenList {
+  enabled: boolean
+  policy: McpHolderPolicy
+  tokens: McpToken[]
+  username?: string
+}
+
+export interface McpTokenCreate {
+  name: string
+  level: McpTokenLevel
+  days: number
+}
+
+export interface McpTokenCreated {
+  ok: boolean
+  /** The value, shown once. */
+  token: string
+  item: McpToken
+}
+
+export interface McpAdminTokenList {
+  tokens: McpToken[]
+  total: number
+}
+
+export interface McpPolicyResult<T> {
+  own: T | null
+  effective: T
+  source_ou: number
+  inherited: boolean
+  available: boolean
+}
+
+export interface McpPolicyEntry {
+  id: number
+  name: string
+  parent_id: number
+  is_default: boolean
+  access: McpPolicyResult<McpLevel>
+  token_max_days: McpPolicyResult<number>
+  live_tokens: number
+}
+
+export interface McpPolicyList {
+  groups: McpPolicyEntry[]
+  ceiling_days: number
+}
+
+/** Tri-state body of PUT /api/admin/mcp/policy/{ou}: absent = unchanged, null = inherit. */
+export interface McpPolicyPatch {
+  access?: McpLevel | null
+  token_max_days?: number | null
+}
+
+export interface McpPolicySaved {
+  group: McpPolicyEntry
+  ceiling_days: number
+}
+
+export interface McpSettings {
+  enabled: boolean
+  path: string
+}
+
+export const MCP_LEVELS: McpLevel[] = ['off', 'read', 'account']
+export const MCP_RANK: Record<McpLevel, number> = { off: 0, read: 1, account: 2 }
+/** An unknown value reads as off, as the server does. */
+export const mcpRank = (level: string): number => MCP_RANK[level as McpLevel] ?? 0
+
+export const MCP_TOKEN_NAME_MAX = 80
+export const MCP_DEFAULT_DAYS = 30
+export const MCP_DAYS_CEILING = 365
