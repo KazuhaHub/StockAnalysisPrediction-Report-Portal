@@ -511,3 +511,7 @@ change.
 13. F13: a generation-1 managed install that is not writable gets
     notification-only sessions (`app_platform_network_request.go:84-115`),
     because no network grant exists for the initial install target.
+
+### Amendment 2026-12-06: the summary is a log line
+
+Telemetry is not an audit record. A per-window traffic summary and a per-refusal report describe volume, not a decision, and one row per installation per window buried the rows an administrator reads the audit log for (the installation status timeline took the newest 21 rows and showed the summaries instead of outcomes). The 10-minute `app_platform.service_egress_summary` is therefore no longer written to `audit_log`: the coordinator logs one `app-platform telemetry kind=service_egress_summary installation=<id> detail=<json>` line per installation per window, with the detail the row carried. Section 5 and F9 are amended accordingly: `serviceEgress.lastSummary` in the settings response stays in the shape but is always null, because the coordinator runs in the task worker process and the settings response is built in the server process, so there is no in-memory state to read it from. `service_egress_opened`, `service_egress_closed` and `service_egress_denied` remain audit rows, and the denied cap is still seeded from them. Summary rows written before this amendment stay in the log until retention removes them; the status timeline skips them.
