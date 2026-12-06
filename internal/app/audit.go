@@ -62,9 +62,24 @@ type AuditFilter struct {
 	From, To time.Time
 	// The negated filters: rows whose field differs, a row without the field included.
 	NotAction, NotActor, NotIP, NotTargetID string
-	Limit                                   int
-	Offset                                  int
+	// Source splits the log by who wrote the row: auditSourcePeople, auditSourceSystem or
+	// auditSourceAll. Empty means all, so a caller that predates the switch is unchanged. It is a
+	// filter of its own, ANDed with Actor and NotActor, because those are single-valued and the
+	// console lets an admin set them as well.
+	Source string
+	Limit  int
+	Offset int
 }
+
+// Who wrote an audit row. The system actor is the portal itself (app platform operation stages,
+// background egress summaries); every other row, including a token holder's (actor empty), is
+// somebody acting.
+const (
+	auditSourcePeople = "people"
+	auditSourceSystem = "system"
+	auditSourceAll    = "all"
+	auditSystemActor  = "system"
+)
 
 // LoginActivity is the small, self-service view of a successful authentication event. The full
 // audit row remains admin-facing; an account holder needs only when, where and how their own
@@ -404,6 +419,12 @@ func (s *Store) ListAudit(f AuditFilter) ([]AuditEntry, int) {
 		if neg.v != "" {
 			add("COALESCE("+neg.col+",'') <> ?", neg.v)
 		}
+	}
+	switch f.Source {
+	case auditSourcePeople:
+		add("COALESCE(actor,'') <> ?", auditSystemActor)
+	case auditSourceSystem:
+		add("actor = ?", auditSystemActor)
 	}
 	cond := strings.Join(where, " AND ")
 
@@ -834,7 +855,16 @@ func (s *Server) apiAdminAudit(w http.ResponseWriter, r *http.Request, user stri
 			bounds[i] = t
 		}
 	}
+	source := strings.TrimSpace(q.Get("source"))
+	switch source {
+	case "", auditSourcePeople, auditSourceSystem, auditSourceAll:
+	default:
+		// Reading an unknown source as "all" would show the rows the reader meant to hide.
+		jsonError(w, http.StatusBadRequest, "source must be people, system or all")
+		return
+	}
 	rows, total := s.st.ListAudit(AuditFilter{
+		Source:      source,
 		From:        bounds[0],
 		To:          bounds[1],
 		NotAction:   strings.TrimSpace(q.Get("not_action")),

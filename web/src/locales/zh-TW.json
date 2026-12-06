@@ -317,6 +317,12 @@
   "audit.addFilter": "新增篩選",
   "audit.apply": "套用",
   "audit.category": "類別",
+  "audit.source.label": "日誌來源",
+  "audit.source.people": "使用者與權杖",
+  "audit.source.system": "系統",
+  "audit.source.all": "全部",
+  "audit.source.emptyHint": "沒有符合條件的使用者或權杖記錄。符合條件的記錄可能由系統寫入。",
+  "audit.source.showAll": "檢視全部來源",
   "audit.cat.auth": "登入與身份",
   "audit.cat.accounts": "使用者與權限",
   "audit.cat.reports": "報告",
@@ -4794,5 +4800,7 @@
   "factors.consequenceRequired": "該帳號必須啟用第二重驗證，因此對方下次登入時需先設定新的驗證方式才能使用入口網站。其現有工作階段保持登入。",
   "factors.consequenceOptional": "該帳號不強制啟用第二重驗證，因此對方在重新設定之前將僅憑密碼登入。其現有工作階段保持登入。",
   "factors.consequenceRemains": "該帳號仍保留其他第二重驗證方式，因此對方的登入方式不變。其現有工作階段保持登入。",
-  "factors.removed":"已移除該驗證方式。"
+  "factors.removed":"已移除該驗證方式。",
+  "share.tab.links": "連結",
+  "share.tab.policy": "策略與限制"
 }

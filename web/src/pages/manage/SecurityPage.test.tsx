@@ -72,6 +72,14 @@ describe('the login-protection page', () => {
     const body = apiMock.post.mock.calls[0][1] as { limits: Record<string, number> }
     for (const [, key, , , value] of fields) expect(body.limits[key]).toBe(value)
   })
+  // The share link limits live on the Share links page's Policy tab, not its default Links tab.
+  it('links to the share link limits on the Policy tab', async () => {
+    mount()
+    await screen.findByText('security.forecastSlotsOfficial')
+    await userEvent.click(screen.getByRole('tab', { name: 'security.limitsTitle' }))
+    expect(screen.getByRole('link', { name: 'security.shareLimitsLink' }).getAttribute('href')).toBe('/manage/shares?scope=global&tab=policy')
+  })
+
   it('offers second-factor, recovery and lockout settings as named sections', async () => {
     mount()
     expect(await screen.findByRole('tab', { name: 'security.twofaTitle' })).toBeTruthy()

@@ -525,14 +525,17 @@ children; an OU scope renders through `renderOU`, as the run-defaults page does.
 +-------------+---------------------------------------------------------------+
 ```
 
-**Scope rail (left).** The same rail as every other policy page.
+**Scope rail (left).** The same rail as every other policy page. Beside it, two tabs (amended
+2026-12-06): **Links**, the default, and **Policy & limits** (`?tab=policy`), so the list an
+administrator comes for is not pushed down by settings tuned rarely. The rail's choice holds across
+both tabs; only the active tab is mounted, and leaving an unsaved policy for the other tab asks
+first. A later tab can hold outside sharing channels.
 
-- *Global*: every link in the portal. No policy editor. A "Limits" disclosure (antd `Collapse`,
-  closed by default) above the list holds the eight portal-wide limits, each with its default and
-  allowed range shown, saved through the page's `SettingsSaveBar`. The Security page's limits block
-  links here instead of repeating them.
-- *An OU*: a compact policy card above the list, then the links whose sharer is in that OU or below
-  it. The card holds two `InheritField` controls, "Allow share links" and "Longest lifetime", each
+- *Global*: Links shows every link in the portal. Policy & limits holds the eight portal-wide limits
+  in an open card, each with its default and allowed range shown, saved through the page's
+  `SettingsSaveBar`. The Security page's limits block links to that tab instead of repeating them.
+- *An OU*: Links shows the links whose sharer is in that OU or below it; Policy & limits shows the
+  unit's compact policy card. The card holds two `InheritField` controls, "Allow share links" and "Longest lifetime", each
   showing own value, effective value and source OU, and one line: "N live links in this unit and below".
   The card is a settings editor like reader export policy: it registers its draft
   (`usePendingSettings`) and saves through `SettingsSaveBar`. When the draft switches sharing off,

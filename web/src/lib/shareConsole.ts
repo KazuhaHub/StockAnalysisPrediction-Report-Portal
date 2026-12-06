@@ -17,8 +17,6 @@ export const FILTER_PARAMS = [
 ] as const
 export type FilterParam = (typeof FILTER_PARAMS)[number]
 
-/** Every query parameter the list owns. A page that holds a draft beside the list lets these change without asking to leave. */
-export const SHARE_LIST_PARAMS: readonly string[] = ['q', 'state', 'sort', 'page', 'share', ...FILTER_PARAMS]
 
 /** The filters whose value must be a positive whole number: the server answers anything else with a 400. */
 const POSITIVE_INTEGER: FilterParam[] = ['report_id']
