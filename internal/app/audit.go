@@ -59,8 +59,8 @@ type AuditFilter struct {
 	From, To time.Time
 	// The negated filters: rows whose field differs, a row without the field included.
 	NotAction, NotActor, NotIP, NotTargetID string
-	// Source splits the log by who wrote the row: AuditSourcePeople, AuditSourceSystem or
-	// AuditSourceAll. Empty means all, so a caller that predates the switch is unchanged. It is a
+	// Source splits the log by who wrote the row: auditSourcePeople, auditSourceSystem or
+	// auditSourceAll. Empty means all, so a caller that predates the switch is unchanged. It is a
 	// filter of its own, ANDed with Actor and NotActor, because those are single-valued and the
 	// console lets an admin set them as well.
 	Source string
@@ -72,9 +72,9 @@ type AuditFilter struct {
 // background egress summaries); every other row, including a token holder's (actor empty), is
 // somebody acting.
 const (
-	AuditSourcePeople = "people"
-	AuditSourceSystem = "system"
-	AuditSourceAll    = "all"
+	auditSourcePeople = "people"
+	auditSourceSystem = "system"
+	auditSourceAll    = "all"
 	auditSystemActor  = "system"
 )
 
@@ -415,9 +415,9 @@ func (s *Store) ListAudit(f AuditFilter) ([]AuditEntry, int) {
 		}
 	}
 	switch f.Source {
-	case AuditSourcePeople:
+	case auditSourcePeople:
 		add("COALESCE(actor,'') <> ?", auditSystemActor)
-	case AuditSourceSystem:
+	case auditSourceSystem:
 		add("actor = ?", auditSystemActor)
 	}
 	cond := strings.Join(where, " AND ")
@@ -851,7 +851,7 @@ func (s *Server) apiAdminAudit(w http.ResponseWriter, r *http.Request, user stri
 	}
 	source := strings.TrimSpace(q.Get("source"))
 	switch source {
-	case "", AuditSourcePeople, AuditSourceSystem, AuditSourceAll:
+	case "", auditSourcePeople, auditSourceSystem, auditSourceAll:
 	default:
 		// Reading an unknown source as "all" would show the rows the reader meant to hide.
 		jsonError(w, http.StatusBadRequest, "source must be people, system or all")

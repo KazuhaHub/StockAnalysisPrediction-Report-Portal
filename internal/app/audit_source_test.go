@@ -57,13 +57,13 @@ func TestAuditSourceNullActor(t *testing.T) {
 			_, total := st.ListAudit(AuditFilter{Source: source, TargetType: auditSourceType})
 			return total
 		}
-		if n := count(AuditSourcePeople); n != 1 {
+		if n := count(auditSourcePeople); n != 1 {
 			t.Errorf("people = %d, want the NULL-actor row", n)
 		}
-		if n := count(AuditSourceSystem); n != 1 {
+		if n := count(auditSourceSystem); n != 1 {
 			t.Errorf("system = %d, want only the system row", n)
 		}
-		if n := count(AuditSourceAll); n != 2 {
+		if n := count(auditSourceAll); n != 2 {
 			t.Errorf("all = %d, want 2", n)
 		}
 	})
@@ -83,14 +83,14 @@ func TestAuditSourceFilter(t *testing.T) {
 			want int
 		}{
 			{"unset is everything", AuditFilter{}, 5},
-			{"all", AuditFilter{Source: AuditSourceAll}, 5},
-			{"people keeps token callers and drops system", AuditFilter{Source: AuditSourcePeople}, 3},
-			{"system", AuditFilter{Source: AuditSourceSystem}, 2},
-			{"people AND a typed actor", AuditFilter{Source: AuditSourcePeople, Actor: "alice"}, 1},
-			{"system AND a typed actor is empty", AuditFilter{Source: AuditSourceSystem, Actor: "alice"}, 0},
-			{"system AND actor system", AuditFilter{Source: AuditSourceSystem, Actor: "system"}, 2},
-			{"people AND a typed not_actor", AuditFilter{Source: AuditSourcePeople, NotActor: "alice"}, 2},
-			{"system AND a typed not_actor", AuditFilter{Source: AuditSourceSystem, NotActor: "alice"}, 2},
+			{"all", AuditFilter{Source: auditSourceAll}, 5},
+			{"people keeps token callers and drops system", AuditFilter{Source: auditSourcePeople}, 3},
+			{"system", AuditFilter{Source: auditSourceSystem}, 2},
+			{"people AND a typed actor", AuditFilter{Source: auditSourcePeople, Actor: "alice"}, 1},
+			{"system AND a typed actor is empty", AuditFilter{Source: auditSourceSystem, Actor: "alice"}, 0},
+			{"system AND actor system", AuditFilter{Source: auditSourceSystem, Actor: "system"}, 2},
+			{"people AND a typed not_actor", AuditFilter{Source: auditSourcePeople, NotActor: "alice"}, 2},
+			{"system AND a typed not_actor", AuditFilter{Source: auditSourceSystem, NotActor: "alice"}, 2},
 		}
 		for _, c := range cases {
 			if got := count(c.f); got != c.want {
