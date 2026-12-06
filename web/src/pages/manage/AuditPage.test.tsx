@@ -162,6 +162,29 @@ describe('AuditPage', () => {
     expect(screen.getByTestId('search').textContent).toBe('')
   })
 
+  it('seeds every filter an account hand-over carries, and sends them with the account scope', async () => {
+    const from = '2026-12-01T00:00:00.000Z'
+    const to = '2026-12-02T00:00:00.000Z'
+    mount(`/manage/audit?account=alice&q=x&actor=root&ip=9.9.9.9&not_ip=1.2.3.4&from=${from}&to=${to}&source=people`)
+    await waitFor(() => expect(lastUrl()).toContain('account=alice'))
+    const qs = new URLSearchParams(lastUrl().split('?')[1])
+    expect([qs.get('account'), qs.get('q'), qs.get('actor'), qs.get('ip'), qs.get('not_ip'), qs.get('from'), qs.get('to'), qs.get('source')])
+      .toEqual(['alice', 'x', 'root', '9.9.9.9', '1.2.3.4', from, to, 'people'])
+  })
+
+  it('reads a preset range from the address, and opens a link that names rows on all time otherwise', async () => {
+    mount('/manage/audit?account=alice&range=7d')
+    await waitFor(() => expect(lastUrl()).toContain('account=alice'))
+    const week = new URLSearchParams(lastUrl().split('?')[1]).get('from')!
+    expect(Date.now() - new Date(week).getTime()).toBeLessThan(8 * 86400_000)
+    expect(Date.now() - new Date(week).getTime()).toBeGreaterThan(6 * 86400_000)
+    apiMock.get.mockClear()
+    mount('/manage/audit?actor=root')
+    await waitFor(() => expect(lastUrl()).toContain('actor=root'))
+    expect(new URLSearchParams(lastUrl().split('?')[1]).get('from')).toBeNull()
+    expect(new URLSearchParams(lastUrl().split('?')[1]).get('source')).toBe('all')
+  })
+
   it('says why Export is off while an account scope is on', async () => {
     const user = userEvent.setup()
     mount('/manage/audit?account=alice')

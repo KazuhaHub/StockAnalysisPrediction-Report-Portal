@@ -284,6 +284,9 @@ describe('UserDetailPage', () => {
       await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/admin/users/alice/login-activity?limit=10'))
       expect(screen.queryByText('factors.title')).toBeNull()
       expect(api.get).not.toHaveBeenCalledWith('/api/admin/users/alice/factors')
+      // The MCP card belongs to its own tab.
+      expect(screen.queryByText('mcp.user.title')).toBeNull()
+      expect(api.get).not.toHaveBeenCalledWith('/api/admin/users/alice/mcp/tokens')
     })
 
     it('puts the MCP and API access card alone on its tab', async () => {
@@ -299,8 +302,10 @@ describe('UserDetailPage', () => {
       mount()
       await screen.findByRole('heading', { name: 'Alice Chen' })
       expect(screen.queryByDisplayValue('alice')).toBeNull()
+      // The label is tied to the value it names.
       const label = screen.getByText('users.username')
-      expect(label.closest('.ant-form-item')?.textContent).toContain('alice')
+      const target = document.getElementById(label.closest('label')!.getAttribute('for')!)
+      expect(target?.textContent).toContain('alice')
       // The editable fields are still inputs.
       expect((screen.getByLabelText('users.displayName') as HTMLInputElement).value).toBe('Alice Chen')
     })
@@ -308,8 +313,9 @@ describe('UserDetailPage', () => {
     it('lays the profile fields out in a grid beside the access card', async () => {
       mount()
       await screen.findByRole('heading', { name: 'Alice Chen' })
-      expect(document.querySelector('.rp-user-detail__overview > .ant-card .rp-user-detail__fields')).toBeTruthy()
-      expect(document.querySelector('.rp-user-detail__overview .rp-access-summary, .rp-user-detail__overview > .ant-card + *')).toBeTruthy()
+      const grid = document.querySelector('.rp-user-detail__overview')!
+      expect(grid.querySelector(':scope > .ant-card .rp-user-detail__fields')).toBeTruthy()
+      expect(grid.querySelector(':scope > .rp-access-summary')).toBeTruthy()
     })
   })
 
@@ -414,6 +420,38 @@ describe('UserDetailPage', () => {
       await waitFor(() => expect(where()).toContain('a_src=system'))
       await waitFor(() => expect(lastAudit().get('source')).toBe('system'))
       expect(where()).toContain('tab=audit')
+    })
+
+    it('waits for a pause in typing before the search reaches the address and the server', async () => {
+      mount('/manage/users/alice?tab=audit')
+      const box = await screen.findByPlaceholderText('audit.search')
+      await waitFor(() => expect(auditCalls().length).toBeGreaterThan(0))
+      const before = auditCalls().length
+      fireEvent.change(box, { target: { value: 'r' } })
+      fireEvent.change(box, { target: { value: 're' } })
+      expect((box as HTMLInputElement).value).toBe('re')
+      expect(where()).toBe('/manage/users/alice?tab=audit')
+      expect(auditCalls().length).toBe(before)
+      await waitFor(() => expect(where()).toBe('/manage/users/alice?tab=audit&a_q=re'))
+      await waitFor(() => expect(lastAudit().get('q')).toBe('re'))
+    })
+
+    it('ignores an answer that arrives after a newer one', async () => {
+      const base = api.get.getMockImplementation()!
+      const row = (id: number, target: string) => ({ items: [{ id, at: '2026-12-05T10:00:00Z', actor: 'root', actor_ou: 0, action: 'user.change', target_type: 'user', target_id: target, detail: '{}', ip: '' }], total: 1, actions: [], ou_names: {}, timezone: 'UTC' })
+      let releaseFirst: (v: unknown) => void = () => {}
+      api.get.mockImplementation((url: string) => {
+        if (!url.startsWith('/api/admin/audit?')) return base(url)
+        if (!new URLSearchParams(url.split('?')[1]).get('q')) return new Promise((r) => { releaseFirst = r })
+        return Promise.resolve(row(2, 'newer'))
+      })
+      mount('/manage/users/alice?tab=audit')
+      await waitFor(() => expect(auditCalls().length).toBe(1))
+      fireEvent.change(await screen.findByPlaceholderText('audit.search'), { target: { value: 'x' } })
+      expect(await screen.findByText(/newer/)).toBeTruthy()
+      await act(async () => { releaseFirst(row(1, 'older')) })
+      expect(screen.queryByText(/older/)).toBeNull()
+      expect(screen.getByText(/newer/)).toBeTruthy()
     })
 
     it('drops the audit filters when the tab is left', async () => {

@@ -271,8 +271,8 @@ export default function UserDetailPage() {
                   <div className="rp-user-detail__overview">
                     <Card title={t('userDetail.profile')}>
                       <Form layout="vertical" component="div" className="rp-user-detail__fields">
-                        <Form.Item label={t('users.username')}>
-                          <Typography.Text className="rp-user-detail__static" copyable={{ text: u.username }}>{u.username}</Typography.Text>
+                        <Form.Item label={t('users.username')} htmlFor="ud-username">
+                          <Typography.Text id="ud-username" className="rp-user-detail__static" copyable={{ text: u.username }}>{u.username}</Typography.Text>
                         </Form.Item>
                         <Form.Item label={t('users.displayName')} htmlFor="ud-display">
                           <Input id="ud-display" autoComplete="off" value={draft.value.display_name} onChange={(e) => draft.patch({ display_name: e.target.value })} />
@@ -348,7 +348,6 @@ export default function UserDetailPage() {
                 children: (
                   <Space orientation="vertical" size={16} style={{ width: '100%' }}>
                     <AccountSessionsPanel account={u.username} />
-                    <McpAccountAccessPanel account={u.username} />
                     <Card title={t('userDetail.loginHistory')}>
                       <LoginActivityPanel account={u.username} />
                     </Card>

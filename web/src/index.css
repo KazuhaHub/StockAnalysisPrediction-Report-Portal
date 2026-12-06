@@ -3600,7 +3600,7 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
   /* Both cards stretch to the taller one, so the two columns end on one line. */
   align-items: stretch;
 }
-.rp-user-detail__overview > .ant-card { height: 100%; }
+.rp-user-detail__overview > .ant-card { height: 100%; }  /* only cards: any other child keeps its own height */
 /* The profile's fields in two columns where there is room; read-only ones are text, not a disabled input. */
 .rp-user-detail__fields {
   display: grid;
@@ -3612,12 +3612,11 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 @media (max-width: 1100px) {
   .rp-user-detail__overview { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 767px) {
-  .rp-user-detail__fields { grid-template-columns: minmax(0, 1fr); }
-}
+
 @media (max-width: 767px) {
   .rp-user-detail__identity { flex-direction: column; align-items: flex-start; }
   .rp-user-detail__actions { width: 100%; }
+  .rp-user-detail__fields { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* MCP tokens (McpTokenTable, McpTokensPanel): a prefix or an address is read character by character. */

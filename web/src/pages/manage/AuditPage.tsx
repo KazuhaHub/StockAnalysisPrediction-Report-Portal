@@ -20,7 +20,7 @@ import {
 import AuditFilterPanel from './AuditFilterPanel'
 import AuditTimeRange from './AuditTimeRange'
 import AuditSourceSwitch from './AuditSourceSwitch'
-import { AuditCategorySelect, AuditSearchInput, useAuditChoices } from './auditFilterKit'
+import { AuditCategorySelect, AuditSearchInput, useAuditFilterRules } from './auditFilterKit'
 import { AUDIT_PRESETS, auditConditionsFromParams, auditExportInput, auditLinkCarriesFilter, auditQueryParams, auditSourceOf, type AuditCondition, type AuditPreset, type AuditRange, type AuditSource } from '../../lib/auditQuery'
 import type { ColumnsType } from 'antd/es/table'
 import { useTableView } from '../../components/TableView'
@@ -345,16 +345,11 @@ export default function AuditPage() {
   }, [category, conditions, range, anchor, q, account, page, source, t, failure])
   useEffect(load, [load, retryKey])
 
-  const { categories, categoryOf, categoryActions, actionOptions } = useAuditChoices(data, category)
-
-  // A seeded or stale category the server does not offer (a link from an older build, or "other" once
-  // nothing undeclared is left) would leave a silently empty log; drop it once the answer says so.
-  useEffect(() => {
-    if (category && data?.categories && !data.categories.some((c) => c.key === category)) {
-      setCategory(undefined)
-      setPage(1)
-    }
-  }, [category, data])
+  const { categories, categoryActions, actionOptions, onConditions, onCategory } = useAuditFilterRules(data, category, conditions, (patch) => {
+    if ('category' in patch) setCategory(patch.category)
+    if (patch.conditions) setConditions(patch.conditions)
+    setPage(1)
+  })
 
   const ouNames = data?.ou_names ?? {}
   const geo = data?.geo
@@ -461,32 +456,9 @@ export default function AuditPage() {
   ]
   const tableView = useTableView('audit', columns, ['at', 'action'])
 
-  const categorySelect = (
-    <AuditCategorySelect
-      categories={categories}
-      value={category}
-      onChange={(v) => {
-        setCategory(v)
-        // An event outside the new category would match nothing; drop it rather than show an empty log.
-        if (action && v && !categories.find((c) => c.key === v)?.actions.includes(action))
-          setConditions((cs) => cs.filter((c) => !(c.field === 'action' && c.op === 'is')))
-        setPage(1)
-      }}
-    />
-  )
+  const categorySelect = <AuditCategorySelect categories={categories} value={category} onChange={onCategory} />
 
-  const filterPanel = (
-    <AuditFilterPanel
-      conditions={conditions}
-      onChange={(next) => {
-        setConditions(next)
-        const picked = next.find((c) => c.field === 'action' && c.op === 'is')?.value
-        if (picked && !category) setCategory(categoryOf(picked))
-        setPage(1)
-      }}
-      actionOptions={actionOptions}
-    />
-  )
+  const filterPanel = <AuditFilterPanel conditions={conditions} onChange={onConditions} actionOptions={actionOptions} />
   const timeRange = (
     <AuditTimeRange
       value={range}

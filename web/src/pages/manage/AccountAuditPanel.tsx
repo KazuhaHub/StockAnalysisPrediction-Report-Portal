@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Alert, Card, Space, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
@@ -8,14 +8,14 @@ import type { AuditResp, AuditEntry } from '../../api/types'
 import CardTable from '../../components/CardTable'
 import { auditDetail, headline } from '../../lib/auditDetail'
 import { auditTime } from '../../lib/auditTime'
-import { auditLogLink, auditQueryParams, type AuditCondition, type AuditRange, type AuditSource } from '../../lib/auditQuery'
+import { auditLogLink, auditQueryParams, type AuditRange, type AuditSource } from '../../lib/auditQuery'
 import { readAuditUrl, writeAuditUrl, type AuditUrlState } from '../../lib/auditUrlState'
 import { useLoadFailure } from '../../lib/useOnReconnect'
 import { ACTION_COLOR, DetailParts, actorOf } from '../../lib/auditParts'
 import AuditFilterPanel from './AuditFilterPanel'
 import AuditSourceSwitch from './AuditSourceSwitch'
 import AuditTimeRange from './AuditTimeRange'
-import { AuditCategorySelect, AuditSearchInput, useAuditChoices } from './auditFilterKit'
+import { AuditCategorySelect, AuditSearchInput, useAuditFilterRules } from './auditFilterKit'
 
 const PAGE = 20
 /** The address keys of this trail's filters, namespaced so they never clash with the page's `tab`. */
@@ -32,12 +32,25 @@ export default function AccountAuditPanel({ account }: { account: string }) {
   const [params, setParams] = useSearchParams()
   const state = useMemo(() => readAuditUrl(params, ACCOUNT_AUDIT_PREFIX), [params])
   const { category, conditions, range, q, source, page } = state
+  // Typing waits for a pause before it reaches the address (and so the server), and takes the address's value
+  // when that changes from outside (Back, a link).
+  const [search, setSearch] = useState(q)
+  useEffect(() => { setSearch(q) }, [q])
   const [data, setData] = useState<AuditResp | null>(null)
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(true)
+  // Only the newest request may land: a slow older answer must not replace a newer one.
+  const requestId = useRef(0)
 
   const change = (patch: Partial<AuditUrlState>, keepPage = false) =>
     setParams((prev) => writeAuditUrl(prev, ACCOUNT_AUDIT_PREFIX, { ...readAuditUrl(prev, ACCOUNT_AUDIT_PREFIX), page: keepPage ? (patch.page ?? 1) : 1, ...patch }), { replace: true })
+
+  useEffect(() => {
+    if (search.trim() === q.trim()) return
+    const timer = setTimeout(() => change({ q: search }), 300)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search])
 
   // A preset range ends at the moment the filters were last set, not at each request, so paging cannot skip or
   // repeat rows at its edge (the same rule as the full log).
@@ -47,6 +60,7 @@ export default function AccountAuditPanel({ account }: { account: string }) {
 
   const load = useCallback(() => {
     setLoading(true)
+    const mine = ++requestId.current
     const qs = auditQueryParams(conditions, range, anchor.at)
     qs.set('account', account)
     qs.set('limit', String(PAGE))
@@ -55,8 +69,9 @@ export default function AccountAuditPanel({ account }: { account: string }) {
     if (category) qs.set('category', category)
     if (q.trim()) qs.set('q', q.trim())
     api.get<AuditResp>(`/api/admin/audit?${qs}`)
-      .then((r) => { setData(r); setErr(''); setLoading(false) })
+      .then((r) => { if (mine === requestId.current) { setData(r); setErr(''); setLoading(false) } })
       .catch((e) => {
+        if (mine !== requestId.current) return
         const text = failure(e)
         if (text === null) return
         setErr(text)
@@ -65,14 +80,7 @@ export default function AccountAuditPanel({ account }: { account: string }) {
   }, [account, category, conditions, range, anchor, q, source, page, failure])
   useEffect(load, [load, retryKey])
 
-  const { categories, categoryOf, categoryActions, actionOptions } = useAuditChoices(data, category)
-  const action = conditions.find((c) => c.field === 'action' && c.op === 'is')?.value
-
-  // A stale category the server does not offer would leave a silently empty trail; drop it once the answer says so.
-  useEffect(() => {
-    if (category && data?.categories && !data.categories.some((c) => c.key === category)) change({ category: undefined })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category, data])
+  const { categories, actionOptions, onConditions, onCategory } = useAuditFilterRules(data, category, conditions, (patch) => change(patch))
 
   const ouNames = data?.ou_names ?? {}
   const columns: ColumnsType<AuditEntry> = [
@@ -100,17 +108,6 @@ export default function AccountAuditPanel({ account }: { account: string }) {
     },
   ]
 
-  const onConditions = (next: AuditCondition[]) => {
-    const picked = next.find((c) => c.field === 'action' && c.op === 'is')?.value
-    change({ conditions: next, ...(picked && !category ? { category: categoryOf(picked) } : {}) })
-  }
-  const onCategory = (v: string | undefined) => {
-    // An event outside the new category would match nothing; drop it rather than show an empty trail.
-    const drop = action && v && !categories.find((c) => c.key === v)?.actions.includes(action)
-    change({ category: v, ...(drop ? { conditions: conditions.filter((c) => !(c.field === 'action' && c.op === 'is')) } : {}) })
-  }
-  void categoryActions
-
   return (
     <Card
       title={t('userDetail.auditTitle')}
@@ -123,7 +120,7 @@ export default function AccountAuditPanel({ account }: { account: string }) {
           <AuditCategorySelect categories={categories} value={category} onChange={onCategory} />
           <AuditFilterPanel conditions={conditions} onChange={onConditions} actionOptions={actionOptions} />
           <AuditTimeRange value={range} tz={data?.timezone ?? ''} onChange={(next: AuditRange) => change({ range: next })} />
-          <AuditSearchInput value={q} onChange={(next) => change({ q: next })} />
+          <AuditSearchInput value={search} onChange={setSearch} />
         </div>
         {err && <Alert type="error" showIcon title={err} />}
         <Typography.Text type="secondary">{data ? t('audit.total', { n: data.total }) : null}</Typography.Text>
