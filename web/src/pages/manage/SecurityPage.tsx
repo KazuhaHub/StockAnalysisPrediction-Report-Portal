@@ -501,7 +501,7 @@ function GlobalSecuritySettings() {
             </Row>
           ))}
           <Typography.Text type="secondary">
-            <Link to="/manage/shares">{t('security.shareLimitsLink')}</Link>
+            <Link to="/manage/shares?scope=global&tab=policy">{t('security.shareLimitsLink')}</Link>
           </Typography.Text>
         </Space>
       </Card>

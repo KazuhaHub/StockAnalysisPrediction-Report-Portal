@@ -1,6 +1,9 @@
 package app
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
 
 // normalizeUsername is the canonical form of an account name: trimmed and folded to lower case.
 //
@@ -15,6 +18,18 @@ import "strings"
 // so the fold happens here, at every creation path, and the guards compare through it. Folding at
 // write rather than comparing case-insensitively at read keeps every lookup an exact primary-key hit.
 func normalizeUsername(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+
+// errReservedUsername is what a creation path answers for the name of the system actor.
+var errReservedUsername = errors.New("that username is reserved")
+
+// isReservedUsername reports whether name, folded like every account name, is the actor the portal
+// writes its own audit rows under. The audit log's default view hides that actor, so an account
+// carrying the name would have its actions filed as the system's and vanish from it.
+//
+// Enforced in the store's two account-creating writes (UpsertUser, createOUAccount), which every
+// path funnels through: admin add-user, registration, SSO provisioning, the adduser command and the
+// first-run admin. No path renames an account.
+func isReservedUsername(name string) bool { return normalizeUsername(name) == auditSystemActor }
 
 // User is an account. All fields are columns on the `users` table (the profile attributes
 // were folded in from user_profiles, ADR 0013). The single primary group is carried

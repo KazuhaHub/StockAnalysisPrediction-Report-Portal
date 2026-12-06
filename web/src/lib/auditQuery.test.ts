@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { auditExportInput, auditQueryParams, instantToWall, rangeBounds, wallToInstant } from './auditQuery'
+import { auditExportInput, auditQueryParams, auditSourceOf, instantToWall, rangeBounds, wallToInstant } from './auditQuery'
 
 const NOW = new Date('2026-10-31T09:30:00Z')
 
@@ -73,5 +73,56 @@ describe('auditExportInput', () => {
       NOW,
     )
     expect(input).toMatchObject({ notActor: 'admin', target: '42', from: '2026-10-30T11:00:00.000Z', to: '2026-10-30T13:00:00.000Z' })
+  })
+})
+
+describe('auditSourceOf', () => {
+  const of = (qs: string) => auditSourceOf(new URLSearchParams(qs))
+
+  it('opens on people, the log without the rows the system wrote itself', () => {
+    expect(of('')).toBe('people')
+  })
+
+  it('reads an explicit source', () => {
+    expect(of('source=system')).toBe('system')
+    expect(of('source=all')).toBe('all')
+    expect(of('source=people')).toBe('people')
+  })
+
+  // The rule: a link that arrives pointing at specific rows (an event, a category, an object) opens
+  // on all sources, because what it points at may be a row the system wrote (an app installation's
+  // history, a background egress summary). An explicit source always wins over it.
+  it.each(['action=x.y', 'category=auth', 'target_type=share', 'target_id=42'])(
+    'opens a link that carries %s on all sources',
+    (qs) => {
+      expect(of(qs)).toBe('all')
+      expect(of(`${qs}&source=people`)).toBe('people')
+      expect(of(`${qs}&source=system`)).toBe('system')
+    },
+  )
+
+  // The page seeds no actor condition from ?actor=, so that parameter points at nothing and does not
+  // count as a link to specific rows.
+  it('does not treat ?actor= as a link to specific rows', () => {
+    expect(of('actor=alice')).toBe('people')
+  })
+
+  it('falls back to the default on a source it does not know', () => {
+    expect(of('source=bots')).toBe('people')
+    expect(of('action=x&source=bots')).toBe('all')
+  })
+})
+
+describe('auditExportInput source', () => {
+  it('hands Export the active switch', () => {
+    expect(auditExportInput([], { preset: 'all' }, NOW, 'people')).toMatchObject({ source: 'people' })
+    expect(auditExportInput([], { preset: 'all' }, NOW, 'system')).toMatchObject({ source: 'system' })
+    expect(auditExportInput([], { preset: 'all' }, NOW, 'all')).not.toHaveProperty('source')
+  })
+})
+
+describe('account hand-over', () => {
+  it('opens on all sources, matching the account page trail', () => {
+    expect(auditSourceOf(new URLSearchParams('account=alice'))).toBe('all')
   })
 })

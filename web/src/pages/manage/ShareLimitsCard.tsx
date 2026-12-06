@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, App, Checkbox, Collapse, Space, Typography } from 'antd'
+import { Alert, App, Card, Checkbox, Space, Typography } from 'antd'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
@@ -14,8 +14,7 @@ import SettingsField from './SettingsField'
 import SettingsSaveBar from './SettingsSaveBar'
 import useSettingsDraft from './useSettingsDraft'
 
-// The eight portal-wide limits of report share links (ADR 0049), in a disclosure that is closed by
-// default: they are tuned rarely, and the list below is what an administrator came for. Every rate and
+// The eight portal-wide limits of report share links (ADR 0049), on the Policy tab's Global view. Every rate and
 // count has a floor and a ceiling, so it can be tuned but not switched off; the longest lifetime alone may
 // be lifted. Each row shows its default and its allowed range; the values are the portal's resolved ones,
 // so a portal that never saved any shows the defaults it is running on.
@@ -50,7 +49,7 @@ export function LifetimeLimitInput({ id, 'aria-label': label, value, range, fall
   )
 }
 
-export default function ShareLimitsCard({ ignoreQuery }: { ignoreQuery?: readonly string[] }) {
+export default function ShareLimitsCard() {
   const { t } = useTranslation()
   const { message } = App.useApp()
   const { catchLoad, retryKey } = useLoadFailure({ guardDrafts: true })
@@ -89,35 +88,28 @@ export default function ShareLimitsCard({ ignoreQuery }: { ignoreQuery?: readonl
 
   return (
     <>
-      <Collapse
-        className="rp-share-limits"
-        items={[{
-          key: 'limits',
-          label: t('share.limits.title'),
-          children: (
-            <LoadGate loading={loading} error={error} onRetry={load} minHeight={120}>
-              <Typography.Paragraph type="secondary">{t('share.limits.intro')}</Typography.Paragraph>
-              {meta && (
-                <div className="rp-share-limits-grid">
-                  {SHARE_LIMIT_KEYS.map((key) => {
-                    const [lo, hi] = meta.ranges[key]
-                    const label = t(`share.limit.${key}`)
-                    const hint = `${t(`share.limit.${key}.hint`)} ${t('share.limits.range', { def: meta.defaults[key], lo, hi })}`
-                    return (
-                      <SettingsField key={key} label={label} hint={hint}>
-                        {key === 'share_max_lifetime_days'
-                          ? <LifetimeLimitInput value={draft.value.limits[key]} range={[lo, hi]} fallback={meta.defaults[key]} onChange={(v) => set(key, v)} />
-                          : <CompactNumberInput min={lo} max={hi} precision={0} value={draft.value.limits[key]}
-                              onChange={(v) => set(key, typeof v === 'number' ? v : meta.defaults[key])} after={t(UNIT[key])} />}
-                      </SettingsField>
-                    )
-                  })}
-                </div>
-              )}
-            </LoadGate>
-          ),
-        }]}
-      />
+      <Card size="small" className="rp-share-limits" title={t('share.limits.title')}>
+        <LoadGate loading={loading} error={error} onRetry={load} minHeight={120}>
+          <Typography.Paragraph type="secondary">{t('share.limits.intro')}</Typography.Paragraph>
+          {meta && (
+            <div className="rp-share-limits-grid">
+              {SHARE_LIMIT_KEYS.map((key) => {
+                const [lo, hi] = meta.ranges[key]
+                const label = t(`share.limit.${key}`)
+                const hint = `${t(`share.limit.${key}.hint`)} ${t('share.limits.range', { def: meta.defaults[key], lo, hi })}`
+                return (
+                  <SettingsField key={key} label={label} hint={hint}>
+                    {key === 'share_max_lifetime_days'
+                      ? <LifetimeLimitInput value={draft.value.limits[key]} range={[lo, hi]} fallback={meta.defaults[key]} onChange={(v) => set(key, v)} />
+                      : <CompactNumberInput min={lo} max={hi} precision={0} value={draft.value.limits[key]}
+                          onChange={(v) => set(key, typeof v === 'number' ? v : meta.defaults[key])} after={t(UNIT[key])} />}
+                  </SettingsField>
+                )
+              })}
+            </div>
+          )}
+        </LoadGate>
+      </Card>
       {exceeding && (
         <Alert
           type="info"
@@ -129,7 +121,7 @@ export default function ShareLimitsCard({ ignoreQuery }: { ignoreQuery?: readonl
           </Space>}
         />
       )}
-      <SettingsSaveBar ignoreQuery={ignoreQuery} dirty={draft.dirty} saving={saving} onSave={save} onDiscard={draft.discard} />
+      <SettingsSaveBar dirty={draft.dirty} saving={saving} onSave={save} onDiscard={draft.discard} />
     </>
   )
 }

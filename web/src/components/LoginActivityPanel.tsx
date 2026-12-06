@@ -10,7 +10,8 @@ import { formatRegion } from '../lib/geo'
 import { clientLabel } from '../lib/clientInfo'
 import { LoadingPlaceholder } from './LoadGate'
 
-export default function LoginActivityPanel() {
+/** The signed-in user's recent sign-ins, or, with `account`, that account's, read through the admin endpoint. */
+export default function LoginActivityPanel({ account }: { account?: string }) {
   const { t, i18n } = useTranslation()
   const { token } = theme.useToken()
   const [data, setData] = useState<LoginActivityResponse | null>(null)
@@ -20,7 +21,7 @@ export default function LoginActivityPanel() {
   useEffect(() => {
     let live = true
     api
-      .get<LoginActivityResponse>('/api/me/login-activity?limit=10')
+      .get<LoginActivityResponse>(`${account ? `/api/admin/users/${encodeURIComponent(account)}` : '/api/me'}/login-activity?limit=10`)
       .then((r) => {
         if (live) setData(r)
       })
@@ -31,7 +32,7 @@ export default function LoginActivityPanel() {
       live = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [retryKey])
+  }, [retryKey, account])
 
   if (failed) return <Alert type="error" showIcon title={t('loginActivity.loadFailed')} />
   if (!data) return <LoadingPlaceholder minHeight={180} />

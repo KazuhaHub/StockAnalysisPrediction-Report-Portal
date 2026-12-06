@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App, Grid } from 'antd'
@@ -78,9 +78,18 @@ const reachable = (el: Element | null): boolean => {
 const detailText = (container: HTMLElement) =>
   [...container.querySelectorAll('.rp-audit-detail')].map((d) => d.textContent).join('\n')
 
+// Writes where the router is into a ref, so a test can read the address the page produced.
+function LocationProbe({ out }: { out: { current: string } }) {
+  const loc = useLocation()
+  out.current = loc.pathname + loc.search
+  return null
+}
+function Search() { return <span data-testid="search">{useLocation().search}</span> }
+
 const mount = (initial = '/manage/audit') =>
   render(
     <MemoryRouter initialEntries={[initial]}>
+      <Search />
       <App>
         <AuditPage />
       </App>
@@ -136,6 +145,28 @@ describe('AuditPage', () => {
       expect(url).toBeTruthy()
       expect(url).toContain('target_id=42')
     })
+  })
+
+  it('scopes the log to one account from the URL, with a chip to widen it again', async () => {
+    const user = userEvent.setup()
+    mount('/manage/audit?account=alice')
+    await waitFor(() => expect(apiMock.get.mock.calls.some(([u]) => String(u).includes('account=alice'))).toBe(true))
+    // The Export page's filters cannot carry the scope, so Export is off while it is on.
+    expect((screen.getByRole('button', { name: /audit\.export/ }) as HTMLButtonElement).disabled).toBe(true)
+    // The scope stays in the address, so a reload or a shared link keeps it, and widening it clears it.
+    expect(screen.getByTestId('search').textContent).toBe('?account=alice')
+    apiMock.get.mockClear()
+    await user.click(await screen.findByLabelText('Close'))
+    await waitFor(() => expect(apiMock.get).toHaveBeenCalled())
+    expect(apiMock.get.mock.calls.every(([u]) => !String(u).includes('account='))).toBe(true)
+    expect(screen.getByTestId('search').textContent).toBe('')
+  })
+
+  it('says why Export is off while an account scope is on', async () => {
+    const user = userEvent.setup()
+    mount('/manage/audit?account=alice')
+    await user.hover(screen.getByRole('button', { name: /audit\.export/ }).parentElement as HTMLElement)
+    expect(await screen.findByText('audit.exportAccountScope')).toBeTruthy()
   })
 
   it('links a share link\'s row to that link\'s drawer in the console', async () => {
@@ -240,6 +271,186 @@ describe('AuditPage', () => {
     await screen.findByText('客户A')
     await user.click(screen.getByRole('combobox', { name: 'audit.category' }))
     expect(await screen.findByTitle('billing')).toBeTruthy()
+  })
+
+  // The source switch: what people did, what the system wrote itself, or both. It lives in the
+  // address (?source=) and is sent as its own parameter, so it composes with an actor filter the
+  // admin types instead of fighting over actor / not_actor.
+  describe('source switch', () => {
+    const sourceOf = (u: string) => new URL(u, 'http://x').searchParams.get('source')
+    const checked = (name: string) => (screen.getByRole('radio', { name }) as HTMLInputElement).checked
+    const choose = async (user: ReturnType<typeof userEvent.setup>, name: string) =>
+      user.click((await screen.findByRole('radio', { name })).closest('label')!)
+
+    it('opens on people, with no source in the address', async () => {
+      mount()
+      await screen.findByText('客户A')
+      expect(sourceOf(lastUrl())).toBe('people')
+      expect(checked('audit.source.people')).toBe(true)
+    })
+
+    it('shows no counts: the list answers one total, and a count per source would be a query per load', async () => {
+      mount()
+      await screen.findByText('客户A')
+      const strip = screen.getByRole('radio', { name: 'audit.source.system' }).closest('.ant-segmented')!
+      expect(strip.textContent).not.toMatch(/\d/)
+    })
+
+    it('reads ?source=system from the address', async () => {
+      mount('/manage/audit?source=system')
+      await waitFor(() => expect(apiMock.get).toHaveBeenCalled())
+      expect(sourceOf(lastUrl())).toBe('system')
+      expect(checked('audit.source.system')).toBe(true)
+    })
+
+    it('switches the list and writes the choice to the address', async () => {
+      const user = userEvent.setup()
+      const at = { current: '' }
+      render(
+        <MemoryRouter initialEntries={['/manage/audit']}>
+          <App>
+            <AuditPage />
+            <LocationProbe out={at} />
+          </App>
+        </MemoryRouter>,
+      )
+      await screen.findByText('客户A')
+      await choose(user, 'audit.source.system')
+      await waitFor(() => expect(sourceOf(lastUrl())).toBe('system'))
+      expect(at.current).toContain('source=system')
+      await choose(user, 'audit.source.all')
+      await waitFor(() => expect(sourceOf(lastUrl())).toBe('all'))
+      expect(at.current).toContain('source=all')
+      // The default leaves the address clean.
+      await choose(user, 'audit.source.people')
+      await waitFor(() => expect(sourceOf(lastUrl())).toBe('people'))
+      expect(at.current).not.toContain('source')
+    })
+
+    it('goes back to page one when the source changes', async () => {
+      const user = userEvent.setup()
+      apiMock.get.mockResolvedValue({ ...RESP, total: 120 })
+      mount()
+      await screen.findByText('客户A')
+      await user.click(screen.getByRole('button', { name: 'Next Page' }))
+      await waitFor(() => expect(lastUrl()).toContain('offset=50'))
+      await choose(user, 'audit.source.all')
+      await waitFor(() => expect(lastUrl()).toContain('offset=0'))
+    })
+
+    // Deep links elsewhere in the app (a share link's history, an incident's event) must show the
+    // rows they point at, and those may be rows the system wrote.
+    it('opens a deep link on all sources', async () => {
+      mount('/manage/audit?target_type=share&target_id=42')
+      await waitFor(() => expect(apiMock.get).toHaveBeenCalled())
+      expect(sourceOf(lastUrl())).toBe('all')
+      expect(checked('audit.source.all')).toBe(true)
+    })
+
+    it('lets a deep link be narrowed to people, and keeps that choice in the address', async () => {
+      const user = userEvent.setup()
+      const at = { current: '' }
+      render(
+        <MemoryRouter initialEntries={['/manage/audit?action=auth.login']}>
+          <App>
+            <AuditPage />
+            <LocationProbe out={at} />
+          </App>
+        </MemoryRouter>,
+      )
+      await screen.findByText('客户A')
+      await choose(user, 'audit.source.people')
+      await waitFor(() => expect(sourceOf(lastUrl())).toBe('people'))
+      expect(at.current).toContain('source=people')
+      expect(at.current).toContain('action=auth.login')
+    })
+
+    it('hands Export the active switch', async () => {
+      const user = userEvent.setup()
+      mount()
+      await screen.findByText('客户A')
+      await user.click(screen.getByRole('button', { name: /audit\.export/ }))
+      let to = new URL(navigateSpy.mock.calls[0][0] as string, 'http://x')
+      expect(decodeFilter(to.searchParams.get('f') ?? '')?.items).toContainEqual({ field: 'actor', operator: 'is_not', values: ['system'] })
+      navigateSpy.mockReset()
+      await choose(user, 'audit.source.system')
+      await user.click(screen.getByRole('button', { name: /audit\.export/ }))
+      to = new URL(navigateSpy.mock.calls[0][0] as string, 'http://x')
+      expect(decodeFilter(to.searchParams.get('f') ?? '')?.items).toContainEqual({ field: 'actor', operator: 'is', values: ['system'] })
+    })
+
+    // An empty People view may be empty only because the matching rows are the system's.
+    describe('empty state', () => {
+      const EMPTY = { ...RESP, total: 0, items: [] }
+
+      it('on People, hints at the system rows and offers All', async () => {
+        const user = userEvent.setup()
+        const at = { current: '' }
+        apiMock.get.mockResolvedValue(EMPTY)
+        render(
+          <MemoryRouter initialEntries={['/manage/audit']}>
+            <App>
+              <AuditPage />
+              <LocationProbe out={at} />
+            </App>
+          </MemoryRouter>,
+        )
+        expect(await screen.findByText('audit.source.emptyHint')).toBeTruthy()
+        await user.click(screen.getByRole('button', { name: 'audit.source.showAll' }))
+        await waitFor(() => expect(sourceOf(lastUrl())).toBe('all'))
+        expect(at.current).toContain('source=all')
+        expect(screen.queryByText('audit.source.emptyHint')).toBeNull()
+      })
+
+      it.each(['all', 'system'])('stays quiet on %s', async (source) => {
+        apiMock.get.mockResolvedValue(EMPTY)
+        mount(`/manage/audit?source=${source}`)
+        // The answer has landed once the total line shows.
+        await screen.findByText('audit.total')
+        expect(screen.queryByText('audit.source.emptyHint')).toBeNull()
+      })
+
+      it('stays quiet while rows are shown', async () => {
+        mount()
+        await screen.findByText('客户A')
+        expect(screen.queryByText('audit.source.emptyHint')).toBeNull()
+      })
+
+      it('shows on the phone layout too', async () => {
+        const real = window.matchMedia
+        screenWidth(false)
+        apiMock.get.mockResolvedValue(EMPTY)
+        try {
+          mount()
+          expect(await screen.findByText('audit.source.emptyHint')).toBeTruthy()
+        } finally {
+          Object.defineProperty(window, 'matchMedia', { configurable: true, value: real })
+        }
+      })
+    })
+
+    it('folds to a select on a phone', async () => {
+      const real = window.matchMedia
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        value: (query: string) => ({
+          matches: query.includes('max-width: 767px'),
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          addListener: () => {},
+          removeListener: () => {},
+        }),
+      })
+      try {
+        mount()
+        await screen.findByText('客户A')
+        expect(screen.queryByRole('radio', { name: 'audit.source.system' })).toBeNull()
+        expect(screen.getByRole('combobox', { name: 'audit.source.label' })).toBeTruthy()
+      } finally {
+        Object.defineProperty(window, 'matchMedia', { configurable: true, value: real })
+      }
+    })
   })
 
   // Like Workspace, the log opens on the last seven days; the range is sent as an instant, read

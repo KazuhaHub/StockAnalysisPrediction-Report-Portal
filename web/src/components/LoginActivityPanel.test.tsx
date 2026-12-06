@@ -15,4 +15,11 @@ describe('LoginActivityPanel', () => {
     expect(screen.queryByRole('spinbutton')).toBeNull()
     expect(screen.queryByRole('button', { name: 'common.save' })).toBeNull()
   })
+  it("reads the named account's history on an administrator's account page", async () => {
+    get.mockClear()
+    get.mockResolvedValue({ items: [], total: 0, timezone: 'UTC', keep: 100 })
+    render(<LoginActivityPanel account="al ice" />)
+    expect(await screen.findByText('loginActivity.empty')).toBeTruthy()
+    expect(get).toHaveBeenCalledWith('/api/admin/users/al%20ice/login-activity?limit=10')
+  })
 })

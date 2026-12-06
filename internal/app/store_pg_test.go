@@ -128,6 +128,19 @@ func TestPostgresQueries(t *testing.T) {
 			t.Errorf("Postgres index %s count=%d err=%v", index, n, err)
 		}
 	}
+
+	// An account's audit trail: rows it acted in plus rows done to it, never another object type's id.
+	for _, e := range []AuditEntry{
+		{Actor: "pg-acct", Action: AuditLogin, TargetType: "user", TargetID: "pg-acct"},
+		{Actor: "pg-admin", Action: AuditUserChange, TargetType: "user", TargetID: "pg-acct"},
+		{Actor: "pg-acct", Action: AuditUserChange, TargetType: "user", TargetID: "pg-other"},
+		{Actor: "pg-admin", Action: AuditTokenDelete, TargetType: "token", TargetID: "pg-acct"},
+	} {
+		st.WriteAudit(e)
+	}
+	if _, total := st.ListAudit(AuditFilter{Account: "pg-acct"}); total != 3 {
+		t.Errorf("Postgres account audit filter matched %d rows, want 3", total)
+	}
 }
 
 // pgStore opens the integration database and empties the tables a test is about to use. Shared by
