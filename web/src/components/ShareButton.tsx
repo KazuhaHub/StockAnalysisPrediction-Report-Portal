@@ -5,6 +5,7 @@ import { CopyOutlined, ShareAltOutlined } from '@ant-design/icons'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import PopoverOrSheet from './PopoverOrSheet'
+import ActionTrigger from './ActionTrigger'
 import ShareStateTag from './ShareStateTag'
 import ShareRowActions from './ShareRowActions'
 import { PasscodeField, lifetimeOptions, useShareEditor } from './EditShareModal'
@@ -39,7 +40,7 @@ export default function ShareButton({ reportId }: { reportId: number }) {
         title={t('share.dialog.title')}
         content={<ShareDialog reportId={reportId} policy={policy} admin={admin} reload={reload} onEdit={editor.edit} onChanged={() => setReload((n) => n + 1)} onDone={() => setOpen(false)} />}
       >
-        <Button icon={<ShareAltOutlined />} aria-haspopup="dialog" aria-expanded={open}>{t('share.button')}</Button>
+        <ActionTrigger icon={<ShareAltOutlined />} label={t('share.button')} aria-haspopup="dialog" aria-expanded={open} />
       </PopoverOrSheet>
       {editor.modal}
     </>

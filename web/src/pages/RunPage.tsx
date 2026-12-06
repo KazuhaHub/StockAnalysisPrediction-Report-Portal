@@ -1,16 +1,14 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Alert, Button, Card, Empty, Result, Segmented, Space, Spin, Tag, Typography } from 'antd'
-import { ArrowLeftOutlined, DownloadOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined } from '@ant-design/icons'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { api, qs, ApiError } from '../api/client'
 import type { ReportPredictions, RunResp, SubTab } from '../api/types'
 import Markdown from '../components/Markdown'
-import EditReportButton from '../components/EditReportButton'
-import ShareButton from '../components/ShareButton'
-import ReaderControls from '../components/ReaderControls'
+import ReportActions from '../components/ReportActions'
+import CompareModal from '../components/CompareModal'
 import VersionSwitcher from '../components/VersionSwitcher'
-import { ExportPdfButton } from '../components/ExportButtons'
 import { useReaderPrefs } from '../reader'
 import { NO_ITEM_TOOLTIP } from '../lib/segmented'
 import { useLoadFailure } from '../lib/useOnReconnect'
@@ -37,6 +35,7 @@ export default function RunPage() {
   const [data, setData] = useState<RunResp | null>(null)
   const [dataAccess, setDataAccess] = useState('')
   const [loading, setLoading] = useState(true)
+  const [compareFor, setCompareFor] = useState<number | null>(null)
   const [notFound, setNotFound] = useState(false)
   const [prediction, setPrediction] = useState<{ reportId?: number; accessKey?: string; data?: ReportPredictions; unavailable?: boolean; error: string }>({ error: '' })
   const [predictionNonce, setPredictionNonce] = useState(0)
@@ -151,19 +150,6 @@ export default function RunPage() {
               </Tag>
             )}
           </Space>
-          {rep && (
-            <Space wrap>
-              <Button icon={<DownloadOutlined />} href={`/report/${rep.id}/md`}>
-                {t('stock.exportMd')}
-              </Button>
-              <ExportPdfButton
-                id={rep.id}
-                report={{ title: rep.displayTitle, date: rep.date, source: rep.source, html: rep.html, md: rep.md }}
-              />
-              <EditReportButton reportId={rep.id} />
-              <ShareButton reportId={rep.id} />
-            </Space>
-          )}
         </Space>
 
         {/* Two axes, two controls (ADR 0024). The strip is one entry per report TYPE; the
@@ -188,7 +174,18 @@ export default function RunPage() {
           </div>
         )}
           {rep && <VersionSwitcher reportId={rep.id} onPick={(id) => setSp({ r: String(id) })} />}
-          <Card className="rp-doc-card" title={rep?.displayTitle} extra={rep ? <ReaderControls /> : undefined} style={readerVars}>
+          <Card className="rp-doc-card" title={rep?.displayTitle} extra={
+              rep ? (
+                <ReportActions
+                  reportId={rep.id}
+                  report={{ title: rep.displayTitle, date: rep.date, source: rep.source, html: rep.html, md: rep.md }}
+                  symbol={data.symbol || undefined}
+                  date={data.date || undefined}
+                  name={data.name || undefined}
+                  onCompare={() => setCompareFor(rep.id)}
+                />
+              ) : undefined
+            } style={readerVars}>
             {rep && forecastFullEnabled && !currentPrediction.unavailable && <ForecastSummaryChip prediction={dataAccess === accessKey ? data.prediction : undefined} loading={dataAccess !== accessKey && loading} />}
             {rep ? <Markdown md={rep.md} html={rep.html} /> : <Empty />}
           </Card>
@@ -224,6 +221,7 @@ export default function RunPage() {
         </Space>
       </div>
     </div>
+    {compareFor !== null && <CompareModal reportId={compareFor} open onClose={() => setCompareFor(null)} />}
   </Spin>
   )
 }

@@ -100,13 +100,15 @@ vi.mock('react-router', () => ({
 vi.mock('../reader', () => ({ useReaderPrefs: () => ({ fontSize: 15, fontWeight: 400, wide: false }) }))
 vi.mock('../lib/datetime', () => ({ isInstant: () => false, formatReportDateTime: (s: string) => s }))
 vi.mock('../components/Markdown', () => ({ default: () => <div>md</div> }))
+vi.mock('../components/ReportActions', () => ({
+  default: ({ onCompare }: { onCompare?: () => void }) => <div>report-actions<button type="button" onClick={onCompare}>compare.button</button></div>,
+}))
 vi.mock('../components/FavoriteButton', () => ({
   FavoriteButton: ({ market, symbol }: { market: string; symbol: string }) => (
     <span data-testid="favorite-button">{`${market}${symbol}`}</span>
   ),
 }))
 vi.mock('../components/TimelinePanel', () => ({ default: () => <div>timeline</div> }))
-vi.mock('../components/ReaderControls', () => ({ default: () => <div>controls</div> }))
 vi.mock('../components/CompareModal', () => ({
   default: ({ open, reportId }: { open: boolean; reportId: number }) => (open ? <div>compare-open:{reportId}</div> : null),
 }))
@@ -124,11 +126,6 @@ vi.mock('../components/PriceChart', () => ({
 }))
 const lastChart = () => chartProps[chartProps.length - 1]
 
-vi.mock('../components/ExportButtons', () => ({
-  ExportPdfButton: () => <div>pdf</div>,
-  ExportDayButton: () => <div>day</div>,
-  ExportMenu: () => <div>export-menu</div>,
-}))
 
 // The open/closed choice is persisted per browser, so without this one test's click decides the
 // next test's first render.
@@ -321,13 +318,11 @@ describe('StockPage', () => {
     expect(screen.queryByText('quote.openInApp')).toBeNull()
   })
 
-  // Three labelled export buttons ate a row on desktop too. One menu everywhere — the same control
-  // the phone already had.
-  it('collapses the exports into one menu regardless of width', async () => {
+  // The report's actions are one shared bar (ReportActions, tested on its own), in the card header.
+  it('puts the report actions in the report card header', async () => {
     render(<StockPage />)
-    expect(await screen.findByText('export-menu')).toBeTruthy()
-    expect(screen.queryByText('pdf')).toBeNull()
-    expect(screen.queryByText('day')).toBeNull()
+    const bar = await screen.findByText('report-actions')
+    expect(bar.closest('.ant-card-head')).toBeTruthy()
   })
 })
 

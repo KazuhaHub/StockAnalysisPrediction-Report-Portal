@@ -19,19 +19,16 @@ vi.mock('../auth', () => ({
 vi.mock('../reader', () => ({ useReaderPrefs: () => ({ fontSize: 15, fontWeight: 400, wide: false }) }))
 vi.mock('../lib/datetime', () => ({ isInstant: () => access.instant, formatReportDateTime: (s: string) => s }))
 vi.mock('../components/Markdown', () => ({ default: () => <div>report-body</div> }))
+vi.mock('../components/ReportActions', () => ({
+  default: ({ onCompare }: { onCompare?: () => void }) => <div>report-actions<button type="button" onClick={onCompare}>compare.button</button></div>,
+}))
 vi.mock('../components/FavoriteButton', () => ({ FavoriteButton: () => <span>fav</span> }))
 vi.mock('../components/TimelinePanel', () => ({ default: () => <div>timeline</div> }))
-vi.mock('../components/ReaderControls', () => ({ default: () => <div>controls</div> }))
 vi.mock('../components/CompareModal', () => ({ default: () => null }))
 vi.mock('../components/PriceChart', () => ({
   default: ({ levels, markers }: { levels?: unknown[]; markers?: unknown[] }) => (
     <div data-testid="chart" data-levels={levels?.length ?? 0} data-markers={markers?.length ?? 0}>chart</div>
   ),
-}))
-vi.mock('../components/ExportButtons', () => ({
-  ExportPdfButton: () => null,
-  ExportDayButton: () => null,
-  ExportMenu: () => null,
 }))
 vi.mock('antd', async (importOriginal) => {
   const actual = await importOriginal<typeof import('antd')>()

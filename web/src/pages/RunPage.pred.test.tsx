@@ -14,10 +14,10 @@ vi.mock('../auth', () => ({ useAuth: () => ({ user: 'reader', admin: false, fore
 vi.mock('../reader', () => ({ useReaderPrefs: () => ({ fontSize: 15, fontWeight: 400, wide: false }) }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../components/Markdown', () => ({ default: () => <div>report-body</div> }))
-vi.mock('../components/EditReportButton', () => ({ default: () => null }))
-vi.mock('../components/ReaderControls', () => ({ default: () => null }))
+vi.mock('../components/ReportActions', () => ({
+  default: ({ onCompare }: { onCompare?: () => void }) => <div>report-actions<button type="button" onClick={onCompare}>compare.button</button></div>,
+}))
 vi.mock('../components/VersionSwitcher', () => ({ default: () => null }))
-vi.mock('../components/ExportButtons', () => ({ ExportPdfButton: () => null }))
 const accepted = (id: number): PredictionSet => ({
   id, report_id: id, state: 'accepted', symbol: '600519', rtype: 'Decision', title: 'Report', version: 'internal',
   made_at: '2026-10-20T08:00:00Z', made_on: '2026-10-20', cohort: '2026-10', zone: 'Asia/Shanghai',

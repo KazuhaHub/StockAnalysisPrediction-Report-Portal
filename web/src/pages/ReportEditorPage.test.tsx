@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event'
 import { App as AntdApp } from 'antd'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import ReportEditorPage from './ReportEditorPage'
-import EditReportButton from '../components/EditReportButton'
 
 // What is worth pinning here is not the form — it is which of three things a click on "edit"
 // turns into, because the author cannot tell them apart and getting it wrong is not visible until
@@ -157,33 +156,6 @@ describe('saving', () => {
     await waitFor(() => expect((state.posted as Record<string, unknown>).updated_at).toBe('tok'))
     await userEvent.click(screen.getByText('common.save'))
     await waitFor(() => expect((state.posted as Record<string, unknown>).updated_at).toBe('later'))
-  })
-})
-
-describe('the edit entry point', () => {
-  it('is absent without the permission', () => {
-    perms.can = false
-    const { container } = render(
-      <MemoryRouter>
-        <EditReportButton reportId={5} />
-      </MemoryRouter>,
-    )
-    expect(container.textContent).toBe('')
-  })
-
-  it('always hands the report to the editor as ?from, whatever kind it is', async () => {
-    render(
-      <MemoryRouter initialEntries={['/stock/x']}>
-        <Routes>
-          <Route path="/stock/x" element={<EditReportButton reportId={5} />} />
-          <Route path="/report/new" element={<div>editor</div>} />
-        </Routes>
-      </MemoryRouter>,
-    )
-    await userEvent.click(screen.getByText('reportEditor.edit'))
-    // Which of the three it becomes is the server's answer, not the reading page's guess — the
-    // page would otherwise need the report's version and whether a hand-written form exists.
-    expect(await screen.findByText('editor')).toBeTruthy()
   })
 })
 

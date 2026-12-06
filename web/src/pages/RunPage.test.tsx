@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import RunPage from './RunPage'
 
@@ -57,10 +57,18 @@ vi.mock('react-router', () => ({
 }))
 vi.mock('../reader', () => ({ useReaderPrefs: () => ({ fontSize: 15, fontWeight: 400, wide: false }) }))
 vi.mock('../components/Markdown', () => ({ default: () => <div>md</div> }))
-vi.mock('../components/ReaderControls', () => ({ default: () => <div>controls</div> }))
-vi.mock('../components/EditReportButton', () => ({ default: () => <div>edit</div> }))
+vi.mock('../components/ReportActions', () => ({
+  default: ({ reportId, symbol, date, onCompare }: { reportId: number; symbol?: string; date?: string; onCompare?: () => void }) => (
+    <div>
+      report-actions:{reportId}:{symbol}:{date}
+      <button type="button" onClick={onCompare}>compare.button</button>
+    </div>
+  ),
+}))
+vi.mock('../components/CompareModal', () => ({
+  default: ({ open, reportId }: { open: boolean; reportId: number }) => (open ? <div>compare-open:{reportId}</div> : null),
+}))
 vi.mock('../components/VersionSwitcher', () => ({ default: () => <div>versions</div> }))
-vi.mock('../components/ExportButtons', () => ({ ExportPdfButton: () => <div>pdf</div> }))
 
 const itemTitle = (el: HTMLElement) => el.closest('.ant-segmented-item-label')?.getAttribute('title') ?? null
 
@@ -91,5 +99,24 @@ describe('RunPage type strip', () => {
   it('names the report each tab opens, on hover', async () => {
     render(<RunPage />)
     expect(itemTitle(await screen.findByText('Trade 2'))).toBe('000021 Test Co B plan')
+  })
+})
+
+describe('RunPage report actions', () => {
+  // The run page shares the stock page's action bar: in the card header, with the run's stock and
+  // date so Export can offer the whole day.
+  it('puts the action bar in the report card header with the run stock and date', async () => {
+    render(<RunPage />)
+    const bar = await screen.findByText(/report-actions:11:000021:2026-09-03/)
+    expect(bar.closest('.ant-card-head')).toBeTruthy()
+  })
+
+  // Compare is new on this page; the stock page once shipped a compare button whose state nothing read.
+  it('opens the compare modal for the shown report', async () => {
+    render(<RunPage />)
+    const btn = await screen.findByText('compare.button')
+    expect(screen.queryByText(/compare-open/)).toBeNull()
+    fireEvent.click(btn)
+    expect(await screen.findByText('compare-open:11')).toBeTruthy()
   })
 })

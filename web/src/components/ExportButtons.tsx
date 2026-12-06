@@ -6,6 +6,7 @@ import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { exportReportPdf, exportDayZip, DayExportEmptyError, isAbortError, type ReportForPrint } from '../lib/exportPdf'
 import { notifyError } from '../lib/notify'
+import ActionTrigger from './ActionTrigger'
 
 // Server-side PDF rendering (wkhtmltopdf) streams back a single finished blob with no
 // real progress %, so exports show an honest indeterminate spinner. It lives in a small
@@ -64,8 +65,6 @@ function ExportProgressModal({ open, text, onCancel }: { open: boolean; text: st
 }
 
 // The two export actions as cancelable tasks, owning their own success/error toasts.
-// Factored out so the standalone buttons (desktop) and the collapsed dropdown (mobile)
-// share one source of truth instead of re-inlining the toast logic.
 type Message = ReturnType<typeof App.useApp>['message']
 
 function pdfTask(t: TFunction, message: Message, id: number, report: ReportForPrint) {
@@ -95,45 +94,9 @@ function dayTask(t: TFunction, message: Message, symbol: string, date: string, n
   }
 }
 
-// ExportPdfButton exports one report to PDF with a cancelable progress dialog. Shared by
-// the stock and run pages, which previously each inlined an identical fire-and-forget button.
-export function ExportPdfButton({ id, report }: { id: number; report: ReportForPrint }) {
-  const { t } = useTranslation()
-  const { message } = App.useApp()
-  const { busy, run, cancel } = useCancelableExport()
-
-  return (
-    <>
-      <Button icon={<FilePdfOutlined />} loading={busy} onClick={() => run(pdfTask(t, message, id, report))}>
-        {t('stock.exportPdf')}
-      </Button>
-      <ExportProgressModal open={busy} text={t('export.pdfGenerating')} onCancel={cancel} />
-    </>
-  )
-}
-
-// ExportDayButton downloads every report a stock has on the selected date as one ZIP
-// (each report as .md + .pdf). Same cancelable dialog; the wait can be longer since the
-// server renders every report's PDF before responding.
-export function ExportDayButton({ symbol, date, name }: { symbol: string; date: string; name?: string }) {
-  const { t } = useTranslation()
-  const { message } = App.useApp()
-  const { busy, run, cancel } = useCancelableExport()
-
-  return (
-    <>
-      <Button icon={<FileZipOutlined />} loading={busy} onClick={() => run(dayTask(t, message, symbol, date, name))}>
-        {t('stock.exportDay')}
-      </Button>
-      <ExportProgressModal open={busy} text={t('export.dayExporting')} onCancel={cancel} />
-    </>
-  )
-}
-
-// ExportMenu collapses the three exports (MD / PDF / day-zip) into one "Export ▾" button.
-// Used on phones, where three side-by-side labeled buttons ate a whole row; desktop still
-// shows the standalone buttons. MD is a plain download link; PDF and day-zip reuse the same
-// cancelable tasks + progress dialog as the buttons above.
+// ExportMenu is the one "Export ▾" control for a report: Markdown, PDF and, when the page knows the stock
+// and date, every report of that day as one ZIP. PDF and the day archive run as cancelable tasks behind
+// the same progress dialog.
 export function ExportMenu({
   id,
   report,
@@ -143,8 +106,8 @@ export function ExportMenu({
 }: {
   id: number
   report: ReportForPrint
-  symbol: string
-  date: string
+  symbol?: string
+  date?: string
   name?: string
 }) {
   const { t } = useTranslation()
@@ -155,14 +118,14 @@ export function ExportMenu({
   const items: MenuProps['items'] = [
     { key: 'md', icon: <DownloadOutlined />, label: <a href={`/report/${id}/md`}>{t('stock.exportMd')}</a> },
     { key: 'pdf', icon: <FilePdfOutlined />, label: t('stock.exportPdf') },
-    { key: 'day', icon: <FileZipOutlined />, label: t('stock.exportDay') },
+    ...(symbol && date ? [{ key: 'day', icon: <FileZipOutlined />, label: t('stock.exportDay') }] : []),
   ]
 
   const onClick: MenuProps['onClick'] = ({ key }) => {
     if (key === 'pdf') {
       setText(t('export.pdfGenerating'))
       run(pdfTask(t, message, id, report))
-    } else if (key === 'day') {
+    } else if (key === 'day' && symbol && date) {
       setText(t('export.dayExporting'))
       run(dayTask(t, message, symbol, date, name))
     }
@@ -172,9 +135,7 @@ export function ExportMenu({
   return (
     <>
       <Dropdown menu={{ items, onClick }} trigger={['click']} disabled={busy}>
-        <Button icon={<DownloadOutlined />}>
-          {t('stock.export')} <DownOutlined />
-        </Button>
+        <ActionTrigger icon={<DownloadOutlined />} label={t('stock.export')} suffix={<DownOutlined />} />
       </Dropdown>
       <ExportProgressModal open={busy} text={text} onCancel={cancel} />
     </>
