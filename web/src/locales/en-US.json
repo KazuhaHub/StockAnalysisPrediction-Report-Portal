@@ -4742,9 +4742,6 @@
   "userDetail.back": "All users",
   "userDetail.notFound": "This account does not exist.",
   "userDetail.resetPassword": "Reset password",
-  "userDetail.signOutEverywhere": "Sign out everywhere",
-  "userDetail.signOutConfirm": "Sign {{name}} out of every device? They must sign in again.",
-  "userDetail.signedOut": "The account was signed out everywhere.",
   "userDetail.enable": "Enable account",
   "userDetail.disable": "Disable account",
   "userDetail.delete": "Delete account",
@@ -4757,6 +4754,7 @@
   "userDetail.idProvider": "Provider",
   "userDetail.idIssuer": "Issuer",
   "userDetail.idSubject": "Subject",
+  "userDetail.identityFailed": "The account's SSO binding could not be loaded, so how it signs in is unknown.",
   "userDetail.localIdentity": "Signs in with a local password.",
   "userDetail.loginHistory": "Recent sign-ins",
   "userDetail.auditTitle": "Audit trail",
@@ -4765,6 +4763,7 @@
   "sessions.adminHint": "These sessions can still access the portal; a device may be offline. Signing the account out everywhere also ends sessions that have not appeared here yet.",
   "sessions.adminAllConfirm": "Sign this account out everywhere? Every device must sign in again.",
   "sessions.adminLogoutAll": "Sign out everywhere",
+  "audit.exportAccountScope": "Export cannot carry an account scope. Clear the account filter to export.",
   "audit.accountScope": "Account: {{name}}",
   "factors.title": "Second factors",
   "factors.refresh": "Refresh second factors",
@@ -4777,7 +4776,8 @@
   "factors.totpOn": "Set up",
   "factors.totpOff": "Not set up",
   "factors.since": "since {{time}}",
-  "factors.recoveryLeft": "{{count}} recovery codes left",
+  "factors.recoveryLeft_one": "{{count}} recovery code left",
+  "factors.recoveryLeft_other": "{{count}} recovery codes left",
   "factors.resetTotp": "Reset authenticator",
   "factors.resetTotpConfirm": "Reset the authenticator app? Its recovery codes are removed with it.",
   "factors.passkeys": "Passkeys",
@@ -4793,5 +4793,6 @@
   "factors.resetAllConfirm": "Remove every second factor this account has?",
   "factors.consequenceRequired": "A second factor is required for this account, so the person must set up a new one at their next sign-in before they can use the portal. Their sessions stay signed in.",
   "factors.consequenceOptional": "A second factor is not required for this account, so the person will sign in with their password alone until they set one up again. Their sessions stay signed in.",
-  "factors.removed": "The second factor was removed."
+  "factors.consequenceRemains": "The account keeps another second factor, so how the person signs in does not change. Their sessions stay signed in.",
+  "factors.removed":"The second factor was removed."
 }

@@ -30,6 +30,11 @@ describe('what the browser tab says', () => {
 
   it('falls back to the section rather than going blank on an unknown manage tab', () => {
     expect(routeTitle('/manage/something-added-later', t)).toBe('nav.manage')
+    // An account's page is named by the account, as a report is by its symbol: two open accounts must
+    // be tellable apart in the tab strip.
+    expect(routeTitle('/manage/users/alice', t)).toBe('alice')
+    expect(routeTitle('/manage/users/a%20b', t)).toBe('a b')
+    expect(routeTitle('/manage/users/', t)).toBe('nav.users')
     expect(routeTitle('/manage', t)).toBe('nav.manage')
   })
 

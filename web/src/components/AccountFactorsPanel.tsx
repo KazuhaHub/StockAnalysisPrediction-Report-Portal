@@ -4,6 +4,8 @@ import { KeyOutlined, MobileOutlined, ReloadOutlined, SafetyCertificateOutlined 
 import { useTranslation } from 'react-i18next'
 import { confirmAction } from './Confirm'
 import { api, errText } from '../api/client'
+import { useAuth } from '../auth'
+import ProofModal from './StepUpModal'
 import type { AccountFactors } from '../api/types'
 import type { LoadOpts } from '../lib/loadFailure'
 import { useLoadFailure } from '../lib/useOnReconnect'
@@ -33,22 +35,28 @@ export default function AccountFactorsPanel({ account }: { account: string }) {
   }, [failure, base])
   useEffect(() => { void load() }, [load, retryKey])
 
-  const act = async (run: () => Promise<unknown>) => {
+  // The acting administrator re-proves themselves before any removal (the same step-up the account
+  // page asks for its own credential changes). `pending` holds the confirmed removal until the proof
+  // arrives; nothing is cached afterwards.
+  const { totpEnabled } = useAuth()
+  const [pending, setPending] = useState<((proof: string) => Promise<unknown>) | null>(null)
+  const act = async (run: (proof: string) => Promise<unknown>, proof: string) => {
     setBusy(true)
     try {
-      await run()
+      await run(proof)
       message.success(t('factors.removed'))
       await load({ quiet: true })
     } catch (e) { notifyError(errText(e, t)) }
     finally { setBusy(false) }
   }
-  // Every removal says what follows: a required account is held at the enrolment wall again, any
-  // other signs in with its password alone.
-  const ask = (title: string, okText: string, run: () => Promise<unknown>) => confirmAction(modal, {
+  // Every removal says what follows: an account left with no factor is held at the enrolment wall
+  // again if one is required, and signs in with its password alone otherwise; an account that keeps
+  // another factor is unaffected either way.
+  const ask = (title: string, okText: string, remains: boolean, run: (proof: string) => Promise<unknown>) => confirmAction(modal, {
     title,
     okText,
-    description: t(data?.required ? 'factors.consequenceRequired' : 'factors.consequenceOptional'),
-    onOk: () => act(run),
+    description: t(remains ? 'factors.consequenceRemains' : data?.required ? 'factors.consequenceRequired' : 'factors.consequenceOptional'),
+    onOk: () => setPending(() => run),
   }, t)
 
   const stamp = (v: string) => (v ? auditTime(v, '').text : '')
@@ -82,8 +90,8 @@ export default function AccountFactorsPanel({ account }: { account: string }) {
                 <Typography.Text type="secondary">{t('factors.recoveryLeft', { count: data.recovery_codes_left })}</Typography.Text>
               )}
             </Space>
-            {data.totp.enabled && (
-              <Button danger disabled={busy} onClick={() => ask(t('factors.resetTotpConfirm'), t('factors.resetTotp'), () => api.del(`${base}/totp`))}>
+            {data.totp.enabled && !data.federated && (
+              <Button danger disabled={busy} onClick={() => ask(t('factors.resetTotpConfirm'), t('factors.resetTotp'), data.passkeys.length > 0, (proof) => api.stepUp('DELETE', `${base}/totp`, proof))}>
                 {t('factors.resetTotp')}
               </Button>
             )}
@@ -105,22 +113,32 @@ export default function AccountFactorsPanel({ account }: { account: string }) {
                     {key.last_used_at ? t('factors.lastUsed', { time: stamp(key.last_used_at) }) : t('factors.neverUsed')}
                   </Typography.Text>
                 </Space>
-                <Button danger disabled={busy} onClick={() => ask(t('factors.removePasskeyConfirm', { name: key.label || t('factors.unnamedPasskey') }), t('factors.removePasskey'), () => api.del(`${base}/passkeys/${key.id}`))}>
+                {!data.federated && <Button danger disabled={busy} onClick={() => ask(t('factors.removePasskeyConfirm', { name: key.label || t('factors.unnamedPasskey') }), t('factors.removePasskey'), data.totp.enabled || data.passkeys.length > 1, (proof) => api.stepUp('DELETE', `${base}/passkeys/${key.id}`, proof))}>
                   {t('factors.removePasskey')}
-                </Button>
+                </Button>}
               </div>
             ))}
           </div>
 
           {holds && !data.federated && (
             <div>
-              <Button danger disabled={busy} onClick={() => ask(t('factors.resetAllConfirm'), t('factors.resetAll'), () => api.post(`${base}/factors/reset`, {}))}>
+              <Button danger disabled={busy} onClick={() => ask(t('factors.resetAllConfirm'), t('factors.resetAll'), false, (proof) => api.stepUp('POST', `${base}/factors/reset`, proof, {}))}>
                 {t('factors.resetAll')}
               </Button>
             </div>
           )}
         </Space>
       )}
+      <ProofModal
+        open={pending !== null}
+        totpEnabled={totpEnabled}
+        onCancel={() => setPending(null)}
+        onSubmit={async (proof) => {
+          const run = pending
+          setPending(null)
+          if (run) await act(run, proof)
+        }}
+      />
     </Card>
   )
 }

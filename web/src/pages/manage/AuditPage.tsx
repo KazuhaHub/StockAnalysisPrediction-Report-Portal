@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { auditTime } from '../../lib/auditTime'
 import { formatRegion } from '../../lib/geo'
@@ -29,38 +29,17 @@ import { ExportOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { api } from '../../api/client'
-import { auditDetail, headline, listSeparator, type ChangeMember, type DetailPart } from '../../lib/auditDetail'
+import { auditDetail, headline } from '../../lib/auditDetail'
 import type { AuditEntry, AuditResp } from '../../api/types'
 import { clickable } from '../../lib/clickable'
 import { auditFilterToTree, exportLink } from '../../lib/exportFilter'
 import { clientInfoFromDetail, clientLabel } from '../../lib/clientInfo'
 import { useLoadFailure } from '../../lib/useOnReconnect'
 import type { Translate } from '../../lib/translate'
+import { ACTION_COLOR, DetailParts, actorOf } from '../../lib/auditParts'
 
 // The translate function the detail helpers take: the app's shared shape of i18next's t().
 type TFunc = Translate
-
-// Actions recorded BEFORE anybody has authenticated.
-//
-// An empty actor means two different things, and the column must not fold them together. A token
-// holder has no username — that really is a machine. A refused sign-in has no actor at all: nobody
-// authenticated, so there is nobody to name, and the account that was TRIED is the only name the row
-// carries. Printing "API token" for the second asserts a caller that never existed, and it buries
-// the one thing an operator scanning for attacks is looking for — which account somebody tried.
-const PRE_AUTH_ACTIONS = new Set(['auth.login_failed', 'auth.lockout'])
-
-export function actorOf(r: AuditEntry, t: TFunc): string {
-  if (r.actor) return r.actor
-  // The attempted account, which the server records as the target for exactly this reason: an
-  // account's timeline is one target filter whether the actor was its holder or nobody.
-  if (PRE_AUTH_ACTIONS.has(r.action)) return r.target_id || '—'
-  try {
-    const detail: unknown = JSON.parse(r.detail)
-    if (detail && typeof detail === 'object' && 'token_name' in detail &&
-        typeof detail.token_name === 'string' && detail.token_name.trim()) return detail.token_name
-  } catch { /* Older records may have plain-text details. */ }
-  return t('audit.machine')
-}
 
 // What a row is about. A share link's row leads to that link's drawer on the Share links page, where its
 // history and actions are; every other object is plain text, as before.
@@ -81,92 +60,6 @@ function ClientSummaryLine({ detail, fontSize, t }: { detail: string; fontSize: 
   return <Typography.Text type="secondary" style={{ fontSize }}>{summary}</Typography.Text>
 }
 
-// A pair of fields that is one change. Read as two fields it has to be diffed by eye — and the
-// server stores them in a map, so they arrive alphabetically and "after" comes first.
-//
-// The direction is a WORD, not a sign. Every admin console worth copying labels it — Google's admin
-// log pairs "Old value"/"New value", Entra names the modified property's old and new values — and a
-// bare "+extuser" leaves the reader to work out both what changed and which way. The member's kind
-// is named with it, because dropping the store's `u:`/`g:` prefix otherwise throws away the only
-// thing that said whether "ext-demo" was an account or a unit.
-function Change({ part, t }: { part: Extract<DetailPart, { kind: 'change' }>; t: TFunc }) {
-  const members = (list: ChangeMember[]) =>
-    list.map((m) => (m.type ? `${t(`audit.t.${m.type}`)} ${m.name}` : m.name)).join(listSeparator)
-  const groups: ReactNode[] = []
-  // Whether either direction was reported. Tracked separately from the group list, because the
-  // label is a group too — testing the list for emptiness swallowed the two VALUES of every scalar
-  // change and left a bare field label on the line.
-  let diffed = false
-  if (part.added.length) {
-    diffed = true
-    groups.push(
-      <span>
-        <span className="rp-audit-detail__add">{t('audit.diff.added')}</span> {members(part.added)}
-      </span>,
-    )
-  }
-  if (part.removed.length) {
-    diffed = true
-    groups.push(
-      <span>
-        <span className="rp-audit-detail__del">{t('audit.diff.removed')}</span> {members(part.removed)}
-      </span>,
-    )
-  }
-  // Sides that are not lists have no membership to report, so the change is the two values.
-  if (!diffed) groups.push(<span>{`${part.from} → ${part.to}`}</span>)
-  return (
-    <>
-      {/* The label names the change, so it is a PREFIX of the line rather than another thing on it —
-          "label · was → is" reads as two facts where there is one. */}
-      {part.key ? (
-        <>
-          <code>{part.key}</code>{' '}
-        </>
-      ) : null}
-      {groups.map((g, i) => (
-        <Fragment key={i}>
-          {i > 0 && ' · '}
-          {g}
-        </Fragment>
-      ))}
-    </>
-  )
-}
-
-// A detail is rendered as parts, not as one sentence: the lead reads as prose, a value from the
-// server's closed vocabularies as a phrase, and every other field as an identifier beside its
-// value. See lib/auditDetail.ts for why the distinction is the whole point.
-//
-// The identifier is monospace and dim, the value is not, so a reader's eye lands on the value and
-// an unfamiliar field name costs nothing — which is what lets a field the server adds tomorrow be
-// readable in every language without a translation table nobody would keep up.
-export function DetailParts({ parts, full, t }: { parts: DetailPart[]; full?: boolean; t: TFunc }) {
-  if (parts.length === 0) return <>{'—'}</>
-  return (
-    <div className={full ? 'rp-audit-detail rp-audit-detail--full' : 'rp-audit-detail'}>
-      {parts.map((p, i) => (
-        <Fragment key={i}>
-          {/* Spaces rather than margins: this text is also what a copy-and-paste out of the column
-              carries, and "before —" glued into "before—" is not what anybody meant to copy. */}
-          {i > 0 && <span className="rp-audit-detail__sep"> · </span>}
-          {p.kind === 'change' ? (
-            <span className="rp-audit-detail__field">
-              <Change part={p} t={t} />
-            </span>
-          ) : p.kind === 'field' ? (
-            <span className="rp-audit-detail__field">
-              <code>{p.key}</code> {p.value}
-            </span>
-          ) : (
-            <span className="rp-audit-detail__text">{p.text}</span>
-          )}
-        </Fragment>
-      ))}
-    </div>
-  )
-}
-
 // The audit log: who read what, and who changed who can read it.
 //
 // Two audiences share this table. A client asks the first question and it is the only one the
@@ -175,51 +68,6 @@ export function DetailParts({ parts, full, t }: { parts: DetailPart[]; full?: bo
 //
 // Reads are by far the bulk, so the default view leads with everything and lets you narrow — an
 // operator arriving here usually knows either the person or the object they are asking about.
-
-// Colour carries the KIND of event, so a wall of rows reads as a shape before it reads as text.
-// Anything the portal does not know about renders neutral rather than being hidden.
-// Colour by CONSEQUENCE, not by subsystem: a reader scanning a page should see refusals and
-// access changes without reading them. Red is "somebody's access changed or somebody was turned
-// away", orange is "an account or an OU was edited", purple is configuration, blue is a read,
-// green is an ordinary successful sign-in, and everything unlisted is grey.
-export const ACTION_COLOR: Record<string, string> = {
-  'report.read': 'blue',
-  'grant.change': 'red',
-  'user.change': 'orange',
-  'group.change': 'orange',
-  'policy.change': 'purple',
-
-  'auth.login': 'green',
-  'auth.login_failed': 'red',
-  'auth.lockout': 'red',
-  'auth.logout': 'default',
-  'auth.password_change': 'orange',
-  'auth.password_reset': 'orange',
-  'auth.mfa_change': 'red',
-  'auth.identity_link': 'red',
-  'auth.identity_unlink': 'red',
-
-  'user.create': 'orange',
-  'user.delete': 'red',
-  'group.create': 'orange',
-  'group.delete': 'red',
-
-  'report.ingest': 'cyan',
-  'report.delete': 'red',
-
-  'run.submit': 'geekblue',
-  'run.cancel': 'default',
-  'run.change': 'default',
-  'run.delete': 'default',
-
-  'token.create': 'red',
-  'token.delete': 'default',
-  'app.install': 'purple',
-  'app.delete': 'default',
-  'webhook.create': 'red',
-  'webhook.delete': 'default',
-  'target.change': 'purple',
-}
 
 /**
  * The IP database: what is loaded, where to put one, and where to fetch one from.
@@ -382,7 +230,7 @@ export default function AuditPage() {
   // tablet has about 600px of content for a table that wants 1040, and cards read better there
   // than a table scrolled sideways with the detail column off the edge.
   const mobile = !Grid.useBreakpoint().lg
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const [data, setData] = useState<AuditResp | null>(null)
   const [loading, setLoading] = useState(true)
@@ -405,8 +253,9 @@ export default function AuditPage() {
   const [category, setCategory] = useState<string | undefined>(() => params.get('category') ?? undefined)
   // `?account=` narrows the log to one account's trail (rows it acted in and rows done to it), which is how an
   // account's own page hands over to the full log. It is a scope of the page, not a condition: the filter panel
-  // cannot express "actor or target", so it is a removable chip beside the controls.
-  const [account, setAccount] = useState(() => params.get('account') ?? '')
+  // cannot express "actor or target", so it is a removable chip beside the controls. It stays in the address
+  // (a reload or a shared link keeps it) and the chip's close removes it from there.
+  const account = params.get('account') ?? ''
   // Rows expanded in place, below themselves, as Cloudflare's logs do: several can be open at once,
   // to be read side by side, and the list never moves under a dialog.
   // A record that is closing stays mounted until its fold has played (see .rp-expand in index.css).
@@ -679,13 +528,18 @@ export default function AuditPage() {
   // The same goes for an account scope, which the Export page's filters cannot carry.
   const exportBlocked = Boolean(account || (category && (!categoryActions || (action && !categoryActions.includes(action)))))
   const exportButton = (
-    <Button
-      icon={<ExportOutlined />}
-      disabled={exportBlocked}
-      onClick={() => navigate(exportLink('audit', auditFilterToTree({ ...auditExportInput(conditions, range, anchor.at), categoryActions, q })))}
-    >
-      {t('audit.export')}
-    </Button>
+    // A disabled button takes no hover, so the reason hangs on the wrapper around it.
+    <Tooltip title={account ? t('audit.exportAccountScope') : undefined}>
+      <span>
+        <Button
+          icon={<ExportOutlined />}
+          disabled={exportBlocked}
+          onClick={() => navigate(exportLink('audit', auditFilterToTree({ ...auditExportInput(conditions, range, anchor.at), categoryActions, q })))}
+        >
+          {t('audit.export')}
+        </Button>
+      </span>
+    </Tooltip>
   )
 
   const items = data?.items ?? []
@@ -832,7 +686,10 @@ export default function AuditPage() {
         {account && (
           <Tag
             closable
-            onClose={() => { setAccount(''); setPage(1) }}
+            onClose={() => {
+              setParams((prev) => { const next = new URLSearchParams(prev); next.delete('account'); return next }, { replace: true })
+              setPage(1)
+            }}
             style={{ display: 'inline-flex', alignItems: 'center', marginInlineEnd: 0 }}
           >
             {t('audit.accountScope', { name: account })}

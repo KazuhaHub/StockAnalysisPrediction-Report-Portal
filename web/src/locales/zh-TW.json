@@ -4742,9 +4742,6 @@
   "userDetail.back": "全部使用者",
   "userDetail.notFound": "該帳號不存在。",
   "userDetail.resetPassword": "重設密碼",
-  "userDetail.signOutEverywhere": "登出所有裝置",
-  "userDetail.signOutConfirm": "讓 {{name}} 登出所有裝置？對方需要重新登入。",
-  "userDetail.signedOut": "該帳號已在所有裝置上登出。",
   "userDetail.enable": "啟用帳號",
   "userDetail.disable": "停用帳號",
   "userDetail.delete": "刪除帳號",
@@ -4757,6 +4754,7 @@
   "userDetail.idProvider": "身分提供者",
   "userDetail.idIssuer": "簽發者",
   "userDetail.idSubject": "主體",
+  "userDetail.identityFailed": "無法載入該帳號的 SSO 綁定，登入方式未知。",
   "userDetail.localIdentity": "使用本機密碼登入。",
   "userDetail.loginHistory": "最近登入",
   "userDetail.auditTitle": "稽核記錄",
@@ -4765,6 +4763,7 @@
   "sessions.adminHint": "這些工作階段仍可存取入口網站，裝置可能已離線。讓帳號登出所有裝置，也會結束尚未顯示在此處的工作階段。",
   "sessions.adminAllConfirm": "讓該帳號登出所有裝置？每台裝置都需要重新登入。",
   "sessions.adminLogoutAll": "登出所有裝置",
+  "audit.exportAccountScope": "匯出無法帶上帳號範圍，請先清除帳號篩選。",
   "audit.accountScope": "帳號：{{name}}",
   "factors.title": "第二重驗證",
   "factors.refresh": "重新整理第二重驗證",
@@ -4777,7 +4776,8 @@
   "factors.totpOn": "已設定",
   "factors.totpOff": "未設定",
   "factors.since": "自 {{time}}",
-  "factors.recoveryLeft": "剩餘 {{count}} 個復原碼",
+  "factors.recoveryLeft_one": "剩餘 {{count}} 個復原碼",
+  "factors.recoveryLeft_other": "剩餘 {{count}} 個復原碼",
   "factors.resetTotp": "重設驗證器",
   "factors.resetTotpConfirm": "重設驗證器應用程式？其復原碼也會一併移除。",
   "factors.passkeys": "通行金鑰",
@@ -4793,5 +4793,6 @@
   "factors.resetAllConfirm": "移除該帳號的所有第二重驗證？",
   "factors.consequenceRequired": "該帳號必須啟用第二重驗證，因此對方下次登入時需先設定新的驗證方式才能使用入口網站。其現有工作階段保持登入。",
   "factors.consequenceOptional": "該帳號不強制啟用第二重驗證，因此對方在重新設定之前將僅憑密碼登入。其現有工作階段保持登入。",
-  "factors.removed": "已移除該驗證方式。"
+  "factors.consequenceRemains": "該帳號仍保留其他第二重驗證方式，因此對方的登入方式不變。其現有工作階段保持登入。",
+  "factors.removed":"已移除該驗證方式。"
 }

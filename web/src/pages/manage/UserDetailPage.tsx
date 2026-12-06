@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { flushSync } from 'react-dom'
-import { App, Button, Card, DatePicker, Descriptions, Dropdown, Form, Input, Result, Select, Space, Tabs, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, DatePicker, Descriptions, Dropdown, Form, Input, Result, Select, Space, Tabs, Tag, Typography } from 'antd'
 import type { MenuProps } from 'antd'
 import { ArrowLeftOutlined, EllipsisOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { api, errText } from '../../api/client'
 import type { UserGroupRow, UserRow, UsersResp } from '../../api/types'
 import Confirm, { confirmAction } from '../../components/Confirm'
+import LongId from '../../components/LongId'
 import LoadGate from '../../components/LoadGate'
 import StatusTag from '../../components/StatusTag'
 import UserAvatar from '../../components/UserAvatar'
@@ -65,6 +66,7 @@ export default function UserDetailPage() {
   const draft = useSettingsDraft<Profile>(EMPTY)
   const [data, setData] = useState<UsersResp | null>(null)
   const [identity, setIdentity] = useState<Identity | null>(null)
+  const [identityFailed, setIdentityFailed] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadErr, setLoadErr] = useState('')
   const [saving, setSaving] = useState(false)
@@ -78,10 +80,12 @@ export default function UserDetailPage() {
       const list = await api.get<UsersResp>('/api/admin/users')
       const row = list.users.find((x) => x.username === param.toLowerCase() || x.username === param)
       const bound = row
-        ? await api.get<{ identity: Identity | null }>(`/api/admin/users/${encodeURIComponent(row.username)}/identity`).catch(() => ({ identity: null }))
+        ? await api.get<{ identity: Identity | null }>(`/api/admin/users/${encodeURIComponent(row.username)}/identity`).catch(() => null)
         : { identity: null }
       setData(list)
-      setIdentity(bound.identity)
+      // A binding that could not be read is not a local account: it is shown as unknown, with a retry.
+      setIdentityFailed(bound === null)
+      setIdentity(bound?.identity ?? null)
       setLoadErr('')
       setLoading(false)
       if (row && reset) draft.accept(profileOf(row))
@@ -122,17 +126,6 @@ export default function UserDetailPage() {
       await load(false)
     } catch (e) { notifyError(errText(e, t)) }
   }
-  const signOutEverywhere = () => u && confirmAction(modal, {
-    title: t('userDetail.signOutConfirm', { name: u.display_name || u.username }),
-    okText: t('userDetail.signOutEverywhere'),
-    onOk: async () => {
-      try {
-        const r = await api.post<{ signed_out?: boolean }>(`/api/admin/users/${encodeURIComponent(u.username)}/sessions/revoke`, { scope: 'all' })
-        if (r?.signed_out) { window.location.assign('/login'); return }
-        message.success(t('userDetail.signedOut'))
-      } catch (e) { notifyError(errText(e, t)) }
-    },
-  }, t)
   const remove = () => u && confirmAction(modal, {
     title: t('userDetail.deleteConfirm', { name: u.display_name || u.username }),
     okText: t('users.deleteAction'),
@@ -182,7 +175,6 @@ export default function UserDetailPage() {
     if (!u) return []
     const phone: NonNullable<MenuProps['items']> = narrow ? [
       { key: 'password', label: t('userDetail.resetPassword'), onClick: () => setPwOpen(true) },
-      { key: 'signout', label: t('userDetail.signOutEverywhere'), onClick: () => signOutEverywhere() },
       { key: 'toggle', label: t(u.active ? 'userDetail.disable' : 'userDetail.enable'), disabled: isSelf || lastAdmin, onClick: () => void toggleActive() },
       { type: 'divider' },
     ] : []
@@ -191,7 +183,7 @@ export default function UserDetailPage() {
   }, [u, narrow, isSelf, lastAdmin, t])
 
   const back = (
-    <Link to="/manage/users" className="rp-user-detail__back">
+    <Link to="/manage/users">
       <ArrowLeftOutlined aria-hidden="true" /> {t('userDetail.back')}
     </Link>
   )
@@ -248,7 +240,6 @@ export default function UserDetailPage() {
               {!narrow && (
                 <>
                   <Button onClick={() => setPwOpen(true)}>{t('userDetail.resetPassword')}</Button>
-                  <Button onClick={() => signOutEverywhere()}>{t('userDetail.signOutEverywhere')}</Button>
                   <Button disabled={isSelf || lastAdmin} onClick={() => void toggleActive()}>
                     {t(u.active ? 'userDetail.disable' : 'userDetail.enable')}
                   </Button>
@@ -320,8 +311,8 @@ export default function UserDetailPage() {
                         <Space orientation="vertical" size={12} style={{ width: '100%' }}>
                           <Descriptions size="small" column={1} items={[
                             { key: 'p', label: t('userDetail.idProvider'), children: identity.slug || identity.provider },
-                            { key: 'i', label: t('userDetail.idIssuer'), children: identity.issuer },
-                            { key: 's', label: t('userDetail.idSubject'), children: identity.subject },
+                            { key: 'i', label: t('userDetail.idIssuer'), children: <LongId value={identity.issuer} /> },
+                            { key: 's', label: t('userDetail.idSubject'), children: <LongId value={identity.subject} /> },
                           ]} />
                           <div>
                             <Confirm title={t('users.unlinkConfirm', { slug: identity.slug || 'SSO' })} onConfirm={unlink} okText={t('users.unlinkAction')}>
@@ -329,6 +320,13 @@ export default function UserDetailPage() {
                             </Confirm>
                           </div>
                         </Space>
+                      ) : identityFailed ? (
+                        <Alert
+                          type="warning"
+                          showIcon
+                          title={t('userDetail.identityFailed')}
+                          action={<Button size="small" onClick={() => void load(false)}>{t('common.retry')}</Button>}
+                        />
                       ) : (
                         <Typography.Text type="secondary">{t('userDetail.localIdentity')}</Typography.Text>
                       )}

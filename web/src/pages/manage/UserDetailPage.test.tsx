@@ -18,6 +18,7 @@ const accessView = {
 }
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), del: vi.fn() }))
 vi.mock('../../api/client', () => ({ api, errText: () => 'Request failed' }))
+vi.mock('../../auth', () => ({ useAuth: () => ({ totpEnabled: false }) }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (k: string, o?: Record<string, unknown>) => (o ? `${k}:${JSON.stringify(o)}` : k), i18n: { resolvedLanguage: 'en-US' } }),
 }))
@@ -147,12 +148,10 @@ describe('UserDetailPage', () => {
       await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/admin/users/alice', { password: 'a-long-enough-password' }))
     })
 
-    it('signs the account out everywhere after a confirmation', async () => {
+    it('leaves signing out everywhere to the sessions panel rather than repeating it in the header', async () => {
       mount()
-      fireEvent.click(await screen.findByRole('button', { name: 'userDetail.signOutEverywhere' }))
-      expect(api.post).not.toHaveBeenCalledWith('/api/admin/users/alice/sessions/revoke', expect.anything())
-      fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'userDetail.signOutEverywhere' }))
-      await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/admin/users/alice/sessions/revoke', { scope: 'all' }))
+      await screen.findByRole('heading', { name: 'Alice Chen' })
+      expect(screen.queryByRole('button', { name: 'userDetail.signOutEverywhere' })).toBeNull()
     })
 
     it('deletes behind a danger confirmation in More, then returns to the list', async () => {
@@ -268,6 +267,9 @@ describe('UserDetailPage', () => {
       account.identity = { provider: 'oidc', issuer: 'https://idp', subject: 'sub-1', slug: 'corp' }
       mount('/manage/users/alice?tab=security')
       expect(await screen.findByText('sub-1')).toBeTruthy()
+      // Long identifiers go through the shared shortener, which keeps the whole value on hover.
+      expect(screen.getByTitle('https://idp')).toBeTruthy()
+      expect(screen.getByTitle('sub-1')).toBeTruthy()
       fireEvent.click(screen.getByRole('button', { name: 'users.unlinkAction' }))
       const popover = await waitFor(() => {
         const p = document.querySelector('.ant-popover:not(.ant-popover-hidden)')
@@ -276,6 +278,17 @@ describe('UserDetailPage', () => {
       })
       fireEvent.click(within(popover).getByRole('button', { name: 'users.unlinkAction' }))
       await waitFor(() => expect(api.del).toHaveBeenCalledWith('/api/admin/users/alice/identity'))
+    })
+
+    it('says so, with a retry, when the binding could not be read instead of claiming a local account', async () => {
+      const base = api.get.getMockImplementation()!
+      api.get.mockImplementation((url: string) => (url.endsWith('/identity') ? Promise.reject(new Error('boom')) : base(url)))
+      mount('/manage/users/alice?tab=security')
+      expect(await screen.findByText('userDetail.identityFailed')).toBeTruthy()
+      expect(screen.queryByText('userDetail.localIdentity')).toBeNull()
+      api.get.mockImplementation(base)
+      fireEvent.click(screen.getByRole('button', { name: 'common.retry' }))
+      expect(await screen.findByText('userDetail.localIdentity')).toBeTruthy()
     })
 
     it('says a local account signs in with its password', async () => {
@@ -289,6 +302,9 @@ describe('UserDetailPage', () => {
       mount('/manage/users/alice?tab=audit')
       await waitFor(() => expect(api.get.mock.calls.some(([u]) => String(u).startsWith('/api/admin/audit?') && String(u).includes('account=alice'))).toBe(true))
       expect(await screen.findByText(/^audit\.a\.user\.change/)).toBeTruthy()
+      // The object column says whose record a row is about, so a row where the account only acted is not misread.
+      expect(screen.getByRole('columnheader', { name: 'audit.target' })).toBeTruthy()
+      expect(screen.getByText(/^audit\.t\.user.* alice$/)).toBeTruthy()
       expect(screen.getByRole('link', { name: 'userDetail.openAudit' }).getAttribute('href')).toBe('/manage/audit?account=alice')
     })
   })
@@ -301,7 +317,7 @@ describe('UserDetailPage', () => {
       expect(screen.queryByRole('button', { name: 'userDetail.resetPassword' })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: /common.more/ }))
       expect(await screen.findByRole('menuitem', { name: 'userDetail.resetPassword' })).toBeTruthy()
-      expect(screen.getByRole('menuitem', { name: 'userDetail.signOutEverywhere' })).toBeTruthy()
+      expect(screen.queryByRole('menuitem', { name: 'userDetail.signOutEverywhere' })).toBeNull()
       expect(screen.getByRole('menuitem', { name: 'userDetail.disable' })).toBeTruthy()
       expect(screen.getByRole('menuitem', { name: 'userDetail.delete' })).toBeTruthy()
     })

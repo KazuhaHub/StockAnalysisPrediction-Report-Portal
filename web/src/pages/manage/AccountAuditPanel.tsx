@@ -9,7 +9,7 @@ import CardTable from '../../components/CardTable'
 import { auditDetail, headline } from '../../lib/auditDetail'
 import { auditTime } from '../../lib/auditTime'
 import { useLoadFailure } from '../../lib/useOnReconnect'
-import { ACTION_COLOR, DetailParts, actorOf } from './AuditPage'
+import { ACTION_COLOR, DetailParts, actorOf } from '../../lib/auditParts'
 
 const PAGE = 20
 
@@ -53,6 +53,12 @@ export default function AccountAuditPanel({ account }: { account: string }) {
     {
       title: t('audit.actor'), key: 'actor', width: 150,
       render: (_, r) => <Typography.Text>{actorOf(r, t)}</Typography.Text>,
+    },
+    {
+      // Without it a row where the account only ACTED reads like something done to it: the object says
+      // whose record changed.
+      title: t('audit.target'), key: 'target', width: 150,
+      render: (_, r) => <Typography.Text>{`${t(`audit.t.${r.target_type}`, r.target_type)} ${r.target_id}`.trim()}</Typography.Text>,
     },
     {
       title: t('audit.detail'), key: 'detail',
