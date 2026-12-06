@@ -24,18 +24,17 @@ beforeEach(() => {
 })
 
 describe('the share limits', () => {
-  it('is closed until opened, then shows all eight limits with their defaults and ranges', async () => {
+  // On its own tab the limits are what the administrator came for, so they are open, not a disclosure.
+  it('shows all eight limits with their defaults and ranges, without a disclosure to open', async () => {
     mount()
-    const header = await screen.findByRole('button', { name: /share\.limits\.title/ })
-    expect(header.getAttribute('aria-expanded')).toBe('false')
-    fireEvent.click(header)
+    expect(await screen.findByText('share.limits.title')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /share\.limits\.title/ })).toBeNull()
     for (const key of KEYS) expect(await screen.findByText(`share.limit.${key}`)).toBeTruthy()
     expect(screen.getAllByText(/share\.limits\.range \{"def":2\d,"lo":1,"hi":500\}/).length).toBe(8)
   })
 
   it('saves only when changed, and links to the links that now run past the ceiling', async () => {
     mount()
-    fireEvent.click(await screen.findByRole('button', { name: /share\.limits\.title/ }))
     await screen.findByText('share.limit.share_live_cap')
     expect(screen.queryByRole('button', { name: 'common.save' })).toBeNull()
     fireEvent.click(screen.getByRole('checkbox', { name: 'share.limits.noLimit' }))

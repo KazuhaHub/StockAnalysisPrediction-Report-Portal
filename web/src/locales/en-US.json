@@ -4738,5 +4738,7 @@
   "share.detail.history": "History",
   "share.detail.noHistory": "Nothing recorded yet.",
   "share.detail.openAudit": "Open in audit log",
-  "share.detail.noUrl": "The link address cannot be shown again: only a hash of it is kept."
+  "share.detail.noUrl": "The link address cannot be shown again: only a hash of it is kept.",
+  "share.tab.links": "Links",
+  "share.tab.policy": "Policy & limits"
 }

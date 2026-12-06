@@ -203,14 +203,45 @@ describe('the share links list', () => {
 })
 
 describe('the Share links page', () => {
-  it('keeps the list state when it changes, and shows the limits only in the Global view', async () => {
+  // Two tabs over one scope rail: the links an administrator came for, and the policy and limits that
+  // are tuned rarely. The rail's choice (Global or a unit) holds across both.
+  const tabs = () => screen.getAllByRole('tab').map((tab) => tab.textContent)
+
+  it('opens on the Links tab: the list, and no limits', async () => {
+    mount('/manage/shares', <SharesPage />)
+    await screen.findByText('Alpha')
+    expect(tabs()).toEqual(['share.tab.links', 'share.tab.policy'])
+    expect(screen.getByRole('tab', { name: 'share.tab.links' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.queryByText('share.limits.title')).toBeNull()
+  })
+
+  it('shows the portal-wide limits, open, on the Policy tab in the Global view, and no list', async () => {
     const router = mount('/manage/shares', <SharesPage />)
     await screen.findByText('Alpha')
-    expect(screen.getByText('share.limits.title')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'share.tab.policy' }))
+    await waitFor(() => expect(router.state.location.search).toContain('tab=policy'))
+    expect(await screen.findByText('share.limits.title')).toBeTruthy()
+    expect(screen.getAllByText(/share\.limits\.range/).length).toBe(8)
+    expect(screen.queryByText('Alpha')).toBeNull()
+  })
+
+  it('shows a unit\'s policy on the Policy tab and its links on the Links tab', async () => {
+    const router = mount('/manage/shares?scope=ou&ou=7&tab=policy', <SharesPage />)
+    expect(await screen.findByRole('switch', { name: 'share.policy.allowed' })).toBeTruthy()
+    expect(screen.queryByText('Alpha')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'share.tab.links' }))
+    await screen.findByText('Alpha')
+    expect(lastList().get('ou')).toBe('7')
+    expect(router.state.location.search).toContain('ou=7')
+    expect(router.state.location.search).not.toContain('tab=')
+  })
+
+  it('keeps the list state in the address and stays on the Links tab when it changes', async () => {
+    const router = mount('/manage/shares', <SharesPage />)
+    await screen.findByText('Alpha')
     fireEvent.click(screen.getByRole('radio', { name: 'share.switch.all' }))
     await waitFor(() => expect(router.state.location.search).toContain('state=all'))
-    // The editor was not remounted by the address change: the limits disclosure is still there.
-    expect(screen.getByText('share.limits.title')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'share.tab.links' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByText('Alpha')).toBeTruthy()
   })
 })
@@ -309,34 +340,30 @@ describe('review fixes: refresh after a change', () => {
     await waitFor(() => expect(drawerCalls()).toBeGreaterThan(before))
   })
 
-  it('reloads the list after a unit\'s policy is saved, so links it revoked no longer show as live', async () => {
+  it('reads the list afresh when returning to the Links tab after a unit\'s policy is saved', async () => {
     api.put.mockResolvedValue({ revoked: 0 })
     api.post.mockResolvedValue({ withdraws: 0, ceiling: 365, groups: [] })
-    mount('/manage/shares?scope=ou&ou=7', <SharesPage />)
-    await screen.findByText('Alpha')
+    mount('/manage/shares?scope=ou&ou=7&tab=policy', <SharesPage />)
     fireEvent.click(await screen.findByRole('switch', { name: 'share.policy.allowed' }))
-    const before = listCalls().length
     fireEvent.click(await screen.findByRole('button', { name: 'common.save' }))
     await waitFor(() => expect(api.put).toHaveBeenCalled())
-    await waitFor(() => expect(listCalls().length).toBeGreaterThan(before))
+    const before = listCalls().length
+    fireEvent.click(screen.getByRole('tab', { name: 'share.tab.links' }))
+    await screen.findByText('Alpha')
+    expect(listCalls().length).toBeGreaterThan(before)
   })
 })
 
 describe('review fixes: unsaved drafts and the list\'s own address', () => {
-  it('does not ask to leave when the list\'s own parameters change under an unsaved limits draft', async () => {
-    serveDrawer()
-    const router = mount('/manage/shares', <SharesPage />)
-    await screen.findByText('Alpha')
-    fireEvent.click(await screen.findByRole('button', { name: /share\.limits\.title/ }))
+  it('asks before leaving an unsaved limits draft for the Links tab or another scope', async () => {
+    const router = mount('/manage/shares?tab=policy', <SharesPage />)
     fireEvent.click(await screen.findByRole('checkbox', { name: 'share.limits.noLimit' }))
     await screen.findByRole('button', { name: 'common.save' })
-    fireEvent.click(screen.getByRole('radio', { name: 'share.switch.all' }))
-    await waitFor(() => expect(router.state.location.search).toContain('state=all'))
-    await act(async () => { await router.navigate('/manage/shares?state=all&page=2&sort=-expires&share=1&q=li&sharer=li') })
-    expect(router.state.location.search).toContain('page=2')
-    expect(screen.queryByRole('button', { name: 'manage.stay' })).toBeNull()
-    // Changing the scope is still leaving the draft.
-    await act(async () => { await router.navigate('/manage/shares?state=all&scope=ou&ou=7') })
+    fireEvent.click(screen.getByRole('tab', { name: 'share.tab.links' }))
+    expect(await screen.findByRole('button', { name: 'manage.stay' })).toBeTruthy()
+    expect(router.state.location.search).toContain('tab=policy')
+    fireEvent.click(screen.getByRole('button', { name: 'manage.stay' }))
+    await act(async () => { await router.navigate('/manage/shares?tab=policy&scope=ou&ou=7') })
     expect(await screen.findByRole('button', { name: 'manage.stay' })).toBeTruthy()
     expect(router.state.location.search).not.toContain('scope=ou')
   })

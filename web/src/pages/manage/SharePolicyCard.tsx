@@ -65,7 +65,7 @@ function WithdrawNotice({ count, choice }: { count: number; choice: { current: b
   )
 }
 
-export default function SharePolicyCard({ ou, onChanged, ignoreQuery }: { ou: number; onChanged?: () => void; ignoreQuery?: readonly string[] }) {
+export default function SharePolicyCard({ ou }: { ou: number }) {
   const { t } = useTranslation()
   const { catchLoad, retryKey } = useLoadFailure({ guardDrafts: true })
   const [data, setData] = useState<SharePolicyList | null>(null)
@@ -86,19 +86,18 @@ export default function SharePolicyCard({ ou, onChanged, ignoreQuery }: { ou: nu
         {entry && data && (
           // A fresh draft whenever the server's answer for this unit changes.
           <Editor key={`${entry.id}:${JSON.stringify([entry.allowed.own, entry.max_days.own, entry.allowed.effective, entry.max_days.effective])}`}
-            entry={entry} entries={data.groups} ceiling={data.ceiling} ignoreQuery={ignoreQuery}
-            onSaved={() => { void load({ quiet: true }); onChanged?.() }} />
+            entry={entry} entries={data.groups} ceiling={data.ceiling}
+            onSaved={() => { void load({ quiet: true }) }} />
         )}
       </LoadGate>
     </Card>
   )
 }
 
-function Editor({ entry, entries, ceiling, ignoreQuery, onSaved }: {
+function Editor({ entry, entries, ceiling, onSaved }: {
   entry: SharePolicyEntry
   entries: SharePolicyEntry[]
   ceiling: number
-  ignoreQuery?: readonly string[]
   onSaved: () => void
 }) {
   const { t } = useTranslation()
@@ -188,7 +187,7 @@ function Editor({ entry, entries, ceiling, ignoreQuery, onSaved }: {
           onChange={(v) => setDraft((d) => ({ ...d, days: v }))} />
       </InheritField>
       {lowering && <Alert type="info" showIcon title={t('share.policy.lowering')} />}
-      <SettingsSaveBar ignoreQuery={ignoreQuery} dirty={dirty} saving={busy} onSave={() => void save()} onDiscard={() => setDraft(JSON.parse(baseline))} />
+      <SettingsSaveBar dirty={dirty} saving={busy} onSave={() => void save()} onDiscard={() => setDraft(JSON.parse(baseline))} />
     </Space>
   )
 }

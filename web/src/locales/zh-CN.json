@@ -4738,5 +4738,7 @@
   "share.detail.history": "历史",
   "share.detail.noHistory": "暂无记录。",
   "share.detail.openAudit": "在审计日志中打开",
-  "share.detail.noUrl": "链接地址无法再次显示：系统只保存它的哈希值。"
+  "share.detail.noUrl": "链接地址无法再次显示：系统只保存它的哈希值。",
+  "share.tab.links": "链接",
+  "share.tab.policy": "策略与限制"
 }
