@@ -5,10 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"maps"
 	"net/http"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/KazuhaHub/StockAnalysisPrediction-Report-Portal/internal/appplatform"
@@ -68,6 +65,21 @@ var platformStatusEvents = map[string]string{
 	"app_platform.install_review_required":    "review_required",
 	"app_platform.data_deleted":               "data_deleted",
 }
+
+// platformStatusTimelineActionsSQL is the keys of platformStatusEvents as an SQL list.
+const platformStatusTimelineActionsSQL = `'app_platform.data_deleted',
+	'app_platform.install_activated',
+	'app_platform.install_review_required',
+	'app_platform.managed_disable_pending',
+	'app_platform.managed_uninstall_failed',
+	'app_platform.managed_update_activated',
+	'app_platform.managed_update_failed',
+	'app_platform.operation_admitted',
+	'app_platform.operation_stage',
+	'app_platform.restore_activated',
+	'app_platform.update_activated',
+	'app_platform.update_failed',
+	'app_platform.writable_install_activated'`
 
 func platformStatusEventName(action string) string {
 	return platformStatusEvents[action]
@@ -202,16 +214,11 @@ func (s *Server) readPlatformInstallationStatus(ctx context.Context, session pla
 		}
 	}
 
-	// Only outcomes, chosen in the query so that the bound counts nothing else.
-	actions := slices.Sorted(maps.Keys(platformStatusEvents))
-	args := make([]any, 0, len(actions)+2)
-	for _, action := range actions {
-		args = append(args, action)
-	}
-	args = append(args, installation, installation)
+	// Only outcomes, chosen in the query so that the bound counts nothing else. The list is spelled out in
+	// the SQL (a constant the operations-table guard can read); a test holds it equal to platformStatusEvents.
 	rows, err := e.query(`SELECT a.at,a.action,COALESCE(a.detail,'')
 		FROM audit_log a
-		WHERE a.action IN (`+strings.TrimSuffix(strings.Repeat("?,", len(actions)), ",")+`)
+		WHERE a.action IN (`+platformStatusTimelineActionsSQL+`)
 		AND (
 			(a.target_type='app_platform_operation' AND a.target_id IN (
 				SELECT id FROM app_platform_operations WHERE installation_id=?
@@ -219,7 +226,7 @@ func (s *Server) readPlatformInstallationStatus(ctx context.Context, session pla
 			OR
 			(a.target_type='app_platform_installation' AND a.target_id=?)
 		)
-		ORDER BY a.at DESC,a.id DESC LIMIT 21`, args...)
+		ORDER BY a.at DESC,a.id DESC LIMIT 21`, installation, installation)
 	if err != nil {
 		return platformInstallationStatus{}, err
 	}

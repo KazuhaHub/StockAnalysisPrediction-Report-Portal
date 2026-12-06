@@ -1,6 +1,7 @@
 package app
 
 import (
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -43,5 +44,23 @@ func TestPlatformTelemetryLineIsOneStructuredLine(t *testing.T) {
 	line := platformTelemetryLine("ingress_summary", "inst-1", []byte(`{"accepted":3}`))
 	if line != `app-platform telemetry kind=ingress_summary installation=inst-1 detail={"accepted":3}` || strings.Contains(line, "\n") {
 		t.Fatal(line)
+	}
+}
+
+// The timeline's SQL spells out its allowlist; it must name exactly the actions the timeline shows.
+func TestPlatformStatusTimelineSQLNamesEveryEvent(t *testing.T) {
+	t.Parallel()
+	got := map[string]bool{}
+	for _, m := range regexp.MustCompile(`'([^']+)'`).FindAllStringSubmatch(platformStatusTimelineActionsSQL, -1) {
+		got[m[1]] = true
+	}
+	for action := range platformStatusEvents {
+		if !got[action] {
+			t.Errorf("%s shows on the timeline but the query never reads it", action)
+		}
+		delete(got, action)
+	}
+	for action := range got {
+		t.Errorf("the query reads %s, which the timeline does not show", action)
 	}
 }
