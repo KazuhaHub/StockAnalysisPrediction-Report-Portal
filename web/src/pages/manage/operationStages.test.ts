@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { operationStages, stepModel } from './operationSteps'
+import { operationStages, stepModel } from './operationStages'
 
 // internal/appplatform/operation_stages_contract_test.go writes this file from the backend's own stage lists.
 const contract = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'lib', 'operation-stages.generated.json'), 'utf8')) as Record<string, { managed: string[]; unmanaged: string[] }>

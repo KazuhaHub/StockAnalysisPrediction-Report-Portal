@@ -49,7 +49,7 @@ func TestOperationStagesMatchTheWebContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(have, want) {
-		t.Fatal("web/src/lib/operation-stages.generated.json is out of date; regenerate it (see the comment above) and update web/src/pages/manage/operationSteps.ts")
+		t.Fatal("web/src/lib/operation-stages.generated.json is out of date; regenerate it (see the comment above) and update web/src/pages/manage/operationStages.ts")
 	}
 }
 

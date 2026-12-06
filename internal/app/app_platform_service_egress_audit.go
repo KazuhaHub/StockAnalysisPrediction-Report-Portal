@@ -16,7 +16,7 @@ import (
 // and target type `app_platform_installation`:
 //
 //	app_platform.service_egress_opened   session, replaced session, resources, tuple, concurrency
-//	app_platform.service_egress_closed   session and the reason
+//	app_platform.service_egress_closed   session, the reason, the session the opened row names, renewals
 //	app_platform.service_egress_summary  one per installation per 10 minutes, from the runner's outcome frames
 //	app_platform.service_egress_denied   at most 10 per installation in any 10 minutes, then counted
 //
@@ -25,6 +25,12 @@ import (
 // holds across a restart. The summary windows are in memory and start at an
 // installation's first call; shutdown flushes them, a crash loses at most the
 // open window's summary (never a decision), and a restart starts a new window.
+//
+// A routine renewal (the same authority pin as the session it replaces) writes
+// no row: it continues the previous session's chain. Every other row carries
+// opened_session_id, the session whose opened row describes the authority the
+// current session runs under, so a row naming a renewed session still traces
+// back to one.
 //
 // A row never carries a path, a query, a body or a header: a denied call names
 // its method and origin only.
@@ -75,10 +81,14 @@ var platformServiceEgressClassNames = map[byte]string{
 	transport.EgressOutcomeBusy: "busy",
 }
 
+// platformServiceEgressSessionRef names a session and the session its chain's
+// opened row names (itself unless it came from routine renewals).
+type platformServiceEgressSessionRef struct{ id, opened string }
+
 // platformServiceEgressWindow is what one installation did in the open window.
 type platformServiceEgressWindow struct {
 	start             time.Time
-	session           string
+	session           platformServiceEgressSessionRef
 	counts            map[string]int
 	notices           int
 	bytesOut, bytesIn int64
@@ -163,7 +173,7 @@ func (s *Server) recentPlatformServiceEgressDenied(installation string, now time
 	return written
 }
 
-func (a *platformServiceEgressAggregator) window(installation, session string, now time.Time) *platformServiceEgressWindow {
+func (a *platformServiceEgressAggregator) window(installation string, session platformServiceEgressSessionRef, now time.Time) *platformServiceEgressWindow {
 	w := a.windows[installation]
 	if w == nil {
 		if len(a.windows) >= platformServiceEgressAuditWindows {
@@ -178,7 +188,7 @@ func (a *platformServiceEgressAggregator) window(installation, session string, n
 
 // recordCall counts one finished HTTP call. bytesOut is the request body the
 // app sent, bytesIn the response bytes the runner released.
-func (a *platformServiceEgressAggregator) recordCall(installation, session string, now time.Time, class byte, origin string, bytesOut int, bytesIn uint32) {
+func (a *platformServiceEgressAggregator) recordCall(installation string, session platformServiceEgressSessionRef, now time.Time, class byte, origin string, bytesOut int, bytesIn uint32) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	w := a.window(installation, session, now)
@@ -198,7 +208,7 @@ func (a *platformServiceEgressAggregator) recordCall(installation, session strin
 // recordBinding counts one finished call that named a credential binding:
 // against the binding if it resolved (binding is its reviewed name), else as
 // unresolved. action is the reviewed "Action@Version" a signed call used, or "".
-func (a *platformServiceEgressAggregator) recordBinding(installation, session string, now time.Time, binding, action string, class byte) {
+func (a *platformServiceEgressAggregator) recordBinding(installation string, session platformServiceEgressSessionRef, now time.Time, binding, action string, class byte) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	w := a.window(installation, session, now)
@@ -242,7 +252,7 @@ func (a *platformServiceEgressAggregator) recordBinding(installation, session st
 // recordPostgres counts one finished liveness call: against its target if it resolved (target is
 // its reviewed id), else as unresolved. A call that ran is counted by its outcome (status is the
 // probe's code), any other by its class.
-func (a *platformServiceEgressAggregator) recordPostgres(installation, session string, now time.Time, target string, class byte, status uint16) {
+func (a *platformServiceEgressAggregator) recordPostgres(installation string, session platformServiceEgressSessionRef, now time.Time, target string, class byte, status uint16) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	w := a.window(installation, session, now)
@@ -277,7 +287,7 @@ func (a *platformServiceEgressAggregator) recordPostgres(installation, session s
 	w.postgres[target][name]++
 }
 
-func (a *platformServiceEgressAggregator) recordNotice(installation, session string, now time.Time) {
+func (a *platformServiceEgressAggregator) recordNotice(installation string, session platformServiceEgressSessionRef, now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if w := a.window(installation, session, now); w != nil {
@@ -288,7 +298,7 @@ func (a *platformServiceEgressAggregator) recordNotice(installation, session str
 // admitDenied reports whether a denied row may still be written: at most
 // platformServiceEgressDeniedPerWindow in any window of the summary length ending
 // now. Past the cap the denial is only counted, and the summary says how many.
-func (a *platformServiceEgressAggregator) admitDenied(installation, session string, now time.Time) bool {
+func (a *platformServiceEgressAggregator) admitDenied(installation string, session platformServiceEgressSessionRef, now time.Time) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	w := a.window(installation, session, now)
@@ -336,7 +346,7 @@ func (a *platformServiceEgressAggregator) due(now time.Time, flush bool) []platf
 			counts[name] = n
 		}
 		summary := map[string]any{
-			"session_id": w.session, "window_start_ms": w.start.UnixMilli(), "window_end_ms": now.UnixMilli(),
+			"session_id": w.session.id, "opened_session_id": w.session.opened, "window_start_ms": w.start.UnixMilli(), "window_end_ms": now.UnixMilli(),
 			"counts": counts, "notices": w.notices, "bytes_out": w.bytesOut, "bytes_in": w.bytesIn,
 			"origins": origins, "denied_suppressed": w.deniedSuppressed,
 		}
