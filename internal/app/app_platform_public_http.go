@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -75,16 +74,14 @@ func (s *Server) recordPlatformPublic(installation, class string) {
 	}
 }
 
-// writePlatformPublicSummary is the aggregated traffic audit (doc 179 section 5): counts per
-// window and class, never a client address.
+// writePlatformPublicSummary reports the aggregated traffic of a window (doc 179 section 5): counts
+// per window and class, never a client address. It is one telemetry log line, not an audit row.
 func (s *Server) writePlatformPublicSummary(installation string, st *platformPublicStats) {
 	detail, err := json.Marshal(st.detail(time.Now()))
 	if err != nil {
 		return
 	}
-	if _, err := s.st.exec(`INSERT INTO audit_log(at,actor,actor_ou,action,target_type,target_id,detail,ip) VALUES(?,'system',0,?,'app_platform_installation',?,?,'')`, time.Now().UTC().Format(time.RFC3339), platformPublicSummaryAudit, installation, string(detail)); err != nil {
-		log.Printf("app-platform public projection audit: %v", err)
-	}
+	s.logPlatformTelemetry("public_projection_summary", installation, detail)
 }
 
 // platformPublicSummaryLoop writes each traffic window within a minute of its end, so a summary

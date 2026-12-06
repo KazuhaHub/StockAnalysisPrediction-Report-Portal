@@ -219,3 +219,7 @@ text above. There is still no schema change.
 5. The grant row, the descriptor `public` block and the `/public/apps/` URL
    space are contracts needing sign-off; the Apps side verifies the public
    assertion and ships the page (see the paired Apps change).
+
+### Amendment 2026-12-06: the summary is a log line
+
+Telemetry is not an audit record. A per-window traffic summary and a per-refusal report describe volume, not a decision, and one row per installation per window buried the rows an administrator reads the audit log for (the installation status timeline took the newest 21 rows and showed the summaries instead of outcomes). The per-window `app_platform.public_projection_summary` of section 5 is no longer written to `audit_log`; one `app-platform telemetry kind=public_projection_summary installation=<id> detail=<json>` log line is written per window instead (on the timer, on disable and at shutdown, as before). Enable, policy change and disable remain audit rows. Rows written earlier stay until retention removes them; the status timeline skips them.

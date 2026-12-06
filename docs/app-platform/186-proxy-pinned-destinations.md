@@ -370,3 +370,7 @@ Where this section differs from the text above, it wins. The branch changes no P
 - The native acceptance case has not run (item 14).
 - The Apps repository is untouched. `scripts/generate_app_contract.py --check` passes for Portal; with `--apps-dir` it reports drift in the Apps checkout, in files this change does not influence (no descriptor, schema or SDK field changed: no descriptor field ever carries an address, Q11).
 - **Review fixes.** A 1-dev.1 plan whose policy holds a pin is refused, since nothing in it binds the pin to the runner's entries. The nginx example's `default_server` block answers `return 421;`: nginx selects the server block again from the request's host after the handshake, so a request with the right SNI and another host reaches that block, not the named one. Checked with a real nginx on a disposable VM: right host 200, another `Host` 421, an absolute URI naming another host 421, another SNI refused at the handshake; without the line, another `Host` answered 200.
+
+### Amendment 2026-12-06: refusals are counted into the egress summary
+
+Telemetry is not an audit record. `app_platform.proxy_refused` is no longer an audit row (see the same-dated amendment of doc 184). The `pinned` and `pin` annotation of the "Audit of traffic" decision still applies, to each `proxy_refusals` entry of the egress summary line and to the `app_platform.proxy_rollup` row.

@@ -22,7 +22,6 @@ const (
 	platformPublicEnabledAudit       = "app_platform.public_projection_enabled"
 	platformPublicPolicyChangedAudit = "app_platform.public_projection_policy_changed"
 	platformPublicDisabledAudit      = "app_platform.public_projection_disabled"
-	platformPublicSummaryAudit       = "app_platform.public_projection_summary"
 
 	// The sentence an administrator must be shown before anonymous exposure (doc 179 section 4).
 	// The settings page shows it in en-US, zh-CN and zh-TW; the digest binds the English text.

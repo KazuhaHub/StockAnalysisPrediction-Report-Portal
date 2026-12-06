@@ -535,7 +535,7 @@ func TestPlatformServiceEgressProxyReportsOfAPinnedHostAreAnnotated(t *testing.T
 	platformProxySeedPolicy(t, s, installation, string(mustProxyPolicy(t, []string{"qt.gtimg.cn"}, []appplatform.ProxyPin{pinQuotes})), true)
 	f := newFakeEgressRunner()
 	f.setProxyPins(pinQuotes)
-	c, _ := newEgressTestCoordinator(t, s, f)
+	c, clock := newEgressTestCoordinator(t, s, f)
 	c.tick(context.Background())
 	session := nextEgressSession(t, f)
 	send := func(r broker.ProxyReport) {
@@ -560,7 +560,7 @@ func TestPlatformServiceEgressProxyReportsOfAPinnedHostAreAnnotated(t *testing.T
 	send(broker.ProxyReport{Kind: broker.ProxyReportRefusal, Host: pinQuotes.Host, Code: "address_denied", Count: 3})
 	send(broker.ProxyReport{Kind: broker.ProxyReportRefusal, Host: "qt.gtimg.cn", Code: "busy", Count: 1})
 	waitEgress(t, func() bool {
-		return len(egressAuditRows(t, s, "app_platform.proxy_rollup", installation)) == 2 && len(egressAuditRows(t, s, "app_platform.proxy_refused", installation)) == 2
+		return len(egressAuditRows(t, s, "app_platform.proxy_rollup", installation)) == 2 && egressProxyRefusalTotal(c, installation) == 4
 	})
 	rollups := egressAuditRows(t, s, "app_platform.proxy_rollup", installation)
 	byHost := map[string]string{}
@@ -573,9 +573,21 @@ func TestPlatformServiceEgressProxyReportsOfAPinnedHostAreAnnotated(t *testing.T
 	if strings.Contains(byHost["qt.gtimg.cn"], `"pinned"`) || strings.Contains(byHost["qt.gtimg.cn"], `"pin"`) {
 		t.Fatalf("ordinary rollup row is annotated: %s", byHost["qt.gtimg.cn"])
 	}
+	clock.Advance(platformServiceEgressSummaryWindow + time.Second)
+	c.flushSummaries(clock.Now(), false)
+	lines := egressTelemetry(c, "service_egress_summary", installation)
+	if len(lines) != 1 {
+		t.Fatalf("one summary line per window: %v", lines)
+	}
+	var summary struct {
+		Refusals []json.RawMessage `json:"proxy_refusals"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &summary); err != nil || len(summary.Refusals) != 2 {
+		t.Fatalf("refusals in the summary: %s %v", lines[0], err)
+	}
 	refused := map[string]string{}
-	for _, row := range egressAuditRows(t, s, "app_platform.proxy_refused", installation) {
-		refused[egressAuditField(t, row, "host").(string)] = row
+	for _, row := range summary.Refusals {
+		refused[egressAuditField(t, string(row), "host").(string)] = string(row)
 	}
 	if egressAuditField(t, refused[pinQuotes.Host], "pinned") != true || egressAuditField(t, refused[pinQuotes.Host], "pin") != "127.0.0.1:20443" {
 		t.Fatalf("pinned refusal row: %s", refused[pinQuotes.Host])

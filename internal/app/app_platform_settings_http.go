@@ -159,14 +159,13 @@ func platformReadSettingsNetworkPolicy(e migExec, installation string, policyRev
 		Bounds: platformSettingsBounds{RequestBytes: p.RequestBytes, ResponseBytes: p.ResponseBytes, DeadlineMS: p.Deadline.Milliseconds(), Concurrency: p.Concurrency}}, nil
 }
 
-// platformSettingsServiceEgress is {lastSession, lastSummary}.
+// platformSettingsServiceEgress is {lastSession}.
 type platformSettingsServiceEgress struct {
 	LastSession *platformSettingsEgressEvent `json:"lastSession"`
-	LastSummary *platformSettingsEgressEvent `json:"lastSummary"`
 }
 
 // platformSettingsEgressEvent is one audit row of background egress: its time, which event it is
-// (opened, closed or summary) and the recorded detail, which never carries a path, query, body or header.
+// (opened or closed) and the recorded detail, which never carries a path, query, body or header.
 type platformSettingsEgressEvent struct {
 	At     string          `json:"at"`
 	Event  string          `json:"event"`
@@ -627,8 +626,9 @@ func platformMigrationRecoveryProjection(e migExec, installation string) (*platf
 	return result, nil
 }
 
-// loadPlatformSettingsServiceEgress reads the newest session event (opened or closed) and the newest summary of
-// one installation from audit_log. The rows are Portal's own (actor system); an installation sees only its own.
+// loadPlatformSettingsServiceEgress reads the newest session event (opened or closed) of one installation from
+// audit_log. The rows are Portal's own (actor
+// system); an installation sees only its own.
 func loadPlatformSettingsServiceEgress(e migExec, installation string) (platformSettingsServiceEgress, error) {
 	var result platformSettingsServiceEgress
 	read := func(first, second string) (*platformSettingsEgressEvent, error) {
@@ -651,9 +651,6 @@ func loadPlatformSettingsServiceEgress(e migExec, installation string) (platform
 	}
 	var err error
 	if result.LastSession, err = read(platformServiceEgressAuditOpened, platformServiceEgressAuditClosed); err != nil {
-		return result, err
-	}
-	if result.LastSummary, err = read(platformServiceEgressAuditSummary, platformServiceEgressAuditSummary); err != nil {
 		return result, err
 	}
 	return result, nil

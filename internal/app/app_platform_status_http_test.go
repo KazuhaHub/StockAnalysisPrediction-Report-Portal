@@ -97,6 +97,56 @@ func TestPlatformInstallationStatusReaderProjectionPostgres(t *testing.T) {
 	testPlatformInstallationStatusReaderProjection(t, true)
 }
 
+// Only the actions that are outcomes show in the timeline. However many other rows (traffic rollups,
+// usage, per-viewer directory reads, denied calls, actions this version does not know) are newer than an
+// activation, the activation still shows.
+func testPlatformInstallationStatusIgnoresTelemetry(t *testing.T, pg bool) {
+	s, reader, installation := platformLaunchFixture(t, pg)
+	platformGrantLaunchUser(t, s, reader, installation)
+	base := time.Now().UTC().Add(-time.Hour)
+	mustExec(t, s.st, `INSERT INTO audit_log(at,actor,actor_ou,action,target_type,target_id,detail,ip)
+		VALUES(?,'system',0,'app_platform.install_activated','app_platform_installation',?,'{}','')`,
+		base.Format(time.RFC3339), installation)
+	telemetry := []string{
+		"app_platform.proxy_usage", "app_platform.proxy_rollup", "app_platform.machine_read_summary",
+		"app_platform.service_egress_summary", "app_platform.ingress_summary",
+		"app_platform.public_projection_summary", "app_platform.proxy_refused",
+		"app_platform.principal_directory_used", "app_platform.service_egress_denied",
+		"app_platform.service_egress_opened", "app_platform.some_future_action",
+	}
+	for i := 0; i < 60; i++ {
+		mustExec(t, s.st, `INSERT INTO audit_log(at,actor,actor_ou,action,target_type,target_id,detail,ip)
+			VALUES(?,'system',0,?,'app_platform_installation',?,'{}','')`,
+			base.Add(time.Duration(i+1)*time.Second).Format(time.RFC3339), telemetry[i%len(telemetry)], installation)
+	}
+	result, err := s.readPlatformInstallationStatus(context.Background(), reader, installation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activated, activity := 0, 0
+	for _, event := range result.Timeline {
+		switch event.Event {
+		case "activated":
+			activated++
+		case "activity": // what every telemetry action would show as
+			activity++
+		}
+	}
+	if activated != 1 || activity != 0 {
+		t.Fatalf("telemetry rows starved or filled the timeline: %+v", result.Timeline)
+	}
+}
+
+func TestPlatformInstallationStatusIgnoresTelemetrySQLite(t *testing.T) {
+	t.Parallel()
+	testPlatformInstallationStatusIgnoresTelemetry(t, false)
+}
+
+func TestPlatformInstallationStatusIgnoresTelemetryPostgres(t *testing.T) {
+	t.Parallel()
+	testPlatformInstallationStatusIgnoresTelemetry(t, true)
+}
+
 func TestPlatformInstallationStatusHTTPOmitsInternalIdentity(t *testing.T) {
 	t.Parallel()
 	s, mux, reader, installation, cookie := platformHTTPFixture(t)

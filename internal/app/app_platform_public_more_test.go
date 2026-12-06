@@ -227,6 +227,7 @@ func TestPublicSummaryAuditCountsWithoutClientAddresses(t *testing.T) {
 	t.Parallel()
 	eachPlatformDriver(t, func(t *testing.T, pg bool) {
 		e := platformPublicFixture(t, pg)
+		logged := captureTelemetry(e.s)
 		e.enable(t)
 		e.data("status", "")
 		e.data("status", "")
@@ -234,10 +235,11 @@ func TestPublicSummaryAuditCountsWithoutClientAddresses(t *testing.T) {
 		e.data("nope", "")
 		e.get("/public/apps/"+e.id+"/data/status", "203.0.113.77:9", nil)
 		e.s.flushPlatformPublicSummary(e.id)
-		var detail, ip string
-		if err := e.s.st.queryRow(`SELECT detail,ip FROM audit_log WHERE action='app_platform.public_projection_summary' AND target_id=?`, e.id).Scan(&detail, &ip); err != nil {
-			t.Fatal(err)
+		lines := logged.details("public_projection_summary", e.id)
+		if len(lines) != 1 {
+			t.Fatal("one summary line per window", lines)
 		}
+		detail := lines[0]
 		var d struct {
 			Requests, CacheHits, BackendFetches int
 			Refusals                            map[string]int
@@ -250,11 +252,11 @@ func TestPublicSummaryAuditCountsWithoutClientAddresses(t *testing.T) {
 			t.Fatal("summary", detail)
 		}
 		_ = d
-		if ip != "" || strings.Contains(detail, "203.0.113") || strings.Contains(detail, "192.0.2") {
-			t.Fatal("a client address reached the audit", ip, detail)
+		if strings.Contains(detail, "203.0.113") || strings.Contains(detail, "192.0.2") {
+			t.Fatal("a client address reached the log", detail)
 		}
-		if scalar[int](t, e.s.st, `SELECT COUNT(*) FROM audit_log WHERE action='app_platform.public_projection_summary'`) != 1 {
-			t.Fatal("one summary per window")
+		if scalar[int](t, e.s.st, `SELECT COUNT(*) FROM audit_log WHERE action='app_platform.public_projection_summary'`) != 0 {
+			t.Fatal("the summary was written to the audit log")
 		}
 	})
 }

@@ -239,3 +239,7 @@ What shipped, and where it differs from sections 3 to 8. There is no schema chan
   (console detail). Counters before an installation is known share one global bucket.
 - **Console.** The credentials page offers the operation with a route field and shows the endpoint address
   and the signing recipe in the approval step; the settings page has the grant panel.
+
+### Amendment 2026-12-06: the summary is a log line
+
+Telemetry is not an audit record. A per-window traffic summary and a per-refusal report describe volume, not a decision, and one row per installation per window buried the rows an administrator reads the audit log for (the installation status timeline took the newest 21 rows and showed the summaries instead of outcomes). The per-window `app_platform.ingress_summary` is no longer written to `audit_log`; the timer logs one `app-platform telemetry kind=ingress_summary installation=<id> detail=<json>` line per window instead, with the same counts. A request still writes nothing. The binding console's per-endpoint counters are unchanged. Rows written earlier stay until retention removes them; the status timeline skips them.

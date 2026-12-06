@@ -8,9 +8,10 @@ import (
 	"time"
 )
 
-// The administrator's installation settings carry serviceEgress {lastSession,
-// lastSummary}, read from audit_log (doc 174 F9): the last session event (opened
-// or closed) and the last summary row, of that installation only.
+// The administrator's installation settings carry serviceEgress {lastSession}
+// (doc 174 F9): the last session event (opened or closed) of that installation
+// only, read from audit_log. There is no lastSummary: the window summary is a
+// telemetry log line.
 func testPlatformServiceEgressSettings(t *testing.T, pg bool) {
 	s, admin, reader, installation := platformObjectsFixturePG(t, pg)
 	mux := http.NewServeMux()
@@ -31,8 +32,8 @@ func testPlatformServiceEgressSettings(t *testing.T, pg bool) {
 		}
 		return body.ServiceEgress
 	}
-	// Nothing recorded yet: both are present and null.
-	if got := read(); len(got) != 2 || got["lastSession"] != nil || got["lastSummary"] != nil {
+	// Nothing recorded yet: lastSession is present and null, and it is the only field.
+	if got := read(); len(got) != 1 || got["lastSession"] != nil {
 		t.Fatal("empty serviceEgress", got)
 	}
 	// Rows of another installation never show.
@@ -43,9 +44,9 @@ func testPlatformServiceEgressSettings(t *testing.T, pg bool) {
 		detail               map[string]any
 	}{
 		{platformServiceEgressAuditOpened, other, map[string]any{"session_id": "x"}},
-		{platformServiceEgressAuditSummary, other, map[string]any{"session_id": "x"}},
+		{"app_platform.service_egress_summary", other, map[string]any{"session_id": "x"}},
 		{platformServiceEgressAuditOpened, installation, map[string]any{"session_id": "s1", "resources": []string{"network.http"}}},
-		{platformServiceEgressAuditSummary, installation, map[string]any{"session_id": "s1", "counts": map[string]int{"ok": 3}}},
+		{"app_platform.service_egress_summary", installation, map[string]any{"session_id": "s1", "counts": map[string]int{"ok": 3}}},
 		{platformServiceEgressAuditDenied, installation, map[string]any{"method": "GET", "origin": "https://api.example.com", "session_id": "s1"}},
 	} {
 		if err := s.writePlatformServiceEgressAudit(row.action, row.installation, at, row.detail); err != nil {
@@ -54,9 +55,7 @@ func testPlatformServiceEgressSettings(t *testing.T, pg bool) {
 	}
 	got := read()
 	session, _ := got["lastSession"].(map[string]any)
-	summary, _ := got["lastSummary"].(map[string]any)
-	if session == nil || session["event"] != "opened" || session["detail"].(map[string]any)["session_id"] != "s1" ||
-		summary == nil || summary["detail"].(map[string]any)["counts"].(map[string]any)["ok"] != float64(3) {
+	if session == nil || session["event"] != "opened" || session["detail"].(map[string]any)["session_id"] != "s1" {
 		t.Fatal("serviceEgress after opening", got)
 	}
 	if _, err := time.Parse(time.RFC3339, session["at"].(string)); err != nil {
