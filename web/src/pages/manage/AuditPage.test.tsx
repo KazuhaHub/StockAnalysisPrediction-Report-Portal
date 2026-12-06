@@ -138,6 +138,18 @@ describe('AuditPage', () => {
     })
   })
 
+  it('scopes the log to one account from the URL, with a chip to widen it again', async () => {
+    const user = userEvent.setup()
+    mount('/manage/audit?account=alice')
+    await waitFor(() => expect(apiMock.get.mock.calls.some(([u]) => String(u).includes('account=alice'))).toBe(true))
+    // The Export page's filters cannot carry the scope, so Export is off while it is on.
+    expect((screen.getByRole('button', { name: /audit\.export/ }) as HTMLButtonElement).disabled).toBe(true)
+    apiMock.get.mockClear()
+    await user.click(await screen.findByLabelText('Close'))
+    await waitFor(() => expect(apiMock.get).toHaveBeenCalled())
+    expect(apiMock.get.mock.calls.every(([u]) => !String(u).includes('account='))).toBe(true)
+  })
+
   it('links a share link\'s row to that link\'s drawer in the console', async () => {
     apiMock.get.mockResolvedValue({
       ...RESP,

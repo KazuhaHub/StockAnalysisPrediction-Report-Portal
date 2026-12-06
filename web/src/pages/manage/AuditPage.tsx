@@ -49,7 +49,7 @@ type TFunc = Translate
 // the one thing an operator scanning for attacks is looking for — which account somebody tried.
 const PRE_AUTH_ACTIONS = new Set(['auth.login_failed', 'auth.lockout'])
 
-function actorOf(r: AuditEntry, t: TFunc): string {
+export function actorOf(r: AuditEntry, t: TFunc): string {
   if (r.actor) return r.actor
   // The attempted account, which the server records as the target for exactly this reason: an
   // account's timeline is one target filter whether the actor was its holder or nobody.
@@ -141,7 +141,7 @@ function Change({ part, t }: { part: Extract<DetailPart, { kind: 'change' }>; t:
 // The identifier is monospace and dim, the value is not, so a reader's eye lands on the value and
 // an unfamiliar field name costs nothing — which is what lets a field the server adds tomorrow be
 // readable in every language without a translation table nobody would keep up.
-function DetailParts({ parts, full, t }: { parts: DetailPart[]; full?: boolean; t: TFunc }) {
+export function DetailParts({ parts, full, t }: { parts: DetailPart[]; full?: boolean; t: TFunc }) {
   if (parts.length === 0) return <>{'—'}</>
   return (
     <div className={full ? 'rp-audit-detail rp-audit-detail--full' : 'rp-audit-detail'}>
@@ -182,7 +182,7 @@ function DetailParts({ parts, full, t }: { parts: DetailPart[]; full?: boolean; 
 // access changes without reading them. Red is "somebody's access changed or somebody was turned
 // away", orange is "an account or an OU was edited", purple is configuration, blue is a read,
 // green is an ordinary successful sign-in, and everything unlisted is grey.
-const ACTION_COLOR: Record<string, string> = {
+export const ACTION_COLOR: Record<string, string> = {
   'report.read': 'blue',
   'grant.change': 'red',
   'user.change': 'orange',
@@ -403,6 +403,10 @@ export default function AuditPage() {
     return seeded
   })
   const [category, setCategory] = useState<string | undefined>(() => params.get('category') ?? undefined)
+  // `?account=` narrows the log to one account's trail (rows it acted in and rows done to it), which is how an
+  // account's own page hands over to the full log. It is a scope of the page, not a condition: the filter panel
+  // cannot express "actor or target", so it is a removable chip beside the controls.
+  const [account, setAccount] = useState(() => params.get('account') ?? '')
   // Rows expanded in place, below themselves, as Cloudflare's logs do: several can be open at once,
   // to be read side by side, and the list never moves under a dialog.
   // A record that is closing stays mounted until its fold has played (see .rp-expand in index.css).
@@ -430,7 +434,7 @@ export default function AuditPage() {
   // Like Workspace, the log opens on the last seven days. A link that arrives with filters points at
   // specific events, which may be older, so it opens on all time.
   const [range, setRange] = useState<AuditRange>(() =>
-    params.has('action') || params.has('category') || params.has('target_type') || params.has('target_id') ? { preset: 'all' } : { preset: '7d' },
+    params.has('action') || params.has('category') || params.has('account') || params.has('target_type') || params.has('target_id') ? { preset: 'all' } : { preset: '7d' },
   )
   // The one event the log is narrowed to, if any: what the category has to contain.
   const action = conditions.find((c) => c.field === 'action' && c.op === 'is')?.value
@@ -438,7 +442,7 @@ export default function AuditPage() {
   // A preset range ends at the moment the filters were last set, not at each request: every page of
   // one result is then read from the same window, so paging cannot skip or repeat rows at its edge.
   // Changing any filter takes a fresh moment (React's adjust-state-during-render pattern).
-  const filterKey = JSON.stringify([category, conditions, range, q])
+  const filterKey = JSON.stringify([category, conditions, range, q, account])
   const [anchor, setAnchor] = useState(() => ({ key: filterKey, at: new Date() }))
   if (anchor.key !== filterKey) setAnchor({ key: filterKey, at: new Date() })
   // Another page or another filter is another list: what was open on the last one closes.
@@ -456,6 +460,7 @@ export default function AuditPage() {
     qs.set('limit', String(pageSize))
     qs.set('offset', String((page - 1) * pageSize))
     if (category) qs.set('category', category)
+    if (account) qs.set('account', account)
     if (q.trim()) qs.set('q', q.trim())
     api
       .get<AuditResp>(`/api/admin/audit?${qs}`)
@@ -476,7 +481,7 @@ export default function AuditPage() {
         setErr(text)
         setLoading(false)
       })
-  }, [category, conditions, range, anchor, q, page, t, failure])
+  }, [category, conditions, range, anchor, q, account, page, t, failure])
   useEffect(load, [load, retryKey])
 
   // Grouped like the Workspace audit log: an area of the portal, then its events. An older server
@@ -671,7 +676,8 @@ export default function AuditPage() {
   // A category the page cannot resolve yet (before the first answer) has no events to hand over, and
   // an event outside the chosen category shows nothing here: Export must never come out wider than
   // the page, so it waits rather than dropping the category.
-  const exportBlocked = Boolean(category && (!categoryActions || (action && !categoryActions.includes(action))))
+  // The same goes for an account scope, which the Export page's filters cannot carry.
+  const exportBlocked = Boolean(account || (category && (!categoryActions || (action && !categoryActions.includes(action)))))
   const exportButton = (
     <Button
       icon={<ExportOutlined />}
@@ -823,6 +829,15 @@ export default function AuditPage() {
       {/* The filtering controls sit in the body at every width, wrapping as the card narrows, so
           the header never squeezes them; what acts on the results sits with the results. */}
       <div className="rp-audit-toolbar">
+        {account && (
+          <Tag
+            closable
+            onClose={() => { setAccount(''); setPage(1) }}
+            style={{ display: 'inline-flex', alignItems: 'center', marginInlineEnd: 0 }}
+          >
+            {t('audit.accountScope', { name: account })}
+          </Tag>
+        )}
         {categorySelect}
         {filterPanel}
         {timeRange}

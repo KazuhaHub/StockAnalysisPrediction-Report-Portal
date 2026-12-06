@@ -41,6 +41,7 @@ const AdminOverviewPage = lazyRetry(() => import('./pages/manage/AdminOverviewPa
 const LinksPage = lazyRetry(() => import('./pages/manage/LinksPage'))
 const TypesPage = lazyRetry(() => import('./pages/manage/TypesPage'))
 const UsersPage = lazyRetry(() => import('./pages/manage/UsersPage'))
+const UserDetailPage = lazyRetry(() => import('./pages/manage/UserDetailPage'))
 const SSOPage = lazyRetry(() => import('./pages/manage/SSOPage'))
 const SecurityPage = lazyRetry(() => import('./pages/manage/SecurityPage'))
 const VersionsPage = lazyRetry(() => import('./pages/manage/VersionsPage'))
@@ -261,6 +262,7 @@ function AppRoutes() {
           <Route path="versions" element={<VersionsPage />} />
           <Route path="forecast" element={<ForecastPage />} />
           <Route path="users" element={<UsersPage />} />
+          <Route path="users/:username" element={<UserDetailPage />} />
           <Route path="sso" element={<SSOPage />} />
           <Route path="security" element={<SecurityPage />} />
           <Route path="tokens" element={<TokensPage />} />

@@ -80,4 +80,25 @@ describe('AccountSessionsPanel', () => {
     expect(await findFailure('Request failed')).toBeTruthy()
     expect(screen.getByText('198.51.100.2')).toBeTruthy()
   })
+
+  describe("on an administrator's account page", () => {
+    const mountFor = () => render(<App><AccountSessionsPanel account="al ice" /></App>)
+    it("reads and revokes through the named account's admin endpoints", async () => {
+      mountFor()
+      await screen.findByText('198.51.100.2')
+      expect(apiMock.get).toHaveBeenCalledWith('/api/admin/users/al%20ice/sessions')
+      fireEvent.click(screen.getByRole('button', { name: 'sessions.revoke' }))
+      await confirm('sessions.revokeAction')
+      await waitFor(() => expect(apiMock.del).toHaveBeenCalledWith('/api/admin/users/al%20ice/sessions/other'))
+    })
+    it('offers one account-wide sign-out and no "other sessions" choice', async () => {
+      mountFor()
+      await screen.findByText('198.51.100.2')
+      expect(screen.queryByRole('button', { name: 'sessions.logoutOthers' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'sessions.adminLogoutAll' }))
+      await confirm('sessions.adminLogoutAll')
+      await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/api/admin/users/al%20ice/sessions/revoke', { scope: 'all' }))
+      await waitFor(() => expect(apiMock.get).toHaveBeenCalledTimes(2))
+    })
+  })
 })

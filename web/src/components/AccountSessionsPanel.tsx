@@ -13,31 +13,37 @@ import { formatRegion } from '../lib/geo'
 import { notifyError } from '../lib/notify'
 import { LoadingPlaceholder } from './LoadGate'
 
-export default function AccountSessionsPanel() {
+/**
+ * The signed-in user's own sessions. `account` puts the panel on an administrator's account page
+ * instead: the same list, read and revoked through that account's admin endpoints, with one
+ * account-wide sign-out in place of the self-service "other sessions" choice.
+ */
+export default function AccountSessionsPanel({ account }: { account?: string }) {
   const { t, i18n } = useTranslation()
   const { message } = App.useApp()
+  const base = account ? `/api/admin/users/${encodeURIComponent(account)}` : '/api/me'
   const [data, setData] = useState<AccountSessionsResponse | null>(null)
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const { failure, retryKey } = useLoadFailure()
   const load = useCallback(async (opts?: LoadOpts) => {
     try {
-      const result = await api.get<AccountSessionsResponse>('/api/me/sessions')
+      const result = await api.get<AccountSessionsResponse>(`${base}/sessions`)
       setData({ ...result, items: result.items ?? [] })
       setFailed(false)
     } catch (e) {
       // A lost connection is not an answer: the panel keeps its spinner and loads again when it returns.
       if (failure(e, opts) !== null) setFailed(true)
     }
-  }, [failure])
+  }, [failure, base])
   useEffect(() => { void load() }, [load, retryKey])
 
   const revoke = async (idOrScope: string, bulk: boolean) => {
     setBusy(true)
     try {
       const result = bulk
-        ? await api.post<{ signed_out: boolean }>('/api/me/sessions/revoke', { scope: idOrScope })
-        : await api.del<{ signed_out: boolean }>(`/api/me/sessions/${encodeURIComponent(idOrScope)}`)
+        ? await api.post<{ signed_out: boolean }>(`${base}/sessions/revoke`, { scope: idOrScope })
+        : await api.del<{ signed_out: boolean }>(`${base}/sessions/${encodeURIComponent(idOrScope)}`)
       if (result.signed_out) {
         window.location.assign('/login')
         return
@@ -51,13 +57,15 @@ export default function AccountSessionsPanel() {
   const stamp = (value: number) => auditTime(new Date(value * 1000).toISOString(), data?.timezone ?? '').text
   return (
     <Card title={t('sessions.title')} extra={<Button aria-label={t('sessions.refresh')} icon={<ReloadOutlined />} disabled={busy} onClick={() => void load()} />}>
-      <Typography.Paragraph type="secondary">{t('sessions.hint')}</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">{t(account ? 'sessions.adminHint' : 'sessions.hint')}</Typography.Paragraph>
       <Space wrap style={{ marginBottom: 16 }}>
-        <Confirm title={t('sessions.othersConfirm')} onConfirm={() => revoke('others', true)} okText={t('sessions.logoutOthers')}>
-          <Button disabled={busy} loading={busy}>{t('sessions.logoutOthers')}</Button>
-        </Confirm>
-        <Confirm title={t('sessions.allConfirm')} onConfirm={() => revoke('all', true)} okText={t('sessions.logoutAll')}>
-          <Button danger disabled={busy}>{t('sessions.logoutAll')}</Button>
+        {!account && (
+          <Confirm title={t('sessions.othersConfirm')} onConfirm={() => revoke('others', true)} okText={t('sessions.logoutOthers')}>
+            <Button disabled={busy} loading={busy}>{t('sessions.logoutOthers')}</Button>
+          </Confirm>
+        )}
+        <Confirm title={t(account ? 'sessions.adminAllConfirm' : 'sessions.allConfirm')} onConfirm={() => revoke('all', true)} okText={t(account ? 'sessions.adminLogoutAll' : 'sessions.logoutAll')}>
+          <Button danger disabled={busy}>{t(account ? 'sessions.adminLogoutAll' : 'sessions.logoutAll')}</Button>
         </Confirm>
       </Space>
       {failed ? <Alert type="error" showIcon title={t('sessions.loadFailed')} /> : !data ? <LoadingPlaceholder /> : !data.items.length ? <Empty /> : (
