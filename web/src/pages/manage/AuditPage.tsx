@@ -22,7 +22,8 @@ import {
 import type { SelectProps } from 'antd'
 import AuditFilterPanel from './AuditFilterPanel'
 import AuditTimeRange from './AuditTimeRange'
-import { auditExportInput, auditQueryParams, type AuditCondition, type AuditRange } from '../../lib/auditQuery'
+import AuditSourceSwitch from './AuditSourceSwitch'
+import { auditExportInput, auditQueryParams, auditSourceOf, type AuditCondition, type AuditRange, type AuditSource } from '../../lib/auditQuery'
 import type { ColumnsType } from 'antd/es/table'
 import { useTableView } from '../../components/TableView'
 import { ExportOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
@@ -382,8 +383,24 @@ export default function AuditPage() {
   // tablet has about 600px of content for a table that wants 1040, and cards read better there
   // than a table scrolled sideways with the detail column off the edge.
   const mobile = !Grid.useBreakpoint().lg
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
+  // Who wrote the rows, kept in the address (see auditSourceOf for the rule a deep link follows).
+  const source = auditSourceOf(params)
+  const changeSource = (next: AuditSource) => {
+    setParams(
+      (prev) => {
+        const out = new URLSearchParams(prev)
+        // The default is left out of a clean address; on a deep link the default is All, so People
+        // has to be said.
+        out.delete('source')
+        if (auditSourceOf(out) !== next) out.set('source', next)
+        return out
+      },
+      { replace: true },
+    )
+    setPage(1)
+  }
   const [data, setData] = useState<AuditResp | null>(null)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState('')
@@ -438,7 +455,7 @@ export default function AuditPage() {
   // A preset range ends at the moment the filters were last set, not at each request: every page of
   // one result is then read from the same window, so paging cannot skip or repeat rows at its edge.
   // Changing any filter takes a fresh moment (React's adjust-state-during-render pattern).
-  const filterKey = JSON.stringify([category, conditions, range, q])
+  const filterKey = JSON.stringify([category, conditions, range, q, source])
   const [anchor, setAnchor] = useState(() => ({ key: filterKey, at: new Date() }))
   if (anchor.key !== filterKey) setAnchor({ key: filterKey, at: new Date() })
   // Another page or another filter is another list: what was open on the last one closes.
@@ -455,6 +472,7 @@ export default function AuditPage() {
     const qs = auditQueryParams(conditions, range, anchor.at)
     qs.set('limit', String(pageSize))
     qs.set('offset', String((page - 1) * pageSize))
+    qs.set('source', source)
     if (category) qs.set('category', category)
     if (q.trim()) qs.set('q', q.trim())
     api
@@ -476,7 +494,7 @@ export default function AuditPage() {
         setErr(text)
         setLoading(false)
       })
-  }, [category, conditions, range, anchor, q, page, t, failure])
+  }, [category, conditions, range, anchor, q, page, source, t, failure])
   useEffect(load, [load, retryKey])
 
   // Grouped like the Workspace audit log: an area of the portal, then its events. An older server
@@ -676,7 +694,7 @@ export default function AuditPage() {
     <Button
       icon={<ExportOutlined />}
       disabled={exportBlocked}
-      onClick={() => navigate(exportLink('audit', auditFilterToTree({ ...auditExportInput(conditions, range, anchor.at), categoryActions, q })))}
+      onClick={() => navigate(exportLink('audit', auditFilterToTree({ ...auditExportInput(conditions, range, anchor.at, source), categoryActions, q })))}
     >
       {t('audit.export')}
     </Button>
@@ -823,6 +841,7 @@ export default function AuditPage() {
       {/* The filtering controls sit in the body at every width, wrapping as the card narrows, so
           the header never squeezes them; what acts on the results sits with the results. */}
       <div className="rp-audit-toolbar">
+        <AuditSourceSwitch value={source} onChange={changeSource} />
         {categorySelect}
         {filterPanel}
         {timeRange}

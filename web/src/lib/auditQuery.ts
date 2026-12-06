@@ -68,8 +68,43 @@ export function auditQueryParams(conditions: AuditCondition[], range: AuditRange
   return qs
 }
 
-export function auditExportInput(conditions: AuditCondition[], range: AuditRange, now: Date = new Date()): AuditFilterInput {
+// ---------------------------------------------------------------------------------------------
+// The source switch: who wrote the rows.
+
+/** People (everyone but the system actor, the default), the system's own rows, or both. */
+export type AuditSource = 'people' | 'system' | 'all'
+export const AUDIT_SOURCES: AuditSource[] = ['people', 'system', 'all']
+
+// What a link can carry to point at specific rows.
+const LINK_FILTERS = ['action', 'category', 'target_type', 'target_id', 'actor']
+
+/** Whether the address names specific rows (an event, a category, an object, an actor). */
+export function auditLinkCarriesFilter(params: URLSearchParams): boolean {
+  return LINK_FILTERS.some((k) => params.has(k))
+}
+
+/**
+ * The source the address asks for. The rule, in one sentence: the log opens on People, except that a
+ * link which points at specific rows opens on All, because those rows may be ones the system wrote (an
+ * app installation's history, a background egress summary) and a link must show what it points at.
+ * An explicit, valid `?source=` always wins over both.
+ */
+export function auditSourceOf(params: URLSearchParams): AuditSource {
+  const given = params.get('source')
+  if (given && (AUDIT_SOURCES as string[]).includes(given)) return given as AuditSource
+  return auditLinkCarriesFilter(params) ? 'all' : 'people'
+}
+
+export function auditExportInput(
+  conditions: AuditCondition[],
+  range: AuditRange,
+  now: Date = new Date(),
+  source: AuditSource = 'all',
+): AuditFilterInput {
   const out: AuditFilterInput = { ...rangeBounds(range, now) }
+  // Export has no source of its own; the filter turns this into an actor condition, which is how the
+  // page's own switch is defined, so Export keeps exactly the rows the page shows.
+  if (source !== 'all') out.source = source
   // Export reads an open "after" as strictly later than from, where the page reads from-on; closing
   // a preset at now makes it an inclusive between, so Export keeps exactly the rows on the page.
   if (out.from && !out.to) out.to = now.toISOString()

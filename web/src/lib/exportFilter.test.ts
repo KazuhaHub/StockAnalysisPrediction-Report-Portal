@@ -194,6 +194,11 @@ describe('links and URL state', () => {
     )
     expect(auditFilterToTree({})).toEqual(and())
   })
+  it('hands the audit source switch over as an actor condition beside the typed actor', () => {
+    expect(auditFilterToTree({ source: 'people', actor: 'bob' })).toEqual(and(c('actor', 'is', 'bob'), c('actor', 'is_not', 'system')))
+    expect(auditFilterToTree({ source: 'system' })).toEqual(and(c('actor', 'is', 'system')))
+    expect(auditFilterToTree({ source: 'all' })).toEqual(and())
+  })
 })
 
 describe('export request payload', () => {
