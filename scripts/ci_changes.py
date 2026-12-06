@@ -31,7 +31,7 @@ GO_READS = (
 # Go sources that web tests read.
 WEB_READS = (
     'internal/app/export_sources.go',               # web/src/lib/exportFilter.test.ts
-    'internal/appplatform/operation.go',            # web/src/pages/manage/operationSteps.test.ts (via the generated stage contract)
+    'internal/appplatform/operation.go',            # web/src/pages/manage/operationStages.test.ts (via the generated stage contract)
 )
 
 # Go sources the platform lane covers: the platform itself, and the shared core its tests stand on
