@@ -159,13 +159,14 @@ func TestPublicSummariesAreWrittenOnDisableOnTimerAndOnShutdown(t *testing.T) {
 	t.Parallel()
 	eachPlatformDriver(t, func(t *testing.T, pg bool) {
 		e := platformPublicFixture(t, pg)
+		logged := captureTelemetry(e.s)
 		e.enable(t)
 		e.data("status", "")
 		if w := e.disable(t); w.Code != 200 {
 			t.Fatal(w.Code)
 		}
 		count := func() int {
-			return scalar[int](t, e.s.st, `SELECT COUNT(*) FROM audit_log WHERE action='app_platform.public_projection_summary' AND target_id=?`, e.id)
+			return len(logged.details("public_projection_summary", e.id))
 		}
 		if count() != 1 {
 			t.Fatal("disable did not write the open window", count())
@@ -187,9 +188,10 @@ func TestPublicSummariesAreWrittenOnDisableOnTimerAndOnShutdown(t *testing.T) {
 		if count() != 3 {
 			t.Fatal("shutdown did not write the open window", count())
 		}
-		var detail string
-		if err := e.s.st.queryRow(`SELECT detail FROM audit_log WHERE action='app_platform.public_projection_summary' AND target_id=? ORDER BY id DESC LIMIT 1`, e.id).Scan(&detail); err != nil {
-			t.Fatal(err)
+		lines := logged.details("public_projection_summary", e.id)
+		detail := lines[len(lines)-1]
+		if n := scalar[int](t, e.s.st, `SELECT COUNT(*) FROM audit_log WHERE action='app_platform.public_projection_summary'`); n != 0 {
+			t.Fatal("a summary was written to the audit log", n)
 		}
 		if !strings.Contains(detail, `"window_end"`) || strings.Contains(detail, "window_seconds") {
 			t.Fatal(detail)

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"mime"
 	"net/http"
 	"strconv"
@@ -24,6 +23,9 @@ import (
 // writes to the database. Every authentication failure is the same 401 with the same body.
 
 const (
+	// platformIngressAuditSummary is the action of the summary rows an earlier version wrote. Nothing
+	// writes it now (the summary is a telemetry log line); it is kept so the status timeline leaves
+	// the old rows out.
 	platformIngressAuditSummary = "app_platform.ingress_summary"
 	// platformIngressMaxBody is the largest body any route may declare; a request over it is refused
 	// before the route is even looked up.
@@ -64,16 +66,14 @@ func (s *Server) recordPlatformIngress(installation, endpoint, class string) {
 	s.platformIngress.record(installation, endpoint, time.Now(), class)
 }
 
-// writePlatformIngressSummary is the aggregated traffic audit (doc 180 section 5): counts per
-// window and class, never a client address.
+// writePlatformIngressSummary reports the aggregated traffic of a window (doc 180 section 5): counts
+// per window and class, never a client address. It is one telemetry log line, not an audit row.
 func (s *Server) writePlatformIngressSummary(installation string, st *platformIngressStats) {
 	detail, err := json.Marshal(st.detail(time.Now()))
 	if err != nil {
 		return
 	}
-	if _, err := s.st.exec(`INSERT INTO audit_log(at,actor,actor_ou,action,target_type,target_id,detail,ip) VALUES(?,'system',0,?,'app_platform_installation',?,?,'')`, time.Now().UTC().Format(time.RFC3339), platformIngressAuditSummary, installation, string(detail)); err != nil {
-		log.Printf("app-platform ingress audit: %v", err)
-	}
+	s.logPlatformTelemetry("ingress_summary", installation, detail)
 }
 
 // platformIngressSummaryLoop writes each traffic window within a minute of its end. Only this timer

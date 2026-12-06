@@ -723,19 +723,21 @@ func TestIngressBindingReviewAndPolicy(t *testing.T) {
 	})
 }
 
-// Traffic is aggregated, never an address, and only the timer writes it.
+// Traffic is aggregated, never an address, and only the timer reports it. The report is a telemetry log
+// line, not an audit row.
 func TestIngressSummaryIsAggregatedWithoutAnAddress(t *testing.T) {
 	t.Parallel()
 	eachPlatformDriver(t, func(t *testing.T, pg bool) {
 		e := platformIngressFixture(t, pg)
+		logged := captureTelemetry(e.s)
 		e.enable(t)
 		e.bind(t, "api", "heartbeat", ingressSecret("a"))
 		for i := 0; i < 3; i++ {
 			e.send(t, withRemote("203.0.113.9:1234"))
 		}
 		e.send(t, withRemote("203.0.113.9:1234"), func(m *ingressSend) { m.secret = ingressSecret("z") })
-		if n := scalar[int](t, e.s.st, `SELECT COUNT(*) FROM audit_log WHERE action='app_platform.ingress_summary'`); n != 0 {
-			t.Fatal("a request wrote the summary", n)
+		if n := len(logged.details("ingress_summary", e.id)); n != 0 {
+			t.Fatal("a request reported the summary", n)
 		}
 		if c := e.s.platformIngress.counters(e.id, "api"); c == nil || c.Accepted != 3 || c.Refused != 1 {
 			t.Fatalf("counters %+v", c)
@@ -745,15 +747,17 @@ func TestIngressSummaryIsAggregatedWithoutAnAddress(t *testing.T) {
 			t.Fatal("console detail", list, err)
 		}
 		e.s.flushPlatformIngressSummary()
-		var detail string
-		var ip string
-		row := e.s.st.queryRow(`SELECT detail,ip FROM audit_log WHERE action='app_platform.ingress_summary' AND target_id=?`, e.id)
-		if err := row.Scan(&detail, &ip); err != nil {
-			t.Fatal(err)
+		lines := logged.details("ingress_summary", e.id)
+		if len(lines) != 1 {
+			t.Fatal("one summary line per window", lines)
 		}
+		detail := lines[0]
 		var parsed map[string]any
-		if json.Unmarshal([]byte(detail), &parsed) != nil || parsed["accepted"] != float64(3) || parsed["forwarded"] != float64(3) || ip != "" || strings.Contains(detail, "203.0.113") {
-			t.Fatal("summary", detail, ip)
+		if json.Unmarshal([]byte(detail), &parsed) != nil || parsed["accepted"] != float64(3) || parsed["forwarded"] != float64(3) || strings.Contains(detail, "203.0.113") {
+			t.Fatal("summary", detail)
+		}
+		if n := scalar[int](t, e.s.st, `SELECT COUNT(*) FROM audit_log WHERE action='app_platform.ingress_summary'`); n != 0 {
+			t.Fatal("the summary was written to the audit log", n)
 		}
 		if refusals, _ := parsed["refusals"].(map[string]any); refusals["auth"] != float64(1) {
 			t.Fatal("refusals", detail)
