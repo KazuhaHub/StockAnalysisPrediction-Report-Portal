@@ -4738,5 +4738,7 @@
   "share.detail.history": "歷史",
   "share.detail.noHistory": "暫無記錄。",
   "share.detail.openAudit": "在審計日誌中開啟",
-  "share.detail.noUrl": "連結地址無法再次顯示：系統只儲存它的雜湊值。"
+  "share.detail.noUrl": "連結地址無法再次顯示：系統只儲存它的雜湊值。",
+  "share.tab.links": "連結",
+  "share.tab.policy": "策略與限制"
 }
