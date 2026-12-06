@@ -348,6 +348,7 @@ export default function UserDetailPage() {
                 children: (
                   <Space orientation="vertical" size={16} style={{ width: '100%' }}>
                     <AccountSessionsPanel account={u.username} />
+                    <McpAccountAccessPanel account={u.username} />
                     <Card title={t('userDetail.loginHistory')}>
                       <LoginActivityPanel account={u.username} />
                     </Card>
