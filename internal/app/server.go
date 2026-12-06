@@ -164,6 +164,9 @@ type Server struct {
 	chatSeq               int64                                                                      // monotonic in-flight chat-turn id
 	cleanupMu             sync.Mutex                                                                 // serializes a storage-cleanup pass so the scheduled ticker and a manual "clean now" never overlap (ADR 0017)
 	loginThr              *loginThrottle                                                             // per-IP + per-account failed-login rate limiter (brute-force + bcrypt DoS)
+	mcpUse                mcpUseTracker                                                              // per-credential last-use throttle and latest source address (mcp_store.go)
+	mcpRate               rateLimiter                                                                // per-credential call ceiling on /mcp (mcp_server.go)
+	mcpRatePerMin         int                                                                        // per-credential ceiling on /mcp; 0 means the built-in default (mcp_server.go)
 	v1Rate                *rateLimiter                                                               // per-source request ceiling on the machine API (limits.go); off until configured
 	trustedNets           []*net.IPNet                                                               // reverse proxies allowed to supply the client IP chain
 	mermaidCharts         mermaidChartCache                                                          // user-scoped, bounded rendered SVG cache for PDF export (ADR 0020)

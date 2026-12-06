@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,32 @@ import (
 // setMCPEnabled is the portal-wide switch (a meta key). Off, the endpoint answers 404 like any
 // unrouted path.
 const setMCPEnabled = "mcp_enabled"
+
+// mcpTokenRateDefault is how many calls a minute one credential may make. A tool-using assistant bursts a
+// few calls per answer, so 120 leaves an interactive client far from the ceiling while stopping a runaway
+// loop. It is a built-in value, not a setting (config.yaml holds infrastructure only); Server.mcpRatePerMin
+// overrides it in tests.
+const mcpTokenRateDefault = 120
+
+// mcpCrossOrigin refuses a cross-origin request from a browser. Non-browser clients send neither Origin nor
+// Sec-Fetch-Site and pass; the endpoint answers only to a Bearer credential a page cannot attach, and this
+// keeps it that way if a client ever sends one.
+var mcpCrossOrigin = http.NewCrossOriginProtection()
+
+// mcpNoStore forces Cache-Control: no-store on every response, over the SDK's own header.
+type mcpNoStore struct{ http.ResponseWriter }
+
+func (w mcpNoStore) WriteHeader(code int) {
+	w.ResponseWriter.Header().Set("Cache-Control", "no-store")
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w mcpNoStore) Write(b []byte) (int, error) {
+	w.ResponseWriter.Header().Set("Cache-Control", "no-store")
+	return w.ResponseWriter.Write(b)
+}
+
+func (w mcpNoStore) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // mcpBodyLimit caps one request body. A tool call carries a few short strings.
 const mcpBodyLimit = 64 << 10
@@ -63,8 +90,13 @@ func (s *Server) mcpEndpoint() http.HandlerFunc {
 		MaxRequestBodyBytes:        mcpBodyLimit,
 	})
 	return func(w http.ResponseWriter, r *http.Request) {
+		w = mcpNoStore{w}
 		if !s.mcpEnabled() {
 			v1err(w, http.StatusNotFound, "not_found", "no such endpoint: "+r.URL.Path)
+			return
+		}
+		if err := mcpCrossOrigin.Check(r); err != nil {
+			jsonErrorCode(w, http.StatusForbidden, "cross_origin", "cross-origin browser requests are not accepted here")
 			return
 		}
 		if r.Method != http.MethodPost {
@@ -122,6 +154,17 @@ func (s *Server) mcpAuthenticate(w http.ResponseWriter, r *http.Request) (*mcpCa
 		mcpChallenge(w, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
 		return nil, false
 	}
+	// The credential's own ceiling, after the credential is known to be a live one: a flood of unknown tokens
+	// is the per-source ceiling's business, and this one is for a credential that is working too hard.
+	limit := s.mcpRatePerMin
+	if limit <= 0 {
+		limit = mcpTokenRateDefault
+	}
+	if !s.mcpRate.allow("tok:"+strconv.FormatInt(tok.ID, 10), limit, time.Minute, now) {
+		w.Header().Set("Retry-After", "60")
+		jsonErrorCode(w, http.StatusTooManyRequests, "rate_limited", "too many calls for this access token, retry shortly")
+		return nil, false
+	}
 	u := s.st.GetUser(tok.Username)
 	if u == nil || !u.Active || s.accountExpired(u) {
 		mcpChallenge(w, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
@@ -148,7 +191,7 @@ func (s *Server) mcpAuthenticate(w http.ResponseWriter, r *http.Request) (*mcpCa
 		mcpChallenge(w, http.StatusForbidden, "mcp_off", "insufficient_scope", "MCP access is not enabled for this account")
 		return nil, false
 	}
-	s.st.TouchAccountToken(tok, now, s.auditIP(r))
+	s.mcpTouch(tok, now, s.auditIP(r))
 	return &mcpCaller{user: u.Username, level: level, tokenID: tok.ID, req: r}, true
 }
 
@@ -201,4 +244,12 @@ func (s *Server) mcpServerFor(c *mcpCaller) *mcp.Server {
 		}
 	}
 	return srv
+}
+
+// mcpTouch records a credential's use: the row is written at most once a minute per credential, with the
+// latest source address seen since the previous write.
+func (s *Server) mcpTouch(t *AccountToken, now time.Time, ip string) {
+	if ip, due := s.mcpUse.due(t.ID, now, ip); due {
+		s.st.TouchAccountTokenAt(t.ID, now, ip)
+	}
 }

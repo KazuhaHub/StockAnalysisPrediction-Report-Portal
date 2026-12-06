@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"slices"
@@ -84,6 +85,11 @@ type mcpTokenInput struct {
 // Creates a personal access token for the signed-in account and returns its value, once. The level may not
 // exceed what the account's OU grants now, and the lifetime may not exceed the OU's longest.
 func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user string) {
+	// A new credential outlives the session that asked for it, so it asks for the same re-proof as
+	// registering a passkey or enrolling a second factor.
+	if !s.requireStepUp(w, r, user) {
+		return
+	}
 	var in mcpTokenInput
 	if err := readJSON(r, &in); err != nil {
 		mcpRefusal(w, http.StatusBadRequest, "bad_request")
@@ -129,16 +135,6 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 	now := time.Now()
-	live, err := s.st.CountLiveAccountTokens(user, now)
-	if err != nil {
-		log.Printf("mcp token create: %v", err)
-		jsonError(w, http.StatusInternalServerError, "database error")
-		return
-	}
-	if live >= mcpLiveTokensMax {
-		mcpRefusal(w, http.StatusConflict, "mcp_too_many_tokens")
-		return
-	}
 	raw, hash, prefix, err := newMCPToken()
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, "could not create token")
@@ -146,7 +142,11 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 	}
 	tok := AccountToken{Username: user, Name: name, Kind: mcpKindPersonal, Prefix: prefix, Level: level,
 		CreatedAt: mcpInstant(now), ExpiresAt: mcpInstant(now.Add(time.Duration(days) * 24 * time.Hour))}
-	id, err := s.st.CreateAccountToken(tok, hash)
+	id, err := s.st.CreateAccountTokenCapped(tok, hash, now, mcpLiveTokensMax)
+	if errors.Is(err, errMCPTokenCap) {
+		mcpRefusal(w, http.StatusConflict, "mcp_too_many_tokens")
+		return
+	}
 	if err != nil {
 		log.Printf("mcp token create: %v", err)
 		jsonError(w, http.StatusInternalServerError, "could not create token")
@@ -337,13 +337,13 @@ func (s *Server) apiAdminMCPTokens(w http.ResponseWriter, r *http.Request, _ str
 // ---------- the OU policy ----------
 
 type mcpPolicyEntry struct {
-	ID            int64                  `json:"id"`
-	Name          string                 `json:"name"`
-	ParentID      int64                  `json:"parent_id"`
-	IsDefault     bool                   `json:"is_default"`
-	Access        ouPolicyResult[string] `json:"access"`
-	TokenMaxDays  ouPolicyResult[int]    `json:"token_max_days"`
-	LiveTokens    int                    `json:"live_tokens"`
+	ID           int64                  `json:"id"`
+	Name         string                 `json:"name"`
+	ParentID     int64                  `json:"parent_id"`
+	IsDefault    bool                   `json:"is_default"`
+	Access       ouPolicyResult[string] `json:"access"`
+	TokenMaxDays ouPolicyResult[int]    `json:"token_max_days"`
+	LiveTokens   int                    `json:"live_tokens"`
 }
 
 // mcpPolicyEntries lists every unit with its resolved values. A unit whose chain cannot be resolved is
@@ -607,4 +607,30 @@ func (s *Server) apiAdminMCPSettingsSave(w http.ResponseWriter, r *http.Request,
 			map[string]any{"field": setMCPEnabled, "from": from, "to": *in.Enabled})
 	}
 	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "path": "/mcp"})
+}
+
+// revokeMCPTokensOf ends every live MCP credential of an account because the secret it was issued under is
+// gone (a password change, reset or set, or a cut SSO binding), or for any other reason that is not the
+// holder's or an administrator's own revocation. Each revocation is audited as the system with the reason.
+// A failure is returned: the caller must not report the change as complete while a credential still works.
+func (s *Server) revokeMCPTokensOf(r *http.Request, username, reason string) error {
+	toks, err := s.st.ListAccountTokens(username)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	for _, t := range toks {
+		if t.RevokedAt != "" {
+			continue
+		}
+		done, err := s.st.RevokeAccountToken(t.ID, "system", now)
+		if err != nil {
+			return err
+		}
+		if done {
+			s.recordChange(r, "system", AuditMCPTokenRevoke, "mcp_token", itoa64(t.ID),
+				map[string]any{"by": "system", "reason": reason, "holder": username, "name": t.Name, "level": t.Level})
+		}
+	}
+	return nil
 }

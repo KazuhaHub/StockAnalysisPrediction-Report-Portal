@@ -199,17 +199,20 @@ func verifyAccountTokensShape(e migExec) error {
 	for name := range want {
 		return fmt.Errorf("account_tokens.%s is missing", name)
 	}
-	unique := `SELECT COUNT(*) FROM pragma_index_list('account_tokens') WHERE name='idx_account_tokens_hash' AND "unique"=1`
+	unique := `SELECT COUNT(*) FROM pragma_index_list('account_tokens') l
+		WHERE l.name='idx_account_tokens_hash' AND l."unique"=1
+		AND (SELECT COUNT(*) FROM pragma_index_info('idx_account_tokens_hash'))=1
+		AND (SELECT name FROM pragma_index_info('idx_account_tokens_hash'))='token_hash'`
 	if e.s.driver == "postgres" {
 		unique = `SELECT COUNT(*) FROM pg_indexes WHERE schemaname='public' AND tablename='account_tokens'
-			AND indexname='idx_account_tokens_hash' AND indexdef LIKE 'CREATE UNIQUE INDEX%'`
+			AND indexname='idx_account_tokens_hash' AND indexdef LIKE 'CREATE UNIQUE INDEX%' AND indexdef LIKE '%(token_hash)%'`
 	}
 	var n int
 	if err := e.queryRow(unique).Scan(&n); err != nil {
 		return err
 	}
 	if n != 1 {
-		return fmt.Errorf("idx_account_tokens_hash is not a unique index")
+		return fmt.Errorf("idx_account_tokens_hash is not a unique index on token_hash")
 	}
 	return nil
 }

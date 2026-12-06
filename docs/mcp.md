@@ -32,7 +32,10 @@ account cannot read is reported as "not found". Result sizes are capped (search 
 
 ## Create a token
 
-A signed-in user creates a personal token with `POST /api/me/mcp/tokens`:
+A signed-in user creates a personal token with `POST /api/me/mcp/tokens`. Creating a token is a
+credential change, so it asks for the same re-proof as registering a passkey: send the account password
+(or a current second-factor code) in the `X-Step-Up-Proof` header, or complete the step-up with the
+identity provider first. An account may hold at most 20 live tokens.
 
 ```json
 {"name": "laptop", "level": "read", "days": 30}
@@ -42,6 +45,11 @@ The response carries the token once, in the form `rpm_...`. The portal stores on
 token cannot be shown again; revoke it (`DELETE /api/me/mcp/tokens/{id}`) and create another.
 `GET /api/me/mcp/tokens` lists the account's tokens and when each was last used. Administrators can
 list and revoke the tokens of any account but never see a token value.
+
+Tokens end with the secret they were issued under. Changing, resetting or setting the account's password,
+and unlinking its SSO identity, revoke all of its tokens (recorded in the audit log as done by the
+system, with the reason). Signing out everywhere does not: tokens are not sessions and are revoked on their
+own. Restoring a backup revokes every token.
 
 A token is checked again on every call. It stops working when it is revoked or expires, when the
 account is disabled or expired, or when the account's unit no longer allows MCP. The level in force is
@@ -70,6 +78,12 @@ Cursor (`~/.cursor/mcp.json`):
   }
 }
 ```
+
+## Limits
+
+Each token may make 120 calls a minute (a built-in value), on top of the per-source request ceiling the
+machine API has. A browser page on another origin is refused with 403: the endpoint is for clients that
+send the header themselves. `last used` on a token is updated at most once a minute.
 
 A reverse proxy in front of the portal must pass the `Authorization` header through and must not
 buffer or rewrite the response body.

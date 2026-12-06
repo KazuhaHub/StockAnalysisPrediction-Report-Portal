@@ -21,35 +21,35 @@ func TestMCPTokenCreationFollowsTheOUPolicy(t *testing.T) {
 	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
 		// With the unit off, nobody can create a token.
 		e.setUnit(mcpLevelOff, 30)
-		wantCode(t, e.do("alice", "POST", "/api/me/mcp/tokens", `{"name":"x","level":"read","days":5}`), 403, "mcp_off")
+		wantCode(t, e.create("alice", `{"name":"x","level":"read","days":5}`), 403, "mcp_off")
 		// Inheriting the root (off) is the same refusal.
 		e.setUnit(nil, nil)
-		wantCode(t, e.do("alice", "POST", "/api/me/mcp/tokens", `{"name":"x","level":"read","days":5}`), 403, "mcp_off")
+		wantCode(t, e.create("alice", `{"name":"x","level":"read","days":5}`), 403, "mcp_off")
 
 		// A unit at `read` lets its members create read tokens, not account ones.
 		e.setUnit(mcpLevelRead, 30)
-		w := e.do("alice", "POST", "/api/me/mcp/tokens", `{"name":"laptop","level":"read","days":5}`)
+		w := e.create("alice", `{"name":"laptop","level":"read","days":5}`)
 		wantCode(t, w, 200, "")
-		wantCode(t, e.do("alice", "POST", "/api/me/mcp/tokens", `{"name":"x","level":"account","days":5}`), 403, "mcp_level_over_policy")
-		wantCode(t, e.do("alice", "POST", "/api/me/mcp/tokens", `{"name":"x","level":"admin","days":5}`), 400, "mcp_level_value")
+		wantCode(t, e.create("alice", `{"name":"x","level":"account","days":5}`), 403, "mcp_level_over_policy")
+		wantCode(t, e.create("alice", `{"name":"x","level":"admin","days":5}`), 400, "mcp_level_value")
 
 		// At `account` both are allowed.
 		e.setUnit(mcpLevelAccount, 30)
-		wantCode(t, e.do("alice", "POST", "/api/me/mcp/tokens", `{"name":"y","level":"account","days":5}`), 200, "")
+		wantCode(t, e.create("alice", `{"name":"y","level":"account","days":5}`), 200, "")
 	})
 }
 
 func TestMCPTokenLifetimeAboveTheOUMaximumIsRefused(t *testing.T) {
 	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
 		e.setUnit(mcpLevelRead, 30)
-		w := e.do("alice", "POST", "/api/me/mcp/tokens", `{"name":"x","level":"read","days":31}`)
+		w := e.create("alice", `{"name":"x","level":"read","days":31}`)
 		wantCode(t, w, 400, "mcp_days_over_policy")
 		if got := decodeMap(t, w)["max_days"]; got != float64(30) {
 			t.Errorf("max_days = %v, want the OU's 30", got)
 		}
-		wantCode(t, e.do("alice", "POST", "/api/me/mcp/tokens", `{"name":"x","level":"read","days":0}`), 400, "mcp_days_range")
-		wantCode(t, e.do("alice", "POST", "/api/me/mcp/tokens", `{"name":"x","level":"read","days":366}`), 400, "mcp_days_range")
-		ok := e.do("alice", "POST", "/api/me/mcp/tokens", `{"name":"x","level":"read","days":30}`)
+		wantCode(t, e.create("alice", `{"name":"x","level":"read","days":0}`), 400, "mcp_days_range")
+		wantCode(t, e.create("alice", `{"name":"x","level":"read","days":366}`), 400, "mcp_days_range")
+		ok := e.create("alice", `{"name":"x","level":"read","days":30}`)
 		wantCode(t, ok, 200, "")
 		item := decodeMap(t, ok)["item"].(map[string]any)
 		exp, err := time.Parse(time.RFC3339, item["expires_at"].(string))
@@ -58,7 +58,7 @@ func TestMCPTokenLifetimeAboveTheOUMaximumIsRefused(t *testing.T) {
 		}
 		// An unnamed lifetime is the shorter of 30 days and the OU's maximum.
 		e.setUnit(mcpLevelRead, 7)
-		d := decodeMap(t, e.do("alice", "POST", "/api/me/mcp/tokens", `{"name":"d","level":"read"}`))["item"].(map[string]any)
+		d := decodeMap(t, e.create("alice", `{"name":"d","level":"read"}`))["item"].(map[string]any)
 		exp, _ = time.Parse(time.RFC3339, d["expires_at"].(string))
 		if time.Until(exp) > 7*24*time.Hour+time.Minute {
 			t.Errorf("default lifetime %v exceeds the OU's 7 days", d["expires_at"])
@@ -68,7 +68,7 @@ func TestMCPTokenLifetimeAboveTheOUMaximumIsRefused(t *testing.T) {
 
 func TestMCPTokenValueIsShownOnceAndStoredOnlyAsAHash(t *testing.T) {
 	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
-		w := e.do("alice", "POST", "/api/me/mcp/tokens", `{"name":"laptop","level":"read","days":5}`)
+		w := e.create("alice", `{"name":"laptop","level":"read","days":5}`)
 		wantCode(t, w, 200, "")
 		if w.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("Cache-Control = %q on a response carrying a credential", w.Header().Get("Cache-Control"))
@@ -118,16 +118,16 @@ func TestMCPTokenNameAndCap(t *testing.T) {
 	e := newMCPEnv(t)
 	for _, body := range []string{`{"name":"","level":"read","days":5}`, `{"name":"   ","level":"read","days":5}`,
 		`{"name":"` + strings.Repeat("a", 81) + `","level":"read","days":5}`, `not json`} {
-		if w := e.do("alice", "POST", "/api/me/mcp/tokens", body); w.Code != 400 {
+		if w := e.create("alice", body); w.Code != 400 {
 			t.Errorf("%q: %d, want 400", body, w.Code)
 		}
 	}
 	for i := 0; i < mcpLiveTokensMax; i++ {
-		wantCode(t, e.do("alice", "POST", "/api/me/mcp/tokens", fmt.Sprintf(`{"name":"t%d","level":"read","days":5}`, i)), 200, "")
+		wantCode(t, e.create("alice", fmt.Sprintf(`{"name":"t%d","level":"read","days":5}`, i)), 200, "")
 	}
-	wantCode(t, e.do("alice", "POST", "/api/me/mcp/tokens", `{"name":"one too many","level":"read","days":5}`), 409, "mcp_too_many_tokens")
+	wantCode(t, e.create("alice", `{"name":"one too many","level":"read","days":5}`), 409, "mcp_too_many_tokens")
 	// The cap counts live credentials: another account is unaffected.
-	wantCode(t, e.do("bob", "POST", "/api/me/mcp/tokens", `{"name":"b","level":"read","days":5}`), 200, "")
+	wantCode(t, e.create("bob", `{"name":"b","level":"read","days":5}`), 200, "")
 }
 
 func TestMCPOwnerRevokesOnlyOwnTokens(t *testing.T) {

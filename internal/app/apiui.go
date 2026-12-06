@@ -1284,7 +1284,8 @@ func (s *Server) apiUserSave(w http.ResponseWriter, r *http.Request, user string
 	}
 	var in ouAccountPatch
 	readJSON(r, &in)
-	if pw := in.Password; pw != "" {
+	pw := in.Password
+	if pw != "" {
 		if err := validateNewPassword(pw); err != nil {
 			jsonError(w, http.StatusBadRequest, err.Error())
 			return
@@ -1311,6 +1312,13 @@ func (s *Server) apiUserSave(w http.ResponseWriter, r *http.Request, user string
 	}
 	for _, detail := range changes {
 		s.recordChange(r, user, AuditUserChange, "user", name, detail)
+	}
+	if pw != "" {
+		if err := s.revokeMCPTokensOf(r, name, "password_set"); err != nil {
+			log.Printf("mcp: revoke credentials of %s after an administrator set the password: %v", name, err)
+			jsonError(w, http.StatusInternalServerError, "the password was set but the account's access tokens could not be revoked; revoke them from its page")
+			return
+		}
 	}
 	writeJSON(w, okJSON)
 }

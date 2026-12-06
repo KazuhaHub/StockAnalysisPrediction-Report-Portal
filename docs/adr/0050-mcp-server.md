@@ -176,15 +176,53 @@ OU policy page never depends on MCP, so nobody locks themselves out.
 
 ### Audit and limits
 
-Reads are not audited row by row, as `GET /api/v1/*` reads are not; the credential's
-`last_used_at` is updated. Audited: creating, revoking and expiring a credential, an OAuth consent,
-and every change to the OU policy. Each write tool, once one exists, is audited exactly as the same
-action is in the browser, with the credential named in the row.
+Reads are not audited row by row, as `GET /api/v1/*` reads are not, with one exception: `get_report`
+writes the same `report.read` row the browser writes when a report body is opened (once per read, on the
+first page, not once per page), because the body is what an auditor asks about. The credential's
+`last_used_at` is updated, at most once a minute per credential; the latest source address seen inside
+that minute is kept in memory and is what the next write records, so a client that changes address on
+every call cannot turn the update into a write per call.
+
+Audited: creating and revoking a credential (including a revocation by the system, below), an OAuth
+consent, and every change to the OU policy. **Expiry is not audited**: it is the passage of time, not an
+act, and the credential keeps showing its `expires_at` and an "expired" status until the 30-day cleanup.
+Each write tool, once one exists, is audited exactly as the same action is in the browser, with the
+credential named in the row.
+
+Limits on `/mcp`: the per-source ceiling of `/api/v1/*`, applied before authentication, and a ceiling of
+120 calls a minute per credential, applied after it (a fixed built-in default, not a setting). A
+cross-origin browser request is refused with 403 (`http.CrossOriginProtection`, which lets requests with
+no `Origin` and no `Sec-Fetch-Site`, that is every non-browser client, through): the endpoint answers
+only to a Bearer credential a page cannot attach, and this keeps it that way if a client ever sends one.
+
+### Credential lifecycle (review of phase 1, 2026-12-06)
+
+- **Creating a token asks for step-up**, like registering a passkey or enrolling TOTP
+  (`requireStepUp`): a stolen session cookie must not buy a credential that outlives the session.
+  Listing and revoking need no proof, since ending access is always allowed.
+- **A credential is issued under a secret and ends with it.** Changing the password (own change, reset
+  by e-mail link, or set by an administrator) and cutting the account's SSO binding revoke every MCP
+  credential of the account, each with an audit row by the system naming the reason (`password_change`,
+  `password_reset`, `password_set`, `identity_unlinked`). **Signing out everywhere does not touch
+  credentials**: they are not sessions, they are listed on the account's page and revocable one by one
+  or all at once, and ending them as a side effect would break an assistant the person still wants.
+- **A restore revokes every credential.** A backup cannot know which tokens were revoked after it was
+  taken, and the audit rows that would say so are replaced by the restore, so none may come back live.
+  Every credential that is not already revoked is revoked on the restore's transaction, revoked by
+  `restore`, with one `mcp_token.revoke` row per token (`{"by":"restore"}`), exactly as share links are
+  (ADR 0049). The rows stay, so the account page shows what ended and why.
+- **The live-token cap is enforced where the row is written** (count and insert in one transaction), so
+  concurrent creations cannot exceed it.
 
 A portal-wide switch (a DB setting) turns `/mcp` on or off for everyone.
 It is **off** by default; when off, `/mcp` and the OAuth endpoints answer 404 like any unrouted path.
 
 ### Administration
+
+Phase 1 ships the endpoint, the tools and the administration **API** only. The phase-1 UI (the "My
+account" token section, the OU policy fields, the portal-wide MCP page and the user page section below)
+ships in a follow-up PR; until then the same operations are available through the endpoints under
+`/api/me/mcp/*` and `/api/admin/mcp/*`, which is also what `scripts/e2e_check.py` drives.
 
 MCP is managed in three places, each where the thing it governs already lives:
 
@@ -239,8 +277,9 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
 
 ## Tests (each must fail before the code exists)
 
-1. Without credentials `POST /mcp` answers 401 with the MCP authorization challenge header, never the
-   SPA; `GET /mcp` answers 405; with the portal-wide switch off both answer 404. Fails open if any of
+1. Without credentials `POST /mcp` answers 401 with a `WWW-Authenticate: Bearer` challenge (the
+   `resource_metadata` parameter of the authorization specification arrives with phase 3, which is what
+   publishes the metadata it points at), never the SPA; `GET /mcp` answers 405; with the portal-wide switch off both answer 404. Fails open if any of
    these answers 200.
 2. `tools/list` for a `read` credential returns exactly the five read tools, each with a strict input
    schema; a write tool appearing for a `read` credential fails the test (fails closed when write

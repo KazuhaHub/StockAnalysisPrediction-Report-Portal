@@ -366,11 +366,11 @@ func TestMCPOUPolicyLifecycle(t *testing.T) {
 		child := seedOU(t, st, 0, nil)
 		e.addReader("dana", child)
 		// The child inherits the Default OU, which is off.
-		wantCode(t, e.do("dana", "POST", "/api/me/mcp/tokens", `{"name":"x","level":"read","days":5}`), 403, "mcp_off")
+		wantCode(t, e.create("dana", `{"name":"x","level":"read","days":5}`), 403, "mcp_off")
 
 		e.setOU(child, mcpLevelRead, 30)
 		readTok := e.mint("dana", "read", 5)
-		wantCode(t, e.do("dana", "POST", "/api/me/mcp/tokens", `{"name":"x","level":"account","days":5}`), 403, "mcp_level_over_policy")
+		wantCode(t, e.create("dana", `{"name":"x","level":"account","days":5}`), 403, "mcp_level_over_policy")
 		if n := len(e.toolNames(readTok)); n != 5 {
 			t.Fatalf("a read credential in a read OU sees %d tools", n)
 		}
@@ -493,8 +493,14 @@ func TestMCPCredentialLastUseIsRecorded(t *testing.T) {
 	if got.LastUsedAt == "" || got.LastUsedIP != "192.0.2.1" {
 		t.Fatalf("last use = %q from %q", got.LastUsedAt, got.LastUsedIP)
 	}
-	// A refused call does not count as a use.
-	wantCode(t, e.rpc("rpm_nope", "tools/list", nil), 401, "")
+	// A refused call does not count as a use: a real credential whose OU has turned MCP off is refused
+	// after it has been found, and must leave its last use where it was.
+	before := e.s.st.ListAccountTokensOf(t, "alice")[0].LastUsedAt
+	e.setUnit(mcpLevelOff, 30)
+	wantCode(t, e.rpc(tok, "tools/list", nil), 403, "mcp_off")
+	if got := e.s.st.ListAccountTokensOf(t, "alice")[0]; got.LastUsedAt != before || got.LastUsedIP != "192.0.2.1" {
+		t.Fatalf("a refused call changed the last use: %q -> %+v", before, got)
+	}
 }
 
 // 10. A result over the size cap is paged, and the pages joined equal the report body.
@@ -641,7 +647,7 @@ func TestMCPEndpointIsNotCompressedAndIsNotCached(t *testing.T) {
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
 		t.Fatalf("Content-Type = %q: the server must answer one JSON body, never an event stream", ct)
 	}
-	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") && !strings.Contains(cc, "no-cache") {
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
 		t.Errorf("Cache-Control = %q", rec.Header().Get("Cache-Control"))
 	}
 	if rec.Header().Get("Mcp-Session-Id") != "" {

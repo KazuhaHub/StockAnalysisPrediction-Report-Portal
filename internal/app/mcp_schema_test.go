@@ -205,9 +205,74 @@ func TestMCPBackupRoundTripKeepsCredentialsAndPolicy(t *testing.T) {
 	if _, err := dst.restoreFrom(bytes.NewReader(dump), true); err != nil {
 		t.Fatal(err)
 	}
+	// The credential row survives, ended: a backup cannot know which tokens were revoked after it was
+	// taken, so none of them is live afterwards (ADR 0050, the same rule as share links).
 	tok, err := dst.AccountTokenByHash(tokenDigest(raw))
 	if err != nil || tok == nil || tok.Username != "alice" || tok.Level != mcpLevelRead {
 		t.Fatalf("the credential did not round-trip: %+v %v", tok, err)
+	}
+	if tok.Status(time.Now()) != "revoked" || tok.RevokedBy != "restore" {
+		t.Fatalf("a restored credential is %q (revoked by %q), want revoked by restore", tok.Status(time.Now()), tok.RevokedBy)
+	}
+	if n := scalar[int](t, dst, `SELECT COUNT(*) FROM audit_log WHERE action=? AND actor='system' AND target_id=? AND detail LIKE '%"by":"restore"%'`,
+		AuditMCPTokenRevoke, itoa64(tok.ID)); n != 1 {
+		t.Fatalf("%d restore audit rows for the revoked credential, want 1", n)
+	}
+	// The policy is carried over untouched.
+	if p := scalar[string](t, dst, `SELECT mcp_access FROM user_groups WHERE id=?`, e.ou); p != mcpLevelAccount {
+		t.Fatalf("restored OU level = %q", p)
+	}
+}
+
+// A credential that was already revoked before the dump is not revoked or audited a second time.
+func TestMCPRestoreLeavesEndedCredentialsAlone(t *testing.T) {
+	t.Parallel()
+	e := newMCPEnv(t)
+	e.mint("alice", mcpLevelRead, 10)
+	raw := e.mint("alice", mcpLevelRead, 10)
+	tok, _ := e.s.st.AccountTokenByHash(tokenDigest(raw))
+	if _, err := e.s.st.RevokeAccountToken(tok.ID, "alice", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	dump := dumpOf(t, e.s.st)
+	dst := newTestStore(t)
+	if _, err := dst.restoreFrom(bytes.NewReader(dump), true); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := dst.AccountTokenByHash(tokenDigest(raw))
+	if got.RevokedBy != "alice" {
+		t.Fatalf("an owner's revocation was overwritten: %+v", got)
+	}
+	if n := scalar[int](t, dst, `SELECT COUNT(*) FROM audit_log WHERE action=? AND detail LIKE '%"by":"restore"%'`, AuditMCPTokenRevoke); n != 1 {
+		t.Fatalf("%d restore audit rows, want exactly one (for the token that was live)", n)
+	}
+}
+
+// The unique token index must be on token_hash: a unique index named the same over another column
+// would pass a name-only check and let two credentials answer to one token.
+func TestMCPVerifyChecksTheIndexColumn(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	m := migration0027()
+	mustExec(t, st, `DROP INDEX idx_account_tokens_hash`)
+	mustExec(t, st, `CREATE UNIQUE INDEX idx_account_tokens_hash ON account_tokens(username)`)
+	if err := m.verify(st.poolExec()); err == nil {
+		t.Fatal("a unique index over the wrong column was accepted")
+	}
+}
+
+func TestPostgresMCPVerifyChecksTheIndexColumn(t *testing.T) {
+	// Not parallel: it rebuilds the shared table's index.
+	st := pgStore(t)
+	m := migration0027()
+	mustExec(t, st, `DROP INDEX IF EXISTS idx_account_tokens_hash`)
+	mustExec(t, st, `CREATE UNIQUE INDEX idx_account_tokens_hash ON account_tokens(username)`)
+	defer func() {
+		mustExec(t, st, `DROP INDEX IF EXISTS idx_account_tokens_hash`)
+		mustExec(t, st, `CREATE UNIQUE INDEX idx_account_tokens_hash ON account_tokens(token_hash)`)
+	}()
+	if err := m.verify(st.poolExec()); err == nil {
+		t.Fatal("a unique index over the wrong column was accepted")
 	}
 }
 

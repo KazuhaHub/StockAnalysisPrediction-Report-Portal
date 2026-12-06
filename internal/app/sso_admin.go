@@ -558,6 +558,12 @@ func (s *Server) apiAdminUserUnlink(w http.ResponseWriter, r *http.Request, user
 	// keep a live session on an account they can no longer prove they own.
 	s.st.SetUserSource(name, "local", "")
 	s.st.BumpSessionRev(name)
+	// MCP credentials were issued to the person the identity provider vouched for (ADR 0050).
+	if err := s.revokeMCPTokensOf(r, name, "identity_unlinked"); err != nil {
+		log.Printf("mcp: revoke credentials of %s after unlinking: %v", name, err)
+		jsonError(w, http.StatusInternalServerError, "the binding was cut but the account's access tokens could not be revoked; revoke them from its page")
+		return
+	}
 	// An administrator acting on somebody else's account, so the actor and the target differ — and
 	// the target is the account, so it lands on that account's timeline next to its sign-ins.
 	s.recordChange(r, user, AuditIdentityUnlink, "user", name,

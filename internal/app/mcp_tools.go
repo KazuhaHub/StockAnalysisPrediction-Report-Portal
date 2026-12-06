@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"sync"
@@ -202,12 +203,12 @@ func (s *Server) mcpSearchReports(c *mcpCaller) mcp.ToolHandlerFor[mcpSearchIn, 
 		limit = min(limit, mcpSearchMaxLimit)
 		offset := max(in.Offset, 0)
 		reps, total, err := s.st.QueryReports(ReportQuery{Symbol: in.Symbol, Q: in.Query, Kind: in.Kind, RType: in.Type,
-			Since: in.Since, Until: in.Until, Limit: limit, Offset: offset}, s.viewerScope(c.user))
+			Since: in.Since, Until: in.Until, Limit: limit, Offset: offset, ExcludeInternal: true}, s.viewerScope(c.user))
 		if err != nil {
 			return nil, mcpSearchOut{}, errors.New("the search could not be run, try again")
 		}
 		out := mcpSearchOut{Items: []mcpReportRef{}, Total: total, Offset: offset}
-		for _, r := range dropInternal(reps) {
+		for _, r := range reps {
 			out.Items = append(out.Items, s.mcpRef(r))
 		}
 		out.HasMore = offset+len(reps) < total
@@ -390,7 +391,12 @@ func (s *Server) mcpFindSymbol(c *mcpCaller) mcp.ToolHandlerFor[mcpFindSymbolIn,
 		}
 		limit = min(limit, mcpSymbolMaxLimit)
 		out := mcpFindSymbolOut{Items: []mcpSymbolRef{}}
-		for _, si := range s.st.ListSymbols(q, limit, s.viewerScope(c.user)) {
+		syms, err := s.st.ListSymbolsErr(q, limit, s.viewerScope(c.user))
+		if err != nil {
+			log.Printf("mcp: find_symbol: %v", err)
+			return nil, mcpFindSymbolOut{}, errors.New("the symbol lookup could not be run, try again")
+		}
+		for _, si := range syms {
 			name := si.Name
 			if name == "" && s.names != nil {
 				name = s.names.Get(si.Symbol)

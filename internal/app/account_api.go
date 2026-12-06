@@ -1,6 +1,7 @@
 package app
 
 import (
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -70,6 +71,12 @@ func (s *Server) apiChangePassword(w http.ResponseWriter, r *http.Request, user 
 	// working would let the user believe they had locked an intruder out when they had not.
 	if err := s.st.SetUserPassword(user, string(h)); err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	// MCP credentials were issued under the old secret (ADR 0050).
+	if err := s.revokeMCPTokensOf(r, user, "password_change"); err != nil {
+		log.Printf("mcp: revoke credentials of %s after a password change: %v", user, err)
+		jsonError(w, http.StatusInternalServerError, "the password was changed but access tokens could not be revoked; revoke them from your account page")
 		return
 	}
 	// Every session invalidated and a credential replaced. Under suspicion this is the row that

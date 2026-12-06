@@ -4,10 +4,12 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -97,8 +99,52 @@ func (s *Store) CreateAccountToken(t AccountToken, tokenHash string) (int64, err
 	if t.ClientID != "" {
 		client = t.ClientID
 	}
-	return s.insertID(`INSERT INTO account_tokens(username,name,kind,token_hash,token_prefix,level,client_id,created_at,expires_at)
-		VALUES(?,?,?,?,?,?,?,?,?)`, t.Username, t.Name, t.Kind, tokenHash, t.Prefix, t.Level, client, t.CreatedAt, t.ExpiresAt)
+	return s.insertID(insertAccountTokenSQL, t.Username, t.Name, t.Kind, tokenHash, t.Prefix, t.Level, client, t.CreatedAt, t.ExpiresAt)
+}
+
+// errMCPTokenCap is CreateAccountTokenCapped's refusal: the account already holds the most live credentials
+// it may.
+var errMCPTokenCap = errors.New("mcp: the account holds the most live credentials it may")
+
+const insertAccountTokenSQL = `INSERT INTO account_tokens(username,name,kind,token_hash,token_prefix,level,client_id,created_at,expires_at)
+		VALUES(?,?,?,?,?,?,?,?,?)`
+
+// CreateAccountTokenCapped is CreateAccountToken that refuses, in the same transaction that writes the
+// row, once the account holds max live credentials. Counting and inserting under the membership writer
+// lock is what keeps concurrent creations from both passing the count and overshooting the cap.
+func (s *Store) CreateAccountTokenCapped(t AccountToken, tokenHash string, now time.Time, max int) (int64, error) {
+	if !validShareTokenHash(tokenHash) {
+		return 0, fmt.Errorf("account token: the hash must be a hex SHA-256")
+	}
+	if t.Kind == "" {
+		t.Kind = mcpKindPersonal
+	}
+	var client any
+	if t.ClientID != "" {
+		client = t.ClientID
+	}
+	var id int64
+	err := s.withOUMutation(func(e migExec) error {
+		var n int
+		if err := e.queryRow(`SELECT COUNT(*) FROM account_tokens WHERE username=? AND revoked_at IS NULL AND expires_at>?`,
+			t.Username, mcpInstant(now)).Scan(&n); err != nil {
+			return err
+		}
+		if n >= max {
+			return errMCPTokenCap
+		}
+		args := []any{t.Username, t.Name, t.Kind, tokenHash, t.Prefix, t.Level, client, t.CreatedAt, t.ExpiresAt}
+		if s.driver == "postgres" {
+			return e.queryRow(insertAccountTokenSQL+" RETURNING id", args...).Scan(&id)
+		}
+		res, err := e.exec(insertAccountTokenSQL, args...)
+		if err != nil {
+			return err
+		}
+		id, err = res.LastInsertId()
+		return err
+	})
+	return id, err
 }
 
 // AccountTokenByHash finds the credential a presented token digest names. The lookup reads the writer's
@@ -296,20 +342,99 @@ func (s *Store) RevokeAccountTokensOf(username, by string, now time.Time) ([]int
 	return done, nil
 }
 
-// mcpLastUsedWriteInterval is how stale last_used_at may get. Writing it on every call would be a row
-// update per tool call; a change of source address is written at once, because that is the fact the
-// account page exists to show.
-const mcpLastUsedWriteInterval = time.Minute
-
-// TouchAccountToken stamps a credential's last use.
-func (s *Store) TouchAccountToken(t *AccountToken, now time.Time, ip string) {
-	if t.LastUsedAt != "" && t.LastUsedIP == ip {
-		if last, err := time.Parse(time.RFC3339, t.LastUsedAt); err == nil && now.Sub(last) < mcpLastUsedWriteInterval {
-			return
+// revokeAccountTokensOnRestore runs on the restore's transaction and nowhere else. A backup cannot know
+// which of its credentials were revoked afterwards, and the audit rows that would say so are replaced by the
+// restore as well, so every credential that is not already revoked is revoked, expired ones included.
+// Each gets an mcp_token.revoke audit row by the system saying so (ADR 0050). Credentials that ended before
+// the dump are left as they were.
+func revokeAccountTokensOnRestore(e migExec) error {
+	if !e.tableExists("account_tokens") {
+		return nil // a dump from before step 0027: nothing to revoke, the step creates the table
+	}
+	rows, err := e.query(`SELECT id,username,name,level FROM account_tokens WHERE revoked_at IS NULL ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	type held struct {
+		id                int64
+		user, name, level string
+	}
+	var live []held
+	for rows.Next() {
+		var h held
+		if err := rows.Scan(&h.id, &h.user, &h.name, &h.level); err != nil {
+			rows.Close()
+			return err
+		}
+		live = append(live, h)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	now := mcpInstant(time.Now())
+	for _, h := range live {
+		if _, err := e.exec(`UPDATE account_tokens SET revoked_at=?,revoked_by=? WHERE id=? AND revoked_at IS NULL`, now, "restore", h.id); err != nil {
+			return fmt.Errorf("revoke the restored credential %d: %w", h.id, err)
+		}
+		detail := auditJSON(map[string]any{"by": "restore", "holder": h.user, "name": h.name, "level": h.level})
+		if _, err := e.exec(`INSERT INTO audit_log(at,actor,actor_ou,action,target_type,target_id,detail,ip)
+			VALUES(?,?,?,?,?,?,?,?)`, now, "system", 0, AuditMCPTokenRevoke, "mcp_token", strconv.FormatInt(h.id, 10), detail, ""); err != nil {
+			return fmt.Errorf("audit the restored credential %d: %w", h.id, err)
 		}
 	}
-	if _, err := s.exec(`UPDATE account_tokens SET last_used_at=?,last_used_ip=? WHERE id=?`, mcpInstant(now), ip, t.ID); err != nil {
-		log.Printf("mcp: stamp token %d: %v", t.ID, err)
+	return nil
+}
+
+// mcpLastUsedWriteInterval is how stale last_used_at may get. Writing it on every call would be a row
+// update per tool call. It throttles on time alone: a rule that also wrote on a change of source address
+// would let a client that rotates addresses force a write per call.
+const mcpLastUsedWriteInterval = time.Minute
+
+// mcpUseTracker remembers, per credential, when its last use was written and the latest source address seen
+// since. The address is only ever written together with the time, at the next write.
+type mcpUseTracker struct {
+	mu sync.Mutex
+	m  map[int64]*mcpUse
+}
+
+type mcpUse struct {
+	wrote time.Time
+	ip    string
+}
+
+// due records a use and reports whether the row is to be written now, with the address to write.
+func (u *mcpUseTracker) due(id int64, now time.Time, ip string) (string, bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.m == nil {
+		u.m = map[int64]*mcpUse{}
+	}
+	if len(u.m) > 4096 { // bounded: drop what has not been written for a while
+		for k, v := range u.m {
+			if now.Sub(v.wrote) > 10*mcpLastUsedWriteInterval {
+				delete(u.m, k)
+			}
+		}
+	}
+	e := u.m[id]
+	if e == nil {
+		u.m[id] = &mcpUse{wrote: now, ip: ip}
+		return ip, true
+	}
+	e.ip = ip
+	if now.Sub(e.wrote) < mcpLastUsedWriteInterval {
+		return "", false
+	}
+	e.wrote = now
+	return ip, true
+}
+
+// TouchAccountTokenAt stamps a credential's last use.
+func (s *Store) TouchAccountTokenAt(id int64, now time.Time, ip string) {
+	if _, err := s.exec(`UPDATE account_tokens SET last_used_at=?,last_used_ip=? WHERE id=?`, mcpInstant(now), ip, id); err != nil {
+		log.Printf("mcp: stamp token %d: %v", id, err)
 	}
 }
 

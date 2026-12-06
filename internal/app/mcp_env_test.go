@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/KazuhaHub/StockAnalysisPrediction-Report-Portal/internal/config"
 )
 
@@ -57,6 +59,7 @@ func newMCPEnvOn(t *testing.T, st *Store) *mcpEnv {
 		t.Fatal(err)
 	}
 	mustAddUser(t, s, "admin", true)
+	setMCPPassword(t, s, "admin")
 	e.ou = seedOU(t, st, 0, nil)
 	e.setUnit(mcpLevelAccount, 30)
 	e.addReader("alice", e.ou)
@@ -68,6 +71,19 @@ func (e *mcpEnv) addReader(name string, ou int64) {
 	e.t.Helper()
 	mustAddUser(e.t, e.s, name, false)
 	mustExec(e.t, e.s.st, `UPDATE users SET group_id=?,active=1,expires_at=NULL WHERE username=?`, ou, name)
+	setMCPPassword(e.t, e.s, name)
+}
+
+// mcpPassword is the password every test account has: the proof a step-up asks for.
+func mcpPassword(name string) string { return "Pw-" + name + "-correct-horse" }
+
+func setMCPPassword(t *testing.T, s *Server, name string) {
+	t.Helper()
+	h, err := bcrypt.GenerateFromPassword([]byte(mcpPassword(name)), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, s.st, `UPDATE users SET password_hash=? WHERE username=?`, string(h), name)
 }
 
 // setUnit writes the test unit's own MCP policy (nil is NULL, inherit).
@@ -92,6 +108,12 @@ func (e *mcpEnv) seedReport(symbol, title, version, md string) int64 {
 // do sends a request through the mux as a signed-in user ("" is anonymous).
 func (e *mcpEnv) do(user, method, path, body string) *httptest.ResponseRecorder {
 	e.t.Helper()
+	return e.doWith(user, method, path, body, nil)
+}
+
+// doWith is do with extra request headers.
+func (e *mcpEnv) doWith(user, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+	e.t.Helper()
 	var req *http.Request
 	if user == "" {
 		req = httptest.NewRequest(method, path, nil)
@@ -103,6 +125,9 @@ func (e *mcpEnv) do(user, method, path, body string) *httptest.ResponseRecorder 
 		req.Body = io.NopCloser(strings.NewReader(body))
 		req.ContentLength = int64(len(body))
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 	w := httptest.NewRecorder()
 	e.mux.ServeHTTP(w, req)
@@ -134,7 +159,7 @@ func wantCode(t *testing.T, w *httptest.ResponseRecorder, status int, code strin
 func (e *mcpEnv) mint(user, level string, days int) string {
 	e.t.Helper()
 	body, _ := json.Marshal(map[string]any{"name": "test " + level, "level": level, "days": days})
-	w := e.do(user, "POST", "/api/me/mcp/tokens", string(body))
+	w := e.doWith(user, "POST", "/api/me/mcp/tokens", string(body), map[string]string{stepUpHeader: mcpPassword(user)})
 	if w.Code != http.StatusOK {
 		e.t.Fatalf("mint %s/%s: %d %s", user, level, w.Code, w.Body.String())
 	}
@@ -158,7 +183,16 @@ func (e *mcpEnv) rpc(token, method string, params any) *httptest.ResponseRecorde
 
 func (e *mcpEnv) post(token, body string) *httptest.ResponseRecorder {
 	e.t.Helper()
+	return e.postFrom(token, body, "")
+}
+
+// postFrom is post from a given source address ("" keeps the test default).
+func (e *mcpEnv) postFrom(token, body, remote string) *httptest.ResponseRecorder {
+	e.t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+	if remote != "" {
+		req.RemoteAddr = remote
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("MCP-Protocol-Version", "2025-06-18")
@@ -259,4 +293,10 @@ func (e *mcpEnv) callOK(token, name string, args any, out any) {
 	if err := json.Unmarshal(res.StructuredContent, out); err != nil {
 		e.t.Fatalf("%s result: %v: %s", name, err, res.StructuredContent)
 	}
+}
+
+// create posts to the token-creation endpoint with the step-up proof every real client sends.
+func (e *mcpEnv) create(user, body string) *httptest.ResponseRecorder {
+	e.t.Helper()
+	return e.doWith(user, "POST", "/api/me/mcp/tokens", body, map[string]string{stepUpHeader: mcpPassword(user)})
 }
