@@ -62,6 +62,12 @@ type platformServiceEgressLive struct {
 
 	mu     sync.Mutex
 	reason string
+
+	// openedSessionID is the session whose opened row the audit log holds for this one: itself, or,
+	// after routine renewals, the session that began the chain. renewals counts the renewals since.
+	// Both are set once, before the session's goroutines start.
+	openedSessionID string
+	renewals        int
 }
 
 func (l *platformServiceEgressLive) ended() bool {
@@ -404,20 +410,30 @@ func (c *platformServiceEgressCoordinator) open(ctx context.Context, endpoint pl
 		c.draining[previous.state.sessionID] = previous
 	}
 	delete(c.retryAt, installation)
+	// A renewal against the same authority is lease rotation, not a change: it continues the
+	// previous session's audit chain instead of writing a row of its own.
+	routine := previous != nil && !previous.ended() && previous.state.pin == l.state.pin
+	if routine {
+		l.openedSessionID, l.renewals = previous.openedSessionID, previous.renewals+1
+	} else {
+		l.openedSessionID = sessionID
+	}
 	c.mu.Unlock()
 	c.wg.Add(3)
 	go func() { defer c.wg.Done(); _ = mux.Run(runCtx) }()
 	go func() { defer c.wg.Done(); c.accept(runCtx, l) }()
 	go func() { defer c.wg.Done(); c.watch(l) }()
-	replacedID := ""
-	if previous != nil {
-		replacedID = previous.state.sessionID
+	if !routine {
+		replacedID := ""
+		if previous != nil {
+			replacedID = previous.state.sessionID
+		}
+		c.auditLog(platformServiceEgressAuditOpened, installation, map[string]any{
+			"session_id": sessionID, "replaced_session_id": replacedID, "resources": l.state.resources,
+			"generation": a.facts.generation, "policy_revision": a.facts.policyRevision,
+			"release_sha256": a.facts.release, "concurrency": a.concurrency,
+		})
 	}
-	c.auditLog(platformServiceEgressAuditOpened, installation, map[string]any{
-		"session_id": sessionID, "replaced_session_id": replacedID, "resources": l.state.resources,
-		"generation": a.facts.generation, "policy_revision": a.facts.policyRevision,
-		"release_sha256": a.facts.release, "concurrency": a.concurrency,
-	})
 	// The replaced session is not closed here: calls in flight on it still need
 	// their remaining checks answered. The runner marks it draining and closes it
 	// once nothing is in flight; until then the coordinator keeps serving it, and
@@ -475,7 +491,14 @@ func (c *platformServiceEgressCoordinator) watch(l *platformServiceEgressLive) {
 	}
 	delete(c.draining, l.state.sessionID)
 	c.mu.Unlock()
-	c.auditLog(platformServiceEgressAuditClosed, installation, map[string]any{"session_id": l.state.sessionID, "reason": reason})
+	// A session that closed because its renewal took over is the routine half of a renewal and writes
+	// no row; any other close does, naming the session whose opened row it pairs with.
+	if reason != "renewed" {
+		c.auditLog(platformServiceEgressAuditClosed, installation, map[string]any{
+			"session_id": l.state.sessionID, "reason": reason,
+			"opened_session_id": l.openedSessionID, "renewals": l.renewals,
+		})
+	}
 	clear(l.state.identity)
 	close(l.finalized)
 }
