@@ -21,6 +21,11 @@ Every call is checked against the account behind the token, exactly as the brows
 account cannot read is reported as "not found". Result sizes are capped (search 50 rows, symbol lookup
 30, timeline 90 dates).
 
+Everything below is also available in the web UI: administrators use **Accounts & security, MCP**
+(`/manage/mcp`) for the switch, the unit policy and every account's tokens, and each account creates its
+own tokens under **My account, MCP tokens**. The new token and the lines to paste into Claude Code or
+Cursor are shown once, when it is created.
+
 ## Enable it
 
 1. An administrator turns the portal-wide switch on (`PUT /api/admin/mcp/settings`). It is off by

@@ -15,6 +15,7 @@ import StatusTag from '../../components/StatusTag'
 import UserAvatar from '../../components/UserAvatar'
 import AccountFactorsPanel from '../../components/AccountFactorsPanel'
 import AccountSessionsPanel from '../../components/AccountSessionsPanel'
+import McpAccountAccessPanel from '../../components/McpAccountAccessPanel'
 import LoginActivityPanel from '../../components/LoginActivityPanel'
 import { useNarrow } from '../../lib/useNarrow'
 import { useLoadFailure } from '../../lib/useOnReconnect'
@@ -333,6 +334,7 @@ export default function UserDetailPage() {
                     </Card>
                     <AccountFactorsPanel account={u.username} />
                     <AccountSessionsPanel account={u.username} />
+                    <McpAccountAccessPanel account={u.username} />
                     <Card title={t('userDetail.loginHistory')}>
                       <LoginActivityPanel account={u.username} />
                     </Card>

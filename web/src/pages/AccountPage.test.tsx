@@ -279,6 +279,43 @@ describe('AccountPage', () => {
   })
 })
 
+const mcpList = { enabled: true, policy: { access: 'read', max_days: 90, ou: 1 }, tokens: [] }
+it('reads the MCP token list only when its section is opened', async () => {
+  apiMock.get.mockImplementation((url: string) => Promise.resolve(url === '/api/me/mcp/tokens' ? mcpList : { passkeys: [] }))
+  renderPage()
+  await screen.findByLabelText('account.currentPassword')
+  expect(apiMock.get).not.toHaveBeenCalledWith('/api/me/mcp/tokens')
+  fireEvent.click(screen.getByRole('tab', { name: 'mcp.me.tab' }))
+  expect(await screen.findByText('mcp.me.title')).toBeTruthy()
+  expect(apiMock.get).toHaveBeenCalledWith('/api/me/mcp/tokens')
+})
+
+it('opens the section named in the address, so a return from the identity provider lands on it', async () => {
+  apiMock.get.mockImplementation((url: string) => Promise.resolve(url === '/api/me/mcp/tokens' ? mcpList : { passkeys: [] }))
+  renderPage('/account/security?section=mcp')
+  expect(await screen.findByText('mcp.me.title')).toBeTruthy()
+  expect(screen.getByRole('tab', { name: 'mcp.me.tab' }).getAttribute('aria-selected')).toBe('true')
+})
+
+it('leaves another card\'s pending step-up in place when it looks for its own', async () => {
+  sessionStorage.setItem('rp_stepup_resume', 'mcp-create')
+  try {
+    renderPage()
+    await screen.findByLabelText('account.currentPassword')
+    expect(sessionStorage.getItem('rp_stepup_resume')).toBe('mcp-create')
+  } finally { sessionStorage.removeItem('rp_stepup_resume') }
+})
+
+it('offers MCP tokens to a federated account too', async () => {
+  authMock.federated = true
+  try {
+    apiMock.get.mockImplementation((url: string) => Promise.resolve(url === '/api/me/mcp/tokens' ? mcpList : { passkeys: [] }))
+    renderPage()
+    fireEvent.click(await screen.findByRole('tab', { name: 'mcp.me.tab' }))
+    expect(await screen.findByText('mcp.me.title')).toBeTruthy()
+  } finally { authMock.federated = false }
+})
+
 it('shows one security section at a time and preserves a password draft', async () => {
   const {container}=renderPage()
   const input=await screen.findByLabelText('account.currentPassword')

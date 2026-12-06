@@ -1,0 +1,297 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { App, ConfigProvider } from 'antd'
+import { MemoryRouter } from 'react-router'
+import McpTokensPanel from './McpTokensPanel'
+import { findFailure } from '../test/notifications'
+import { mockWideViewport } from '../test/wide'
+
+const { apiMock, authMock, ApiErrorMock } = vi.hoisted(() => {
+  class ApiErrorMock extends Error {
+    status: number
+    code?: string
+    data?: unknown
+    constructor(status: number, message: string, code?: string, data?: unknown) { super(message); this.status = status; this.code = code; this.data = data }
+  }
+  return {
+    apiMock: { get: vi.fn(), post: vi.fn(), del: vi.fn(), stepUp: vi.fn() },
+    authMock: { totpEnabled: false },
+    ApiErrorMock,
+  }
+})
+vi.mock('../api/client', () => ({
+  api: apiMock,
+  ApiError: ApiErrorMock,
+  errText: (e: unknown) => (e instanceof Error ? e.message : 'Request failed'),
+}))
+vi.mock('../auth', () => ({ useAuth: () => authMock }))
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string, o?: Record<string, unknown>) => (o ? `${k}:${JSON.stringify(o)}` : k) }) }))
+
+const RAW = 'rpm_secretvalue0123456789abcdefghijklmnop'
+const tok = (over: Record<string, unknown>) => ({
+  id: 1, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective_level: 'read', client_id: '', status: 'active',
+  created_at: '2026-12-01T09:00:00Z', expires_at: '2027-01-01T09:00:00Z', last_used_at: '2026-12-05T10:00:00Z', last_used_ip: '198.51.100.9',
+  revoked_at: '', revoked_by: '', ...over,
+})
+let list: Record<string, unknown>
+const mount = () => render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel /></App></ConfigProvider></MemoryRouter>)
+const dialog = () => document.querySelector('.ant-modal') as HTMLElement
+const confirm = async (name: string) => {
+  const popover = await waitFor(() => {
+    const p = document.querySelector('.ant-popover:not(.ant-popover-hidden)')
+    if (!p) throw new Error('no confirmation open')
+    return p as HTMLElement
+  })
+  fireEvent.click(within(popover).getByRole('button', { name }))
+}
+
+/** Fill the create dialog and submit it, leaving the proof dialog open. */
+async function fillAndSubmit(name = 'work laptop') {
+  fireEvent.click(await screen.findByRole('button', { name: /mcp.me.create$/ }))
+  const input = await screen.findByPlaceholderText('mcp.me.namePlaceholder')
+  fireEvent.change(input, { target: { value: name } })
+  fireEvent.click(screen.getByRole('button', { name: 'mcp.me.createAction' }))
+}
+const proofInput = () => waitFor(() => {
+  const el = document.querySelector('input[type="password"]')
+  if (!el) throw new Error('no proof field')
+  return el as HTMLInputElement
+})
+
+describe('McpTokensPanel', () => {
+  beforeEach(() => {
+    authMock.totpEnabled = false
+    list = { enabled: true, policy: { access: 'account', max_days: 90, ou: 1 }, tokens: [tok({ id: 1 }), tok({ id: 2, name: 'ended', status: 'expired', effective_level: '' })] }
+    apiMock.get.mockReset().mockImplementation((url: string) =>
+      Promise.resolve(url === '/api/account/stepup/policy' ? { password: true, sso: false } : list))
+    apiMock.post.mockReset().mockResolvedValue({ ok: true })
+    apiMock.del.mockReset().mockResolvedValue({ ok: true })
+    apiMock.stepUp.mockReset().mockResolvedValue({ ok: true, token: RAW, item: tok({ id: 3, name: 'work laptop' }) })
+  })
+
+  it('lists each token with its access, last use and address, expiry and status', async () => {
+    mount()
+    expect(await screen.findByText('laptop')).toBeTruthy()
+    expect(apiMock.get).toHaveBeenCalledWith('/api/me/mcp/tokens')
+    expect(screen.getAllByText('rpm_ab12…').length).toBe(2)
+    expect(screen.getAllByText('198.51.100.9').length).toBe(2)
+    expect(screen.getByText('mcp.status.active')).toBeTruthy()
+    expect(screen.getByText('mcp.status.expired')).toBeTruthy()
+    expect(screen.getByText('mcp.me.limits:{"level":"mcp.level.account","count":90}')).toBeTruthy()
+  })
+
+  it('says a token acts at a lower level when its unit has narrowed it', async () => {
+    list.tokens = [tok({ level: 'account', effective_level: 'read' })]
+    mount()
+    expect(await screen.findByText('mcp.effectiveAt:{"level":"mcp.level.read"}')).toBeTruthy()
+  })
+
+  it('asks for the proof before it creates, and sends the form and the proof in one request', async () => {
+    mount()
+    await fillAndSubmit()
+    // Nothing is sent until the account re-proves itself.
+    expect(apiMock.stepUp).not.toHaveBeenCalled()
+    expect(apiMock.post).not.toHaveBeenCalled()
+    fireEvent.change(await proofInput(), { target: { value: 'correct horse' } })
+    fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+    await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalledTimes(1))
+    expect(apiMock.stepUp).toHaveBeenCalledWith('POST', '/api/me/mcp/tokens', 'correct horse', { name: 'work laptop', level: 'read', days: 30 })
+    expect(apiMock.post).not.toHaveBeenCalled()
+  })
+
+  it('shows the new token once, with ready-to-paste client lines, and forgets it when closed', async () => {
+    mount()
+    await fillAndSubmit()
+    fireEvent.change(await proofInput(), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+    const field = (await screen.findByLabelText('mcp.me.tokenValue')) as HTMLInputElement
+    expect(field.value).toBe(RAW)
+    expect(screen.getByText('mcp.me.createdWarn')).toBeTruthy()
+    // Claude Code first; the header carries the token, the URL is this portal's own.
+    const claude = document.querySelector('pre.rp-code')!.textContent!
+    expect(claude).toContain(`claude mcp add --transport http report-portal ${window.location.origin}/mcp`)
+    expect(claude).toContain(`--header "Authorization: Bearer ${RAW}"`)
+    fireEvent.click(screen.getByRole('tab', { name: 'mcp.me.cursor' }))
+    await waitFor(() => {
+      const json = [...document.querySelectorAll('pre.rp-code')].map((p) => p.textContent).find((x) => x?.includes('mcpServers'))
+      expect(JSON.parse(json!).mcpServers['report-portal']).toEqual({ url: `${window.location.origin}/mcp`, headers: { Authorization: `Bearer ${RAW}` } })
+    })
+    // The list refreshed behind it, and carries only the prefix.
+    await waitFor(() => expect(apiMock.get.mock.calls.filter(([u]) => u === '/api/me/mcp/tokens').length).toBe(2))
+    fireEvent.click(screen.getByRole('button', { name: 'mcp.me.saved' }))
+    await waitFor(() => expect(document.body.textContent).not.toContain(RAW))
+    expect(screen.queryByLabelText('mcp.me.tokenValue')).toBeNull()
+  })
+
+  it('offers only the levels the unit allows, and a lifetime no longer than its longest', async () => {
+    list.policy = { access: 'read', max_days: 7, ou: 1 }
+    mount()
+    await fillAndSubmit('short')
+    fireEvent.change(await proofInput(), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+    await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalled())
+    expect(apiMock.stepUp.mock.calls[0][3]).toEqual({ name: 'short', level: 'read', days: 7 })
+  })
+
+  it('does not offer the account level in a unit that only allows read', async () => {
+    list.policy = { access: 'read', max_days: 90, ou: 1 }
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: /mcp.me.create$/ }))
+    await screen.findByPlaceholderText('mcp.me.namePlaceholder')
+    fireEvent.mouseDown(within(dialog()).getAllByRole('combobox')[0])
+    await waitFor(() => { if (!document.querySelector('.ant-select-dropdown')) throw new Error('the list is not open') })
+    expect(document.querySelector('.ant-select-item-option[title="mcp.level.read"]')).not.toBeNull()
+    expect(document.querySelector('.ant-select-item-option[title="mcp.level.account"]')).toBeNull()
+  })
+
+  it('refuses a blank name before asking for a proof', async () => {
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: /mcp.me.create$/ }))
+    await screen.findByPlaceholderText('mcp.me.namePlaceholder')
+    fireEvent.click(screen.getByRole('button', { name: 'mcp.me.createAction' }))
+    expect(await screen.findByText('mcp.me.nameRequired')).toBeTruthy()
+    expect(document.querySelector('input[type="password"]')).toBeNull()
+    expect(apiMock.stepUp).not.toHaveBeenCalled()
+  })
+
+  it('reports a refusal with the server\'s reason and creates nothing on screen', async () => {
+    apiMock.stepUp.mockRejectedValue(new ApiErrorMock(409, 'too many', 'mcp_too_many_tokens'))
+    mount()
+    await fillAndSubmit()
+    fireEvent.change(await proofInput(), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+    expect(await findFailure('err.mcp_too_many_tokens:{}')).toBeTruthy()
+    expect(screen.queryByLabelText('mcp.me.tokenValue')).toBeNull()
+  })
+
+  it('revokes a token on its own endpoint, after confirmation', async () => {
+    mount()
+    await screen.findByText('laptop')
+    fireEvent.click(screen.getByRole('button', { name: 'mcp.revoke laptop' }))
+    expect(apiMock.del).not.toHaveBeenCalled()
+    await confirm('mcp.revokeAction')
+    await waitFor(() => expect(apiMock.del).toHaveBeenCalledWith('/api/me/mcp/tokens/1'))
+    await waitFor(() => expect(apiMock.get.mock.calls.filter(([u]) => u === '/api/me/mcp/tokens').length).toBe(2))
+  })
+
+  describe('when MCP is not available', () => {
+    it('explains a portal-wide off and cannot create, but still lists tokens to revoke', async () => {
+      list.enabled = false
+      mount()
+      expect(await screen.findByText('mcp.me.offPortal')).toBeTruthy()
+      expect((screen.getByRole('button', { name: /mcp.me.create$/ }) as HTMLButtonElement).disabled).toBe(true)
+      expect(screen.getByText('laptop')).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'mcp.revoke laptop' })).toBeTruthy()
+    })
+
+    it('explains a unit that has it off, and cannot create', async () => {
+      list.policy = { access: 'off', max_days: 90, ou: 1 }
+      mount()
+      expect(await screen.findByText('mcp.me.offOU')).toBeTruthy()
+      expect(screen.queryByText('mcp.me.offPortal')).toBeNull()
+      expect((screen.getByRole('button', { name: /mcp.me.create$/ }) as HTMLButtonElement).disabled).toBe(true)
+    })
+
+    it('shows neither notice when it is available', async () => {
+      mount()
+      await screen.findByText('laptop')
+      expect(screen.queryByText('mcp.me.offPortal')).toBeNull()
+      expect(screen.queryByText('mcp.me.offOU')).toBeNull()
+    })
+  })
+
+  it('says so, with a retry, when the list cannot be read', async () => {
+    apiMock.get.mockRejectedValue(new ApiErrorMock(500, 'boom'))
+    mount()
+    expect(await screen.findByText('mcp.loadFailed')).toBeTruthy()
+    apiMock.get.mockImplementation(() => Promise.resolve(list))
+    fireEvent.click(screen.getByRole('button', { name: /common.retry/ }))
+    expect(await screen.findByText('laptop')).toBeTruthy()
+  })
+})
+
+describe('McpTokensPanel on a wide screen', () => {
+  mockWideViewport()
+  beforeEach(() => {
+    list = { enabled: true, policy: { access: 'account', max_days: 90, ou: 1 }, tokens: [tok({ id: 1 })] }
+    apiMock.get.mockReset().mockImplementation(() => Promise.resolve(list))
+  })
+
+  it('keeps the source address out of the default columns', async () => {
+    mount()
+    await screen.findByText('laptop')
+    expect(screen.queryByText('198.51.100.9')).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: 'mcp.col.address' })).toBeNull()
+  })
+})
+
+describe('McpTokensPanel with the portal address', () => {
+  beforeEach(() => {
+    list = { enabled: true, public_url: 'https://portal.example.com', policy: { access: 'account', max_days: 90, ou: 1 }, tokens: [] }
+    apiMock.get.mockReset().mockImplementation(() => Promise.resolve(list))
+    apiMock.stepUp.mockReset().mockResolvedValue({ ok: true, token: RAW, item: tok({ id: 3 }) })
+  })
+
+  it('writes the client lines with the configured public URL, not the address in the browser bar', async () => {
+    mount()
+    await fillAndSubmit()
+    fireEvent.change(await proofInput(), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+    await screen.findByLabelText('mcp.me.tokenValue')
+    const claude = document.querySelector('pre.rp-code')!.textContent!
+    expect(claude).toContain('https://portal.example.com/mcp')
+    expect(claude).not.toContain(window.location.origin)
+  })
+})
+
+describe('McpTokensPanel creating through an identity provider (step-up by SSO only)', () => {
+  const realLocation = window.location
+  let assigned = ''
+  beforeEach(() => {
+    sessionStorage.clear()
+    assigned = ''
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { pathname: '/account/security', search: '?section=mcp', origin: realLocation.origin, set href(v: string) { assigned = v }, get href() { return assigned } },
+    })
+    list = { enabled: true, policy: { access: 'account', max_days: 90, ou: 1 }, tokens: [] }
+    apiMock.get.mockReset().mockImplementation((url: string) => Promise.resolve(url === '/api/account/stepup/policy'
+      ? { password: false, sso: true, providers: [{ slug: 'corp', kind: 'oidc', name: 'Corp', icon: '' }] }
+      : list))
+    apiMock.stepUp.mockReset().mockResolvedValue({ ok: true, token: RAW, item: tok({ id: 3, name: 'work laptop' }) })
+  })
+  afterEach(() => { Object.defineProperty(window, 'location', { configurable: true, value: realLocation }); sessionStorage.clear() })
+
+  it('remembers the form, never a token, and comes back to the same section', async () => {
+    mount()
+    await fillAndSubmit()
+    fireEvent.click(await screen.findByRole('button', { name: /account.confirmViaSSO/ }))
+    // The round trip returns to this very section, so the panel is mounted again on the far side.
+    expect(assigned).toContain('/api/auth/oidc/corp/start?purpose=step_up&next=')
+    expect(decodeURIComponent(assigned)).toContain('next=/account/security?section=mcp')
+    expect(sessionStorage.getItem('rp_stepup_resume')).toBe('mcp-create')
+    const kept = Object.values(sessionStorage).join(' ')
+    expect(kept).toContain('work laptop')
+    expect(kept).not.toContain('rpm_')
+    expect(apiMock.stepUp).not.toHaveBeenCalled()
+  })
+
+  it('finishes the creation on the way back with an empty typed proof, and forgets the form', async () => {
+    mount()
+    await fillAndSubmit()
+    fireEvent.click(await screen.findByRole('button', { name: /account.confirmViaSSO/ }))
+    cleanup()
+    mount()
+    await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalledTimes(1))
+    expect(apiMock.stepUp).toHaveBeenCalledWith('POST', '/api/me/mcp/tokens', '', { name: 'work laptop', level: 'read', days: 30 })
+    expect((await screen.findByLabelText('mcp.me.tokenValue') as HTMLInputElement).value).toBe(RAW)
+    expect(sessionStorage.getItem('rp_stepup_resume')).toBeNull()
+    expect(Object.values(sessionStorage).join(' ')).not.toContain('work laptop')
+  })
+
+  it('does not create anything on a visit that is not a step-up return', async () => {
+    mount()
+    await screen.findByRole('button', { name: /mcp.me.create$/ })
+    expect(apiMock.stepUp).not.toHaveBeenCalled()
+  })
+})

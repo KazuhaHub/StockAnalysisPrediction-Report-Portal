@@ -28,6 +28,7 @@ export default defineConfig({
       '/site-assets': 'http://localhost:8790',
       '/report': 'http://localhost:8790',
       '/healthz': 'http://localhost:8790',
+      '^/mcp$': 'http://localhost:8790', // the MCP endpoint (ADR 0050); exact, so /manage/mcp stays the SPA's
       '/manifest.webmanifest': 'http://localhost:8790',
       '/pwa-icon': 'http://localhost:8790',
     },

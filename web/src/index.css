@@ -3606,3 +3606,6 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
   .rp-user-detail__identity { flex-direction: column; align-items: flex-start; }
   .rp-user-detail__actions { width: 100%; }
 }
+
+/* MCP tokens (McpTokenTable, McpTokensPanel): a prefix or an address is read character by character. */
+.rp-mono { font-family: var(--ant-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 12px; }
