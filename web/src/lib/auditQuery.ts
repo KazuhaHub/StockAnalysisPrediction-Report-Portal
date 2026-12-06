@@ -75,17 +75,17 @@ export function auditQueryParams(conditions: AuditCondition[], range: AuditRange
 export type AuditSource = 'people' | 'system' | 'all'
 export const AUDIT_SOURCES: AuditSource[] = ['people', 'system', 'all']
 
-// What a link can carry to point at specific rows.
-const LINK_FILTERS = ['action', 'category', 'target_type', 'target_id', 'actor']
+// What a link can carry to point at specific rows: the parameters the page seeds a filter from.
+const LINK_FILTERS = ['action', 'category', 'target_type', 'target_id']
 
-/** Whether the address names specific rows (an event, a category, an object, an actor). */
+/** Whether the address names specific rows (an event, a category, an object). */
 export function auditLinkCarriesFilter(params: URLSearchParams): boolean {
   return LINK_FILTERS.some((k) => params.has(k))
 }
 
 /**
  * The source the address asks for. The rule, in one sentence: the log opens on People, except that a
- * link which points at specific rows opens on All, because those rows may be ones the system wrote (an
+ * link which points at specific rows (an event, a category, an object) opens on All, because those rows may be ones the system wrote (an
  * app installation's history, a background egress summary) and a link must show what it points at.
  * An explicit, valid `?source=` always wins over both.
  */

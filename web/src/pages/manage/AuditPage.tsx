@@ -701,6 +701,23 @@ export default function AuditPage() {
   )
 
   const items = data?.items ?? []
+  // On People an empty answer may only mean the matching rows are the system's, so say so and offer All.
+  // Only once an answer has arrived, so the hint does not flash under the first spinner.
+  const emptyView = (
+    <Empty
+      image={Empty.PRESENTED_IMAGE_SIMPLE}
+      description={
+        source === 'people' && data ? (
+          <Space orientation="vertical" size={0}>
+            <Typography.Text type="secondary">{t('audit.source.emptyHint')}</Typography.Text>
+            <Button type="link" onClick={() => changeSource('all')}>
+              {t('audit.source.showAll')}
+            </Button>
+          </Space>
+        ) : undefined
+      }
+    />
+  )
   const pager = (
     <Pagination
       align="center"
@@ -859,7 +876,7 @@ export default function AuditPage() {
       {mobile ? (
         <Spin spinning={loading}>
           {items.length === 0 && !loading ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
+            emptyView
           ) : (
             <div className="rp-audit-list">{items.map(rowCard)}</div>
           )}
@@ -871,6 +888,7 @@ export default function AuditPage() {
           size="small"
           loading={loading}
           dataSource={items}
+          locale={{ emptyText: emptyView }}
           columns={tableView.columns}
           components={tableView.components}
           className={tableView.className}

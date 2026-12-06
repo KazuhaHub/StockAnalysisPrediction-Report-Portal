@@ -92,7 +92,7 @@ describe('auditSourceOf', () => {
   // The rule: a link that arrives pointing at specific rows (an event, a category, an object) opens
   // on all sources, because what it points at may be a row the system wrote (an app installation's
   // history, a background egress summary). An explicit source always wins over it.
-  it.each(['action=x.y', 'category=auth', 'target_type=share', 'target_id=42', 'actor=alice'])(
+  it.each(['action=x.y', 'category=auth', 'target_type=share', 'target_id=42'])(
     'opens a link that carries %s on all sources',
     (qs) => {
       expect(of(qs)).toBe('all')
@@ -100,6 +100,12 @@ describe('auditSourceOf', () => {
       expect(of(`${qs}&source=system`)).toBe('system')
     },
   )
+
+  // The page seeds no actor condition from ?actor=, so that parameter points at nothing and does not
+  // count as a link to specific rows.
+  it('does not treat ?actor= as a link to specific rows', () => {
+    expect(of('actor=alice')).toBe('people')
+  })
 
   it('falls back to the default on a source it does not know', () => {
     expect(of('source=bots')).toBe('people')

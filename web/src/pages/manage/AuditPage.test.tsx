@@ -355,6 +355,56 @@ describe('AuditPage', () => {
       expect(decodeFilter(to.searchParams.get('f') ?? '')?.items).toContainEqual({ field: 'actor', operator: 'is', values: ['system'] })
     })
 
+    // An empty People view may be empty only because the matching rows are the system's.
+    describe('empty state', () => {
+      const EMPTY = { ...RESP, total: 0, items: [] }
+
+      it('on People, hints at the system rows and offers All', async () => {
+        const user = userEvent.setup()
+        const at = { current: '' }
+        apiMock.get.mockResolvedValue(EMPTY)
+        render(
+          <MemoryRouter initialEntries={['/manage/audit']}>
+            <App>
+              <AuditPage />
+              <LocationProbe out={at} />
+            </App>
+          </MemoryRouter>,
+        )
+        expect(await screen.findByText('audit.source.emptyHint')).toBeTruthy()
+        await user.click(screen.getByRole('button', { name: 'audit.source.showAll' }))
+        await waitFor(() => expect(sourceOf(lastUrl())).toBe('all'))
+        expect(at.current).toContain('source=all')
+        expect(screen.queryByText('audit.source.emptyHint')).toBeNull()
+      })
+
+      it.each(['all', 'system'])('stays quiet on %s', async (source) => {
+        apiMock.get.mockResolvedValue(EMPTY)
+        mount(`/manage/audit?source=${source}`)
+        // The answer has landed once the total line shows.
+        await screen.findByText('audit.total')
+        expect(screen.queryByText('audit.source.emptyHint')).toBeNull()
+      })
+
+      it('stays quiet while rows are shown', async () => {
+        mount()
+        await screen.findByText('客户A')
+        expect(screen.queryByText('audit.source.emptyHint')).toBeNull()
+      })
+
+      it('shows on the phone layout too', async () => {
+        const real = window.matchMedia
+        screenWidth(false)
+        apiMock.get.mockResolvedValue(EMPTY)
+        try {
+          mount()
+          expect(await screen.findByText('audit.source.emptyHint')).toBeTruthy()
+        } finally {
+          Object.defineProperty(window, 'matchMedia', { configurable: true, value: real })
+        }
+      })
+    })
+
     it('folds to a select on a phone', async () => {
       const real = window.matchMedia
       Object.defineProperty(window, 'matchMedia', {

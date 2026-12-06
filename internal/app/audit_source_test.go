@@ -27,24 +27,49 @@ func seedAuditSources(t *testing.T, st *Store) {
 	}
 }
 
+// forAuditDrivers runs fn on SQLite and, when TEST_POSTGRES_DSN is set, on Postgres.
+//
+// Neither the caller nor the subtests are parallel, on purpose: other Postgres tests (the export and
+// forecast ones) empty audit_log on the shared database while they run in parallel. A test that is
+// not parallel finishes before any parallel test resumes, so its rows are never wiped under it.
 func forAuditDrivers(t *testing.T, fn func(t *testing.T, st *Store)) {
 	t.Helper()
 	t.Run("sqlite", func(t *testing.T) {
-		t.Parallel()
 		fn(t, newTestStore(t))
 	})
 	t.Run("postgres", func(t *testing.T) {
-		t.Parallel()
-		// No table reset: the rows are told apart by their own target type, so a parallel audit test
-		// on the shared database cannot disturb this one.
 		st := pgStore(t)
 		t.Cleanup(func() { _, _ = st.exec(`DELETE FROM audit_log WHERE target_type = ?`, auditSourceType) })
 		fn(t, st)
 	})
 }
 
+// A row whose actor is NULL (an older build, or a raw insert) is nobody's: People includes it and
+// System excludes it, on both drivers.
+func TestAuditSourceNullActor(t *testing.T) {
+	forAuditDrivers(t, func(t *testing.T, st *Store) {
+		if _, err := st.exec(`INSERT INTO audit_log(at,actor,action,target_type,target_id) VALUES(?,NULL,?,?,?)`,
+			"2026-12-01T10:00:00Z", AuditLogin, auditSourceType, "null-actor"); err != nil {
+			t.Fatalf("insert: %v", err)
+		}
+		st.WriteAudit(AuditEntry{Actor: "system", Action: AuditLogin, TargetType: auditSourceType, TargetID: "s"})
+		count := func(source string) int {
+			_, total := st.ListAudit(AuditFilter{Source: source, TargetType: auditSourceType})
+			return total
+		}
+		if n := count(AuditSourcePeople); n != 1 {
+			t.Errorf("people = %d, want the NULL-actor row", n)
+		}
+		if n := count(AuditSourceSystem); n != 1 {
+			t.Errorf("system = %d, want only the system row", n)
+		}
+		if n := count(AuditSourceAll); n != 2 {
+			t.Errorf("all = %d, want 2", n)
+		}
+	})
+}
+
 func TestAuditSourceFilter(t *testing.T) {
-	t.Parallel()
 	forAuditDrivers(t, func(t *testing.T, st *Store) {
 		seedAuditSources(t, st)
 		count := func(f AuditFilter) int {
