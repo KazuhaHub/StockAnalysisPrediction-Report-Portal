@@ -10,7 +10,7 @@ import type { LoadOpts } from '../lib/loadFailure'
 import { useLoadFailure } from '../lib/useOnReconnect'
 import { notifyError } from '../lib/notify'
 import Confirm from './Confirm'
-import { LoadingPlaceholder } from './LoadGate'
+import LoadGate from './LoadGate'
 import McpTokenTable from './McpTokenTable'
 
 /**
@@ -26,7 +26,8 @@ export default function McpAccountAccessPanel({ account }: { account: string }) 
   const [data, setData] = useState<McpTokenList | null>(null)
   // Where the level comes from needs the unit tree, which is additive: without it the level still shows.
   const [policies, setPolicies] = useState<McpPolicyList | null>(null)
-  const [failed, setFailed] = useState(false)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async (opts?: LoadOpts) => {
@@ -37,9 +38,12 @@ export default function McpAccountAccessPanel({ account }: { account: string }) 
       ])
       setData({ ...list, tokens: list.tokens ?? [] })
       setPolicies(tree)
-      setFailed(false)
+      setError('')
+      setLoading(false)
     } catch (e) {
-      if (failure(e, opts) !== null) setFailed(true)
+      // A lost connection is not an answer: the panel keeps waiting and loads again when it returns.
+      const text = failure(e, opts)
+      if (text !== null) { setError(text); setLoading(false) }
     }
   }, [base, failure])
   useEffect(() => { void load() }, [load, retryKey])
@@ -71,7 +75,8 @@ export default function McpAccountAccessPanel({ account }: { account: string }) 
       title={t('mcp.user.title')}
       extra={<Button aria-label={t('mcp.refresh')} icon={<ReloadOutlined />} disabled={busy} onClick={() => void load()} />}
     >
-      {failed ? <Alert type="error" showIcon title={t('mcp.loadFailed')} /> : !data ? <LoadingPlaceholder minHeight={160} /> : (
+      <LoadGate loading={loading} error={error} onRetry={() => { setLoading(true); void load() }} minHeight={160} title={t('mcp.loadFailed')}>
+        {data && (
         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>{t('mcp.user.hint')}</Typography.Paragraph>
           {!data.enabled && <Alert type="info" showIcon title={t('mcp.user.portalOff')} action={<Link to="/manage/mcp">{t('nav.mcp')}</Link>} />}
@@ -97,7 +102,8 @@ export default function McpAccountAccessPanel({ account }: { account: string }) 
           </div>
           <McpTokenTable tokens={data.tokens} busy={busy} onRevoke={revoke} />
         </Space>
-      )}
+        )}
+      </LoadGate>
     </Card>
   )
 }

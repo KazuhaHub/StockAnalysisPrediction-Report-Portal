@@ -26,7 +26,8 @@ describe('mcp helpers', () => {
   })
 
   it('translates a refusal by its code and gives the sentence the numbers the server sent', () => {
-    const t = ((key: string, values?: Record<string, unknown>) => (key === 'err.mcp_days_over_policy' ? `at most ${values?.max_days} days` : key)) as never
+    // The sentence is a plural, so the number arrives as `count`, which is what picks the singular or plural string.
+    const t = ((key: string, values?: Record<string, unknown>) => (key === 'err.mcp_days_over_policy' ? `at most ${values?.count} days` : key)) as never
     const error = new ApiError(400, 'x', 'mcp_days_over_policy', { max_days: 30 })
     expect(mcpErrText(error, t)).toBe('at most 30 days')
   })

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { App, Card, Checkbox, Input, Select, Space, Typography } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
@@ -15,24 +16,57 @@ import { useLoadFailure } from '../../lib/useOnReconnect'
 // Every account token in the portal (ADR 0050, "Administration"), filterable by account, unit, kind and last
 // use, with revoke. Inside a unit's scope the unit is the scope rail's choice and the list is that unit and
 // the units below it. A value is never shown: the table carries only a prefix.
+//
+// The filters and the page are in the address (q, unit, kind, use, active, page), as the share links list keeps
+// its own, so a view can be sent or bookmarked and survives a reload. The scope rail owns `scope` and `ou`;
+// the unit filter is therefore `unit`.
 
 const PAGE = 20
-type Use = '' | 'never' | '7' | '30' | '90'
+const USES = ['never', '7', '30', '90'] as const
+type Use = (typeof USES)[number]
+const KINDS = ['personal', 'oauth']
+
+interface View { q: string; unit: number | undefined; kind: string; use: Use | ''; active: boolean; page: number }
+
+function readView(params: URLSearchParams): View {
+  const unit = Number(params.get('unit'))
+  const use = params.get('use') as Use
+  const page = Number(params.get('page'))
+  return {
+    q: params.get('q') ?? '',
+    unit: Number.isInteger(unit) && unit > 0 ? unit : undefined,
+    kind: KINDS.includes(params.get('kind') ?? '') ? (params.get('kind') as string) : '',
+    use: USES.includes(use) ? use : '',
+    active: params.get('active') === '1',
+    page: Number.isInteger(page) && page > 1 ? page : 1,
+  }
+}
+
+/** The address after a change. Anything that changes what the list shows goes back to page one. */
+function patchView(current: URLSearchParams, patch: Partial<View>): URLSearchParams {
+  const next = new URLSearchParams(current)
+  const set = (key: string, value: string) => { if (value) next.set(key, value); else next.delete(key) }
+  let resets = false
+  if (patch.q !== undefined) { set('q', patch.q.trim()); resets = true }
+  if ('unit' in patch) { set('unit', patch.unit ? String(patch.unit) : ''); resets = true }
+  if (patch.kind !== undefined) { set('kind', patch.kind); resets = true }
+  if (patch.use !== undefined) { set('use', patch.use); resets = true }
+  if (patch.active !== undefined) { set('active', patch.active ? '1' : ''); resets = true }
+  if (patch.page !== undefined) set('page', patch.page > 1 ? String(patch.page) : '')
+  else if (resets) next.delete('page')
+  return next
+}
 
 export default function McpPortalTokens({ ou }: { ou?: number }) {
   const { t } = useTranslation()
   const { message } = App.useApp()
   const { catchLoad, retryKey } = useLoadFailure()
-  const [account, setAccount] = useState('')
-  const [accountQ, setAccountQ] = useState('')
-  const [unit, setUnit] = useState<number | undefined>(undefined)
-  const [kind, setKind] = useState('')
-  const [use, setUse] = useState<Use>('')
-  const [activeOnly, setActiveOnly] = useState(false)
-  const [page, setPage] = useState(1)
+  const [params, setParams] = useSearchParams()
+  const view = useMemo(() => readView(params), [params])
   const [version, setVersion] = useState(0)
   const [data, setData] = useState<McpAdminTokenList | null>(null)
   const [loading, setLoading] = useState(true)
+  const [fetching, setFetching] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // Unit names for the filter, only where the scope does not already fix the unit. Additive: no list, no filter.
@@ -42,36 +76,49 @@ export default function McpPortalTokens({ ou }: { ou?: number }) {
     api.get<McpPolicyList>('/api/admin/mcp/policy').then(setUnits).catch(() => setUnits(null))
   }, [ou])
 
-  // Typing waits for a pause before it asks the server.
+  // A change is made on the address as it is when the change happens, not as it was when the code that makes
+  // it was created: the search waits a moment, and another filter may change meanwhile.
+  const latestParams = useRef(params)
+  latestParams.current = params
+  const go = (patch: Partial<View>) => setParams(patchView(latestParams.current, patch))
+
+  // Typing waits for a pause before it asks the server, and takes the address's value when it changes from
+  // outside (Back, a link).
+  const [search, setSearch] = useState(view.q)
+  useEffect(() => { setSearch(view.q) }, [view.q])
   useEffect(() => {
-    const timer = setTimeout(() => { setAccountQ(account.trim()); setPage(1) }, 300)
+    if (search.trim() === view.q) return
+    const timer = setTimeout(() => go({ q: search }), 300)
     return () => clearTimeout(timer)
-  }, [account])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search])
 
   const query = useMemo(() => {
-    const before = use === '7' || use === '30' || use === '90' ? dayjs().subtract(Number(use), 'day').toISOString() : undefined
+    const before = view.use === '7' || view.use === '30' || view.use === '90' ? dayjs().subtract(Number(view.use), 'day').toISOString() : undefined
     return qs({
-      account: accountQ || undefined,
-      ou: ou ?? unit,
-      kind: kind || undefined,
-      never_used: use === 'never' ? 1 : undefined,
+      account: view.q || undefined,
+      ou: ou ?? view.unit,
+      kind: view.kind || undefined,
+      never_used: view.use === 'never' ? 1 : undefined,
       last_used_before: before,
-      active: activeOnly ? 1 : undefined,
+      active: view.active ? 1 : undefined,
       limit: PAGE,
-      offset: (page - 1) * PAGE,
+      offset: (view.page - 1) * PAGE,
     })
     // The cut-off is "now" when the filter is chosen, not on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountQ, ou, unit, kind, use, activeOnly, page])
+  }, [view, ou])
 
+  // A newer request supersedes an older answer, so a slow list never overwrites the one now being looked at.
   const latest = useRef(0)
   useEffect(() => {
     const mine = ++latest.current
     setError('')
+    setFetching(true)
     const opts: LoadOpts | undefined = version > 0 ? { quiet: true } : undefined
+    const settled = () => { if (mine === latest.current) { setLoading(false); setFetching(false) } }
     api.get<McpAdminTokenList>(`/api/admin/mcp/tokens${query}`)
       .then((r) => { if (mine === latest.current) setData({ ...r, tokens: r.tokens ?? [] }) })
-      .then(...settleOnAnswer(() => { if (mine === latest.current) setLoading(false) }, opts))
+      .then(...settleOnAnswer(settled, opts))
       .catch(catchLoad((text) => { if (mine === latest.current) setError(text) }, opts))
   }, [query, version, retryKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -84,9 +131,13 @@ export default function McpPortalTokens({ ou }: { ou?: number }) {
     } catch (e) { notifyError(mcpErrText(e, t)) } finally { setBusy(false) }
   }
 
-  const filtered = !!(accountQ || unit !== undefined || kind || use || activeOnly)
-  const clear = () => { setAccount(''); setUnit(undefined); setKind(''); setUse(''); setActiveOnly(false); setPage(1) }
-  const reset = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1) }
+  const filtered = !!(view.q || view.unit !== undefined || view.kind || view.use || view.active)
+  const clear = () => {
+    const next = new URLSearchParams(params)
+    for (const key of ['q', 'unit', 'kind', 'use', 'active', 'page']) next.delete(key)
+    setSearch('')
+    setParams(next)
+  }
 
   return (
     <Card size="small" title={t('mcp.page.tokens')} extra={data ? <Typography.Text type="secondary">{t('mcp.page.total', { count: data.total })}</Typography.Text> : undefined}>
@@ -99,8 +150,8 @@ export default function McpPortalTokens({ ou }: { ou?: number }) {
               prefix={<SearchOutlined />}
               aria-label={t('mcp.page.filterAccount')}
               placeholder={t('mcp.page.filterAccount')}
-              value={account}
-              onChange={(e) => setAccount(e.target.value)}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
               style={{ width: 220, maxWidth: '100%' }}
             />
             {ou === undefined && units && (
@@ -109,27 +160,27 @@ export default function McpPortalTokens({ ou }: { ou?: number }) {
                 showSearch={{ optionFilterProp: 'label' }}
                 aria-label={t('mcp.col.ou')}
                 placeholder={t('mcp.page.filterOU')}
-                value={unit}
-                onChange={reset(setUnit)}
+                value={view.unit}
+                onChange={(v?: number) => go({ unit: v })}
                 options={units.groups.map((g) => ({ value: g.id, label: g.name }))}
                 style={{ minWidth: 180 }}
               />
             )}
             <Select
               allowClear
-              aria-label={t('mcp.col.name')}
+              aria-label={t('mcp.col.kind')}
               placeholder={t('mcp.page.filterKind')}
-              value={kind || undefined}
-              onChange={(v) => { setKind(v ?? ''); setPage(1) }}
-              options={[{ value: 'personal', label: t('mcp.kind.personal') }, { value: 'oauth', label: t('mcp.kind.oauth') }]}
+              value={view.kind || undefined}
+              onChange={(v?: string) => go({ kind: v ?? '' })}
+              options={KINDS.map((k) => ({ value: k, label: t(`mcp.kind.${k}`) }))}
               style={{ minWidth: 140 }}
             />
             <Select
               allowClear
               aria-label={t('mcp.col.lastUsed')}
               placeholder={t('mcp.page.filterUse')}
-              value={use || undefined}
-              onChange={(v) => { setUse((v ?? '') as Use); setPage(1) }}
+              value={view.use || undefined}
+              onChange={(v?: Use) => go({ use: v ?? '' })}
               options={[
                 { value: 'never', label: t('mcp.page.useNever') },
                 { value: '7', label: t('mcp.page.use7') },
@@ -138,16 +189,17 @@ export default function McpPortalTokens({ ou }: { ou?: number }) {
               ]}
               style={{ minWidth: 180 }}
             />
-            <Checkbox checked={activeOnly} onChange={(e) => { setActiveOnly(e.target.checked); setPage(1) }}>{t('mcp.page.activeOnly')}</Checkbox>
+            <Checkbox checked={view.active} onChange={(e) => go({ active: e.target.checked })}>{t('mcp.page.activeOnly')}</Checkbox>
           </Space>
           <McpTokenTable
             portal
             tokens={data?.tokens ?? []}
+            loading={fetching}
             busy={busy}
             onRevoke={revoke}
             filtered={filtered}
             onClearFilters={clear}
-            pagination={{ current: page, pageSize: PAGE, total: data?.total ?? 0, hideOnSinglePage: true, showSizeChanger: false, onChange: setPage }}
+            pagination={{ current: view.page, pageSize: PAGE, total: data?.total ?? 0, hideOnSinglePage: true, showSizeChanger: false, onChange: (page) => go({ page }) }}
           />
         </Space>
       </LoadGate>

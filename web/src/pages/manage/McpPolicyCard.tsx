@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Alert, App, Card, Select, Space, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
-import { MCP_DAYS_CEILING, MCP_DEFAULT_DAYS, MCP_LEVELS, mcpRank, type McpLevel, type McpPolicyEntry, type McpPolicyList, type McpPolicyPatch, type McpPolicyResult, type McpPolicySaved } from '../../api/mcp'
+import { MCP_DAYS_CEILING, MCP_LEVELS, mcpRank, type McpLevel, type McpPolicyEntry, type McpPolicyList, type McpPolicyPatch, type McpPolicyResult, type McpPolicySaved } from '../../api/mcp'
 import CompactNumberInput from '../../components/CompactNumberInput'
 import LoadGate from '../../components/LoadGate'
 import { settleOnAnswer, type LoadOpts } from '../../lib/loadFailure'
@@ -25,10 +25,11 @@ interface Draft {
 }
 
 const draftOf = (e: McpPolicyEntry): Draft => ({
-  accessInherit: e.access.own === null,
+  // The Default unit is the root of inheritance: whatever the server sent, it has nothing to inherit from.
+  accessInherit: !e.is_default && e.access.own === null,
   access: e.access.effective,
-  daysInherit: e.token_max_days.own === null,
-  days: e.token_max_days.effective > 0 ? e.token_max_days.effective : MCP_DEFAULT_DAYS,
+  daysInherit: !e.is_default && e.token_max_days.own === null,
+  days: e.token_max_days.effective,
 })
 
 /** What the draft changes, in the tri-state body the server takes: absent = unchanged, null = inherit. */
@@ -62,10 +63,13 @@ export default function McpPolicyCard({ ou }: { ou: number }) {
   }
   useEffect(() => { void load() }, [retryKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const entry = data?.groups.find((g) => g.id === ou)
+  // A unit the server could not resolve comes with zero values and available:false. Editing those would save a
+  // guess over a real policy, so the card says it cannot show it and offers to try again.
+  const usable = !!entry && entry.access.available && entry.token_max_days.available
   return (
     <Card size="small" title={t('mcp.policy.title')}>
-      <LoadGate loading={loading} error={error} onRetry={load} minHeight={120}>
-        {entry && data && (
+      <LoadGate loading={loading} error={error || (data && !usable ? t('mcp.policy.unavailable') : '')} onRetry={load} minHeight={120}>
+        {entry && data && usable && (
           // A fresh draft whenever the server's answer for this unit changes.
           <Editor key={`${entry.id}:${JSON.stringify([entry.access.own, entry.token_max_days.own, entry.access.effective, entry.token_max_days.effective])}`}
             entry={entry} entries={data.groups} ceiling={data.ceiling_days || MCP_DAYS_CEILING}
@@ -140,7 +144,7 @@ function Editor({ entry, entries, ceiling, onSaved }: {
         canInherit={!entry.is_default}
       >
         <CompactNumberInput aria-label={t('mcp.policy.maxDays')} min={1} max={ceiling} precision={0} value={draft.days}
-          onChange={(v) => setDraft((d) => ({ ...d, days: typeof v === 'number' ? v : MCP_DEFAULT_DAYS }))} after={t('share.unit.days')} />
+          onChange={(v) => setDraft((d) => ({ ...d, days: typeof v === 'number' ? v : d.days }))} after={t('share.unit.days')} />
       </InheritField>
       {narrowing && <Alert type="info" showIcon title={t('mcp.policy.narrowing')} />}
       <SettingsSaveBar dirty={dirty} saving={busy} onSave={() => void save()} onDiscard={() => setDraft(JSON.parse(baseline))} />
