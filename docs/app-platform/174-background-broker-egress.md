@@ -340,8 +340,24 @@ Declining optional `network.http` keeps background egress off.
   `app_platform.service_egress_opened` (session ID, replaced session ID,
   resources, generation, policy revision, release SHA-256, concurrency) and
   `app_platform.service_egress_closed` (session ID and a reason: expired,
-  renewed, drift, restore_pause, epoch, disabled, connection_lost, refused,
+  drift, restore_pause, epoch, disabled, connection_lost, refused,
   shutdown).
+- *Amended 2026-12-06:* a routine renewal writes no row. A renewal is routine
+  when the replacement is pinned to the same authority as the session it
+  replaces; it then happens every few minutes for as long as the app runs, and
+  an opened/closed pair per renewal buried every other row in the audit log. The
+  replacement continues the previous session's chain, and the replaced
+  session's close for the reason `renewed` writes nothing. Every other closed
+  row carries `opened_session_id` (the session the chain's opened row names)
+  and `renewals` (how many routine renewals the closing session is from it).
+  Summary, denied and proxy rows carry `opened_session_id` too, so a row that
+  names a renewed session still traces back to the opened row describing its
+  authority. A replacement with a different pin is not routine: it writes its
+  opened row, and the session it replaced writes its closed row even though the
+  runner's reason is `renewed`. A chain can end in two closed rows when a
+  replaced session still draining closes for its own reason (drift, disable,
+  shutdown); both name the same `opened_session_id`. The settings console's
+  last session event is therefore the chain's opened row until it closes.
 - Calls are aggregated from the `outcome` frames: one
   `app_platform.service_egress_summary` row per installation per 10 minutes
   with counts by class, bytes out, bytes in and the sorted set of origins

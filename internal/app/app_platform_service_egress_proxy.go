@@ -118,19 +118,19 @@ func (c *platformServiceEgressCoordinator) serveProxyReport(l *platformServiceEg
 	case broker.ProxyReportRollup:
 		for _, h := range report.Hosts {
 			c.auditLog(platformProxyAuditRollup, installation, platformProxyPinnedDetail(l.state.proxy, h.Host, map[string]any{
-				"session_id": l.state.sessionID, "hour": report.Hour, "host": h.Host, "tunnels": h.Tunnels,
+				"session_id": l.state.sessionID, "opened_session_id": l.openedSessionID, "hour": report.Hour, "host": h.Host, "tunnels": h.Tunnels,
 				"bytes_in": h.BytesIn, "bytes_out": h.BytesOut, "closes": h.Closes,
 			}))
 		}
 	case broker.ProxyReportRefusal:
 		if c.refusals.allow(installation, report.Host, report.Code, now) {
 			c.auditLog(platformProxyAuditRefused, installation, platformProxyPinnedDetail(l.state.proxy, report.Host, map[string]any{
-				"session_id": l.state.sessionID, "host": report.Host, "code": report.Code, "count": report.Count,
+				"session_id": l.state.sessionID, "opened_session_id": l.openedSessionID, "host": report.Host, "code": report.Code, "count": report.Count,
 			}))
 		}
 	case broker.ProxyReportUsage:
 		c.auditLog(platformProxyAuditUsage, installation, map[string]any{
-			"session_id": l.state.sessionID, "day": report.Day, "bytes": report.Bytes, "budget": report.Budget,
+			"session_id": l.state.sessionID, "opened_session_id": l.openedSessionID, "day": report.Day, "bytes": report.Bytes, "budget": report.Budget,
 		})
 	}
 }
