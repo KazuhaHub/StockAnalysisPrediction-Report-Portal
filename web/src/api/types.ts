@@ -1538,6 +1538,17 @@ export interface AccountSessionsResponse {
   timezone: string
 }
 
+/** What an administrator sees of an account's second factors (GET /api/admin/users/{name}/factors); never a secret. */
+export interface AccountFactors {
+  totp: { enabled: boolean; since: string }
+  passkeys: { id: number; label: string; created_at: string; last_used_at: string }[]
+  recovery_codes_left: number
+  /** Policy demands a second factor of this account. */
+  required: boolean
+  /** The account signs in through an IdP, which owns its factors. */
+  federated: boolean
+}
+
 export interface AuditEntry {
   id: number
   at: string

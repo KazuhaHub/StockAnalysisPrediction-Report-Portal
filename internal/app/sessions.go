@@ -184,8 +184,14 @@ func (s *Server) apiSessions(w http.ResponseWriter, r *http.Request, user string
 		jsonErrorCode(w, 401, "session_expired", "please sign in again")
 		return
 	}
+	s.writeAccountSessions(w, *u, sessionID(r))
+}
+
+// writeAccountSessions answers with an account's live sessions. current is the id of the session
+// making the request, or "" when the caller is an administrator reading somebody else's list.
+func (s *Server) writeAccountSessions(w http.ResponseWriter, u User, current string) {
 	rows, err := s.st.query(`SELECT id,created_at,last_seen,expires_at,ip,client,method FROM user_sessions
-		WHERE username=? AND revision=? AND expires_at>? AND revoked=0 ORDER BY last_seen DESC,id`, user, u.SessionRev, time.Now().Unix())
+		WHERE username=? AND revision=? AND expires_at>? AND revoked=0 ORDER BY last_seen DESC,id`, u.Username, u.SessionRev, time.Now().Unix())
 	if err != nil {
 		jsonError(w, 500, "could not read sessions")
 		return
@@ -200,7 +206,7 @@ func (s *Server) apiSessions(w http.ResponseWriter, r *http.Request, user string
 			return
 		}
 		json.Unmarshal([]byte(client), &item.Client)
-		item.Current = item.ID == sessionID(r)
+		item.Current = current != "" && item.ID == current
 		items = append(items, item)
 	}
 	if rows.Err() != nil {

@@ -76,7 +76,8 @@ export type AuditSource = 'people' | 'system' | 'all'
 export const AUDIT_SOURCES: AuditSource[] = ['people', 'system', 'all']
 
 // What a link can carry to point at specific rows: the parameters the page seeds a filter from.
-const LINK_FILTERS = ['action', 'category', 'target_type', 'target_id']
+// An account scope (the account page's hand-over) counts too: its trail matches the page that sent it.
+const LINK_FILTERS = ['action', 'category', 'target_type', 'target_id', 'account']
 
 /** Whether the address names specific rows (an event, a category, an object). */
 export function auditLinkCarriesFilter(params: URLSearchParams): boolean {

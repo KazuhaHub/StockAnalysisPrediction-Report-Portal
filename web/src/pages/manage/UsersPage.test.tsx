@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import UsersPage from './UsersPage'
 import { mockNarrowViewport } from '../../test/narrow'
 
@@ -9,6 +9,7 @@ import { mockNarrowViewport } from '../../test/narrow'
 // the second sub-tab. Both tabs must render off a single load.
 const listing = vi.hoisted(() => ({
   groups: [] as { id: number; name: string; is_default?: boolean; members: number; weight: number | null }[],
+  users: [] as Record<string, unknown>[],
 }))
 const accessView = vi.hoisted(() => ({
   username: '', role: 'user', active: true, ou: { id: 1, name: 'Default', inherited: true }, manage: false, edit_report: false,
@@ -21,7 +22,7 @@ const post = vi.hoisted(() => vi.fn((url: string) => Promise.resolve(url === '/a
 vi.mock('../../api/client', () => ({
   api: {
     get: (url: string) =>
-      Promise.resolve(url === '/api/admin/users' ? { users: [], roles: [], groups: listing.groups, me: '' } : { targets: [], granted: [] }),
+      Promise.resolve(url === '/api/admin/users' ? { users: listing.users, roles: [], groups: listing.groups, me: 'root' } : { targets: [], granted: [] }),
     post,
     put: () => Promise.resolve({}),
     del: () => Promise.resolve({}),
@@ -190,5 +191,66 @@ describe('UsersPage on a phone', () => {
     const after = screen.getByRole('button', { name: /Default/ })
     expect(after.getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(after)
+  })
+})
+
+// An account's page replaced the edit dialog; the list only leads to it.
+describe('UsersPage — opening an account', () => {
+  const Where = () => <span data-testid="where">{useLocation().pathname}</span>
+  const open = () => render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <MemoryRouter initialEntries={['/manage/users']}>
+        <App>
+          <Where />
+          <Routes><Route path="/manage/users" element={<UsersPage />} /></Routes>
+        </App>
+      </MemoryRouter>
+    </ConfigProvider>,
+  )
+  const seed = () => {
+    listing.groups = [{ id: 1, name: 'Default', is_default: true, members: 2, weight: 2 }]
+    listing.users = [
+      { username: 'alice', role: 'user', display_name: 'Alice Chen', email: 'a@example.com', active: true, primary_group: 0 },
+      { username: 'bob', role: 'user', display_name: '', email: '', active: true, primary_group: 0 },
+    ]
+  }
+
+  it('opens the account when its row is clicked', async () => {
+    seed()
+    open()
+    fireEvent.click((await screen.findByText(/^@alice/)).closest('tr') as HTMLElement)
+    expect(screen.getByTestId('where').textContent).toBe('/manage/users/alice')
+  })
+
+  it('opens the account from its edit button, and shows no edit dialog', async () => {
+    seed()
+    open()
+    await screen.findByText(/^@alice/)
+    fireEvent.click(screen.getAllByRole('button', { name: 'common.edit' })[1])
+    expect(screen.getByTestId('where').textContent).toBe('/manage/users/bob')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('leaves the row alone when its own controls are used', async () => {
+    seed()
+    open()
+    await screen.findByText(/^@alice/)
+    fireEvent.click(screen.getAllByRole('checkbox')[1])
+    expect(screen.getByTestId('where').textContent).toBe('/manage/users')
+    fireEvent.click(screen.getAllByRole('button', { name: 'users.newPassword' })[0])
+    expect(screen.getByTestId('where').textContent).toBe('/manage/users')
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+  })
+
+  it('goes to the new account’s page after creating it', async () => {
+    seed()
+    open()
+    fireEvent.click(await screen.findByText('users.add'))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('users.username'), { target: { value: 'Carol' } })
+    fireEvent.change(within(dialog).getByLabelText('users.password'), { target: { value: 'a-long-enough-password' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'common.save' }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/admin/users', expect.objectContaining({ username: 'Carol' })))
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/manage/users/carol'))
   })
 })

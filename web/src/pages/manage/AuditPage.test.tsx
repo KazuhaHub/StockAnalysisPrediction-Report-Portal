@@ -84,10 +84,12 @@ function LocationProbe({ out }: { out: { current: string } }) {
   out.current = loc.pathname + loc.search
   return null
 }
+function Search() { return <span data-testid="search">{useLocation().search}</span> }
 
 const mount = (initial = '/manage/audit') =>
   render(
     <MemoryRouter initialEntries={[initial]}>
+      <Search />
       <App>
         <AuditPage />
       </App>
@@ -143,6 +145,28 @@ describe('AuditPage', () => {
       expect(url).toBeTruthy()
       expect(url).toContain('target_id=42')
     })
+  })
+
+  it('scopes the log to one account from the URL, with a chip to widen it again', async () => {
+    const user = userEvent.setup()
+    mount('/manage/audit?account=alice')
+    await waitFor(() => expect(apiMock.get.mock.calls.some(([u]) => String(u).includes('account=alice'))).toBe(true))
+    // The Export page's filters cannot carry the scope, so Export is off while it is on.
+    expect((screen.getByRole('button', { name: /audit\.export/ }) as HTMLButtonElement).disabled).toBe(true)
+    // The scope stays in the address, so a reload or a shared link keeps it, and widening it clears it.
+    expect(screen.getByTestId('search').textContent).toBe('?account=alice')
+    apiMock.get.mockClear()
+    await user.click(await screen.findByLabelText('Close'))
+    await waitFor(() => expect(apiMock.get).toHaveBeenCalled())
+    expect(apiMock.get.mock.calls.every(([u]) => !String(u).includes('account='))).toBe(true)
+    expect(screen.getByTestId('search').textContent).toBe('')
+  })
+
+  it('says why Export is off while an account scope is on', async () => {
+    const user = userEvent.setup()
+    mount('/manage/audit?account=alice')
+    await user.hover(screen.getByRole('button', { name: /audit\.export/ }).parentElement as HTMLElement)
+    expect(await screen.findByText('audit.exportAccountScope')).toBeTruthy()
   })
 
   it('links a share link\'s row to that link\'s drawer in the console', async () => {

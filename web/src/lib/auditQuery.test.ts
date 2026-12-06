@@ -120,3 +120,9 @@ describe('auditExportInput source', () => {
     expect(auditExportInput([], { preset: 'all' }, NOW, 'all')).not.toHaveProperty('source')
   })
 })
+
+describe('account hand-over', () => {
+  it('opens on all sources, matching the account page trail', () => {
+    expect(auditSourceOf(new URLSearchParams('account=alice'))).toBe('all')
+  })
+})
