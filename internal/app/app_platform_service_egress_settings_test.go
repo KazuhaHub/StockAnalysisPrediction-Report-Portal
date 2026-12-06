@@ -71,7 +71,7 @@ func testPlatformServiceEgressSettings(t *testing.T, pg bool) {
 	}
 	got = read()
 	session, _ = got["lastSession"].(map[string]any)
-	if session["event"] != "closed" || session["detail"].(map[string]any)["reason"] != "renewed" {
+	if session["event"] != "closed" || session["detail"].(map[string]any)["reason"] != "expired" {
 		t.Fatal("serviceEgress after closing", got)
 	}
 	raw, _ := json.Marshal(got)
