@@ -10,7 +10,7 @@ import type { PlatformOperationRow } from '../../api/appOperations'
 import { usePrefs } from '../../prefs'
 import { actionLabel, failureReason } from './InstallationOperationLine'
 import OperationSteps from './OperationSteps'
-import { operationStages } from './operationSteps'
+import { operationStages } from './operationStages'
 import { operationDurationMs, operationOutcome, operationVersions } from './operationSummary'
 import type { OperationFeed } from './useOperationFeed'
 

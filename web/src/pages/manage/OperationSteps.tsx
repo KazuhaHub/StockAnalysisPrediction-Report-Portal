@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { Steps } from 'antd'
 import { useTranslation } from 'react-i18next'
-import { stepModel } from './operationSteps'
+import { stepModel } from './operationStages'
 
 const SETTLED = ['complete', 'failed', 'recovery_required']
 interface Reading { operation_id: string; action: string; stage: string; terminal: boolean; revision?: string; managed?: boolean }
@@ -19,7 +19,7 @@ export function useLastRunning(progress: Reading | null): string | undefined {
 
 /**
  * The stages of a running operation as a list: the ones behind, the one running now, the ones to come, and the one a
- * failure stopped at. The stage names and their order are the backend's (`operationSteps.ts`); nothing is added here.
+ * failure stopped at. The stage names and their order are the backend's (`operationStages.ts`); nothing is added here.
  * `managed` is the operation's own flag from the status reply, which a page resumed after a reload has too; the
  * release's is only for a reply without it. It never changes while the operation runs, so no step comes or goes.
  */

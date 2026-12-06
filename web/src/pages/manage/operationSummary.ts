@@ -1,8 +1,8 @@
 import type { PlatformOperationRow } from '../../api/appOperations'
-import { operationStages } from './operationSteps'
+import { operationStages } from './operationStages'
 
 // What the console says about one operation of the history: how far a running one is, how a finished one ended, how
-// long it took and which versions it moved between. The stage list and its order are the backend's (operationSteps.ts).
+// long it took and which versions it moved between. The stage list and its order are the backend's (operationStages.ts).
 
 export type OperationOutcome = 'running' | 'succeeded' | 'failed'
 
