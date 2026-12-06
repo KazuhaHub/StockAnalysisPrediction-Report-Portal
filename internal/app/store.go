@@ -1189,6 +1189,9 @@ func (s *Store) UserByEmail(email string) *User {
 }
 
 func (s *Store) UpsertUser(u User) error {
+	if isReservedUsername(u.Username) {
+		return errReservedUsername
+	}
 	// A new account starts at a session revision nobody has held before, rather than at zero.
 	//
 	// session_rev already invalidates old cookies when a password changes, but it could not survive

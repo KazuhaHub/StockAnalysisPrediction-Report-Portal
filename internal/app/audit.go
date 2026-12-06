@@ -53,15 +53,33 @@ type AuditFilter struct {
 	TargetType string
 	TargetID   string
 	IP         string
-	Q          string // substring of the detail
-	Since      string // "YYYY-MM-DD"; inclusive. The older form of From, kept for links that carry it.
+	// Account matches every row about one account: those it acted in, and those an actor did to it
+	// (a sign-in it attempted, a role an administrator changed). It is the account page's timeline.
+	Account string
+	Q       string // substring of the detail
+	Since   string // "YYYY-MM-DD"; inclusive. The older form of From, kept for links that carry it.
 	// From and To bound the time range, both inclusive; the zero value leaves that end open.
 	From, To time.Time
 	// The negated filters: rows whose field differs, a row without the field included.
 	NotAction, NotActor, NotIP, NotTargetID string
-	Limit                                   int
-	Offset                                  int
+	// Source splits the log by who wrote the row: auditSourcePeople, auditSourceSystem or
+	// auditSourceAll. Empty means all, so a caller that predates the switch is unchanged. It is a
+	// filter of its own, ANDed with Actor and NotActor, because those are single-valued and the
+	// console lets an admin set them as well.
+	Source string
+	Limit  int
+	Offset int
 }
+
+// Who wrote an audit row. The system actor is the portal itself (app platform operation stages,
+// background egress summaries); every other row, including a token holder's (actor empty), is
+// somebody acting.
+const (
+	auditSourcePeople = "people"
+	auditSourceSystem = "system"
+	auditSourceAll    = "all"
+	auditSystemActor  = "system"
+)
 
 // LoginActivity is the small, self-service view of a successful authentication event. The full
 // audit row remains admin-facing; an account holder needs only when, where and how their own
@@ -383,6 +401,9 @@ func (s *Store) ListAudit(f AuditFilter) ([]AuditEntry, int) {
 	if f.IP != "" {
 		add("ip=?", f.IP)
 	}
+	if f.Account != "" {
+		add("(actor=? OR (target_type='user' AND target_id=?))", f.Account, f.Account)
+	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		add("(detail "+s.likeOp()+" ? OR target_id "+s.likeOp()+" ? OR actor "+s.likeOp()+" ?)",
 			"%"+q+"%", "%"+q+"%", "%"+q+"%")
@@ -404,6 +425,12 @@ func (s *Store) ListAudit(f AuditFilter) ([]AuditEntry, int) {
 		if neg.v != "" {
 			add("COALESCE("+neg.col+",'') <> ?", neg.v)
 		}
+	}
+	switch f.Source {
+	case auditSourcePeople:
+		add("COALESCE(actor,'') <> ?", auditSystemActor)
+	case auditSourceSystem:
+		add("actor = ?", auditSystemActor)
 	}
 	cond := strings.Join(where, " AND ")
 
@@ -835,7 +862,16 @@ func (s *Server) apiAdminAudit(w http.ResponseWriter, r *http.Request, user stri
 			bounds[i] = t
 		}
 	}
+	source := strings.TrimSpace(q.Get("source"))
+	switch source {
+	case "", auditSourcePeople, auditSourceSystem, auditSourceAll:
+	default:
+		// Reading an unknown source as "all" would show the rows the reader meant to hide.
+		jsonError(w, http.StatusBadRequest, "source must be people, system or all")
+		return
+	}
 	rows, total := s.st.ListAudit(AuditFilter{
+		Source:      source,
 		From:        bounds[0],
 		To:          bounds[1],
 		NotAction:   strings.TrimSpace(q.Get("not_action")),
@@ -848,6 +884,7 @@ func (s *Server) apiAdminAudit(w http.ResponseWriter, r *http.Request, user stri
 		TargetType:  strings.TrimSpace(q.Get("target_type")),
 		TargetID:    strings.TrimSpace(q.Get("target_id")),
 		IP:          strings.TrimSpace(q.Get("ip")),
+		Account:     strings.TrimSpace(q.Get("account")),
 		Q:           strings.TrimSpace(q.Get("q")),
 		Since:       strings.TrimSpace(q.Get("since")),
 		Limit:       limit,

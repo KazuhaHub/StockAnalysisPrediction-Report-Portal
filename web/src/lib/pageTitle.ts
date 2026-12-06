@@ -84,6 +84,9 @@ export function routeTitle(pathname: string, t: (k: string) => string): string {
   if (p === '/manage') return t('nav.manage')
   if (p.startsWith('/manage/')) {
     const rest = p.slice('/manage/'.length)
+    // One account's page is named by the account: the list's label would make every open account
+    // look the same in the tab strip.
+    if (rest.startsWith('users/')) return safeDecode(rest.split('/')[1] ?? '') || t('nav.users')
     // An app's own name is not known here, so its subpages carry the section's title.
     const key = MANAGE[rest.startsWith('apps/') ? 'apps' : rest]
     return t(key ?? 'nav.manage')

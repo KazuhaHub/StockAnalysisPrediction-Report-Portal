@@ -32,11 +32,7 @@ import ShareDetailDrawer from './ShareDetailDrawer'
 const ago = (n: number) => () => [dayjs().subtract(n, 'day'), dayjs()] as [dayjs.Dayjs, dayjs.Dayjs]
 const ahead = (n: number) => () => [dayjs(), dayjs().add(n, 'day')] as [dayjs.Dayjs, dayjs.Dayjs]
 
-export default function ShareList({ ou, refresh = 0 }: {
-  ou?: number
-  /** Changes when something beside the list changed what it shows (a unit's policy was saved): read it again. */
-  refresh?: number
-}) {
+export default function ShareList({ ou }: { ou?: number }) {
   const { t, i18n } = useTranslation()
   const { message } = App.useApp()
   const { catchLoad, retryKey } = useLoadFailure()
@@ -66,12 +62,12 @@ export default function ShareList({ ou, refresh = 0 }: {
   useEffect(() => {
     const mine = ++latest.current
     setError('')
-    const opts: LoadOpts | undefined = version > 0 || refresh > 0 ? { quiet: true } : undefined
+    const opts: LoadOpts | undefined = version > 0 ? { quiet: true } : undefined
     api.get<ShareAdminList>(`/api/admin/shares?${key}`)
       .then((r) => { if (mine === latest.current) setData(r) })
       .then(...settleOnAnswer(() => { if (mine === latest.current) setLoading(false) }, opts))
       .catch(catchLoad((text) => { if (mine === latest.current) setError(text) }, opts))
-  }, [key, version, refresh, retryKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, version, retryKey]) // eslint-disable-line react-hooks/exhaustive-deps
   // A selection belongs to the answer it was made in.
   useEffect(() => { setSelected([]) }, [key])
 
@@ -251,7 +247,7 @@ export default function ShareList({ ou, refresh = 0 }: {
       </LoadGate>
       {error && data && <Typography.Text type="danger">{error}</Typography.Text>}
       {editor.modal}
-      <ShareDetailDrawer id={query.share} refresh={version + refresh} editDisabled={!editor.ready} onClose={() => go({ share: 0 })} onChanged={reload} onEdit={editor.edit} />
+      <ShareDetailDrawer id={query.share} refresh={version} editDisabled={!editor.ready} onClose={() => go({ share: 0 })} onChanged={reload} onEdit={editor.edit} />
     </div>
   )
 }

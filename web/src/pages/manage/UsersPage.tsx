@@ -20,6 +20,7 @@ import {
 import dayjs from 'dayjs'
 import type { ColumnsType } from 'antd/es/table'
 import { useTableView } from '../../components/TableView'
+import AccessSummary from './AccessSummary'
 import {
   DeleteOutlined,
   EditOutlined,
@@ -29,7 +30,7 @@ import {
 } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import Confirm from '../../components/Confirm'
-import { useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { api, errText } from '../../api/client'
 import OrgUnitPicker, { subtreeOf } from './OrgUnitPicker'
 import ScopeFold from './ScopeFold'
@@ -41,9 +42,9 @@ import CardTable from '../../components/CardTable'
 import { notifyError } from '../../lib/notify'
 import StatusTag from '../../components/StatusTag'
 import { confirmLeave } from './useLeaveGuard'
-import AccessSummary from './AccessSummary'
+import ResetPasswordModal from './ResetPasswordModal'
+import { ROLE_COLOR, userPath } from './userMeta'
 
-const ROLE_COLOR: Record<string, string> = { admin: 'gold', operator: 'blue', user: 'default' }
 
 export default function UsersPage() {
   const { t } = useTranslation()
@@ -63,11 +64,12 @@ export default function UsersPage() {
   const [linked] = useSearchParams()
   const [tab, setTab] = useState(linked.get('tab') === 'groups' ? 'groups' : 'accounts')
   const [selected, setSelected] = useState<string[]>([])
-  const [editUser, setEditUser] = useState<UserRow | 'new' | null>(null)
+  // Creating an account asks for few fields, so it stays a small dialog; editing one is the account's page.
+  const [adding, setAdding] = useState(false)
   const [pwUser, setPwUser] = useState<string | null>(null)
   const [form] = Form.useForm()
-  const [pwForm] = Form.useForm()
-  // The dialog's draft role and OU drive the effective-access preview beneath the form.
+  const navigate = useNavigate()
+  // The dialog's draft role and unit drive the effective-access preview beneath the form.
   const draftRole = Form.useWatch('role', form) as string | undefined
   const draftGroup = Form.useWatch('primary_group', form) as number | undefined
 
@@ -160,58 +162,29 @@ export default function UsersPage() {
     load()
   }
 
-  const openEdit = (u: UserRow | 'new') => {
-    setEditUser(u)
-    if (u === 'new') form.setFieldsValue({ username: '', display_name: '', email: '', role: 'user', primary_group: undefined, password: '', expires_at: null })
-    else
-      form.setFieldsValue({
-        username: u.username,
-        display_name: u.display_name,
-        email: u.email,
-        role: u.role,
-        primary_group: u.primary_group || undefined,
-        password: '',
-        expires_at: u.expires_at ? dayjs(u.expires_at) : null,
-      })
+  const openAdd = () => {
+    setAdding(true)
+    form.setFieldsValue({ username: '', display_name: '', email: '', role: 'user', primary_group: undefined, password: '', expires_at: null })
   }
-  const saveEdit = async () => {
+  const saveNew = async () => {
     const v = await form.validateFields()
-    const primaryGroup = v.primary_group ?? 0
-    const expiresAt = v.expires_at ? v.expires_at.format('YYYY-MM-DD') : ''
     try {
-      if (editUser === 'new') {
-        await api.post('/api/admin/users', {
-          username: v.username,
-          password: v.password,
-          role: v.role,
-          display_name: v.display_name || '',
-          email: v.email || '',
-          primary_group: primaryGroup,
-          expires_at: expiresAt,
-        })
-      } else {
-        await patch((editUser as UserRow).username, {
-          role: v.role,
-          display_name: v.display_name || '',
-          email: v.email || '',
-          primary_group: primaryGroup,
-          expires_at: expiresAt,
-          ...(v.password ? { password: v.password } : {}),
-        })
-      }
-      setEditUser(null)
+      await api.post('/api/admin/users', {
+        username: v.username,
+        password: v.password,
+        role: v.role,
+        display_name: v.display_name || '',
+        email: v.email || '',
+        primary_group: v.primary_group ?? 0,
+        expires_at: v.expires_at ? v.expires_at.format('YYYY-MM-DD') : '',
+      })
+      setAdding(false)
       message.success(t('common.saved'))
-      load()
+      // The account is stored case-folded; its page is where the rest of it is set up (sessions, factors, audit).
+      navigate(userPath(String(v.username).trim().toLowerCase()))
     } catch (e) {
       notifyError(errText(e, t))
     }
-  }
-  const resetPw = async () => {
-    const v = await pwForm.validateFields()
-    await patch(pwUser!, { password: v.password })
-    setPwUser(null)
-    pwForm.resetFields()
-    message.success(t('common.saved'))
   }
 
   const cols: ColumnsType<UserRow> = [
@@ -225,7 +198,7 @@ export default function UsersPage() {
           <UserAvatar name={u.display_name || u.username} seed={u.username} />
           <div className="rp-user-identity-text">
             <div className="rp-user-name">
-              <Typography.Text strong>{u.display_name || u.username}</Typography.Text>
+              <Link to={userPath(u.username)}><Typography.Text strong>{u.display_name || u.username}</Typography.Text></Link>
               {u.username === data?.me && <Tag color="green">{t('users.me')}</Tag>}
               {/* A federated account has no local password, so knowing which rows those are is the
                   difference between offering a password reset and offering to revoke a binding. */}
@@ -332,7 +305,7 @@ export default function UsersPage() {
       align: 'right',
       render: (_, u) => (
         <Space size={4}>
-          <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(u)} aria-label={t('common.edit')} />
+          <Button size="small" icon={<EditOutlined />} onClick={() => navigate(userPath(u.username))} aria-label={t('common.edit')} />
           <Button size="small" icon={<KeyOutlined />} onClick={() => setPwUser(u.username)} aria-label={t('users.newPassword')} />
           <Confirm title={t('common.deleteConfirm')} onConfirm={() => remove(u.username)} disabled={u.username === data?.me} okText={t('users.deleteAction')} irreversible>
             <Button size="small" danger icon={<DeleteOutlined />} disabled={u.username === data?.me} aria-label={t('common.delete')} />
@@ -369,7 +342,7 @@ export default function UsersPage() {
             options={roles.map((r) => ({ value: r.code, label: r.name }))}
           />
         </Space>
-        <Space wrap><Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit('new')}>
+        <Space wrap><Button type="primary" icon={<PlusOutlined />} onClick={openAdd}>
           {t('users.add')}
         </Button></Space>
       </Space>
@@ -425,21 +398,29 @@ export default function UsersPage() {
         pagination={false}
         scroll={{ x: tableView.scroll.x + 32 }}
         rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]) }}
+        onRow={(u) => ({
+          className: 'rp-users-row',
+          // The row opens the account; its own controls (checkbox, switch, buttons, links, tags) do their own thing.
+          onClick: (e) => {
+            if ((e.target as HTMLElement).closest('button, a, input, label, .ant-switch, .ant-tag, .ant-popover, .ant-checkbox-wrapper')) return
+            navigate(userPath(u.username))
+          },
+        })}
       />
 
-      {/* add / edit user */}
+      {/* add user; editing one is the account's own page */}
       <Modal
-        open={editUser != null}
-        title={editUser === 'new' ? t('users.add') : t('users.edit')}
-        onOk={saveEdit}
-        onCancel={() => setEditUser(null)}
+        open={adding}
+        title={t('users.add')}
+        onOk={saveNew}
+        onCancel={() => setAdding(false)}
         okText={t('common.save')}
         cancelText={t('common.cancel')}
         destroyOnHidden
       >
         <Form form={form} layout="vertical">
-          <Form.Item name="username" label={t('users.username')} rules={[{ required: true }]} extra={editUser === 'new' ? t('users.usernameCaseHint') : undefined}>
-            <Input autoComplete="off" disabled={editUser !== 'new'} />
+          <Form.Item name="username" label={t('users.username')} rules={[{ required: true }]} extra={t('users.usernameCaseHint')}>
+            <Input autoComplete="off" />
           </Form.Item>
           <Form.Item name="display_name" label={t('users.displayName')}>
             <Input autoComplete="off" />
@@ -447,7 +428,7 @@ export default function UsersPage() {
           <Form.Item name="email" label={t('users.email')} rules={[{ type: 'email', message: t('users.emailInvalid') }]}>
             <Input autoComplete="off" />
           </Form.Item>
-          <Form.Item name="password" label={editUser === 'new' ? t('users.password') : t('users.newPassword')} rules={[{ required: editUser === 'new', min: 12, message: t('reset.tooShort') }]}>
+          <Form.Item name="password" label={t('users.password')} rules={[{ required: true, min: 12, message: t('reset.tooShort') }]}>
             <Input.Password autoComplete="new-password" />
           </Form.Item>
           <Form.Item name="role" label={t('users.role')}>
@@ -464,27 +445,11 @@ export default function UsersPage() {
             <DatePicker style={{ width: '100%' }} placeholder={t('users.expiresNever')} />
           </Form.Item>
         </Form>
-        {editUser != null && (
-          <AccessSummary username={editUser === 'new' ? undefined : editUser.username} role={draftRole} primaryGroup={draftGroup} />
-        )}
+        {/* The draft role and unit drive the effective-access preview, so what the account will be able to do is visible before it exists. */}
+        <AccessSummary role={draftRole} primaryGroup={draftGroup} />
       </Modal>
 
-      {/* reset password */}
-      <Modal
-        open={!!pwUser}
-        title={`${t('users.newPassword')} — ${pwUser ?? ''}`}
-        onOk={resetPw}
-        onCancel={() => setPwUser(null)}
-        okText={t('common.save')}
-        cancelText={t('common.cancel')}
-        destroyOnHidden
-      >
-        <Form form={pwForm} layout="vertical">
-          <Form.Item name="password" label={t('users.newPassword')} rules={[{ required: true, min: 12, message: t('reset.tooShort') }]}>
-            <Input.Password autoComplete="new-password" />
-          </Form.Item>
-        </Form>
-      </Modal>
+      <ResetPasswordModal username={pwUser} onClose={() => setPwUser(null)} />
     </Space>
   )
 

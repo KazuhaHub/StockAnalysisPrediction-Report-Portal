@@ -1241,6 +1241,10 @@ func (s *Server) apiUserAdd(w http.ResponseWriter, r *http.Request, user string)
 		jsonError(w, http.StatusBadRequest, "username and password required")
 		return
 	}
+	if isReservedUsername(name) {
+		jsonError(w, http.StatusBadRequest, errReservedUsername.Error())
+		return
+	}
 	if err := validateNewPassword(in.Password); err != nil {
 		jsonError(w, http.StatusBadRequest, err.Error())
 		return

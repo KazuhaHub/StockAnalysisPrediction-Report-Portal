@@ -355,6 +355,14 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	// both from the day SSO shipped; nothing could reach either until now.
 	s.admin(mux, "GET /api/admin/users/{name}/identity", s.apiAdminUserIdentity)
 	s.admin(mux, "DELETE /api/admin/users/{name}/identity", s.apiAdminUserUnlink)
+	s.admin(mux, "GET /api/admin/users/{name}/sessions", s.apiAdminUserSessions)
+	s.admin(mux, "DELETE /api/admin/users/{name}/sessions/{id}", s.apiAdminUserSessionDelete)
+	s.admin(mux, "POST /api/admin/users/{name}/sessions/revoke", s.apiAdminUserSessionsRevoke)
+	s.admin(mux, "GET /api/admin/users/{name}/login-activity", s.apiAdminUserLoginActivity)
+	s.admin(mux, "GET /api/admin/users/{name}/factors", s.apiAdminUserFactors)
+	s.admin(mux, "DELETE /api/admin/users/{name}/passkeys/{id}", s.apiAdminUserPasskeyDelete)
+	s.admin(mux, "DELETE /api/admin/users/{name}/totp", s.apiAdminUserTOTPReset)
+	s.admin(mux, "POST /api/admin/users/{name}/factors/reset", s.apiAdminUserFactorsReset)
 	// Organizational user groups (labels; permissions still come from the role).
 	s.admin(mux, "GET /api/admin/groups", s.apiAdminGroups)
 	s.admin(mux, "GET /api/admin/groups/topology", s.apiOUTopology)

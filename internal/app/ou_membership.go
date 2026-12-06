@@ -49,6 +49,9 @@ func (s *Store) SetPrimaryGroups(usernames []string, groupID int64) (map[string]
 }
 
 func (s *Store) createOUAccount(username, hash, role, display, email, expiry string, groupID int64) error {
+	if isReservedUsername(username) {
+		return errReservedUsername
+	}
 	return s.withOUMutation(func(e migExec) error {
 		snapshot, err := s.loadOUPolicySnapshotFrom(e.ex)
 		if err != nil {
