@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/KazuhaHub/StockAnalysisPrediction-Report-Portal/internal/appplatform"
@@ -200,9 +201,18 @@ func (s *Server) readPlatformInstallationStatus(ctx context.Context, session pla
 		}
 	}
 
+	// Telemetry rows are not outcomes and are left out here, before the bound: there can be many of them
+	// between two outcomes.
+	telemetry := strings.TrimSuffix(strings.Repeat("?,", len(platformTelemetryAuditActions)), ",")
+	args := make([]any, 0, len(platformTelemetryAuditActions)+2)
+	for _, action := range platformTelemetryAuditActions {
+		args = append(args, action)
+	}
+	args = append(args, installation, installation)
 	rows, err := e.query(`SELECT a.at,a.action,COALESCE(a.detail,'')
 		FROM audit_log a
 		WHERE a.action LIKE 'app_platform.%'
+		AND a.action NOT IN (`+telemetry+`)
 		AND (
 			(a.target_type='app_platform_operation' AND a.target_id IN (
 				SELECT id FROM app_platform_operations WHERE installation_id=?
@@ -210,7 +220,7 @@ func (s *Server) readPlatformInstallationStatus(ctx context.Context, session pla
 			OR
 			(a.target_type='app_platform_installation' AND a.target_id=?)
 		)
-		ORDER BY a.at DESC,a.id DESC LIMIT 21`, installation, installation)
+		ORDER BY a.at DESC,a.id DESC LIMIT 21`, args...)
 	if err != nil {
 		return platformInstallationStatus{}, err
 	}

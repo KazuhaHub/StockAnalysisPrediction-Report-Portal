@@ -213,6 +213,10 @@ type Server struct {
 	platformIngress            platformIngressState
 	platformIngressForwardHook func(ctx context.Context, l platformIngressLight, body []byte, nonce string, received time.Time) (driver.BackendResponse, error)
 
+	// platformTelemetrySink receives the telemetry log lines of the app platform (app_platform_telemetry.go);
+	// nil means the standard logger. Tests only.
+	platformTelemetrySink func(line string)
+
 	// platformMachine is the limiters, caches and counters of the machine read API (doc 183).
 	// platformMachineReads counts its session-less authority reads; platformMachineFetchHook replaces
 	// the runner relay in tests only.
