@@ -222,6 +222,12 @@ const (
 	AuditShareDelete = "share.delete"
 	AuditShareLock   = "share.lock"
 	AuditShareRead   = "share.read"
+
+	// Account credentials for the MCP endpoint (ADR 0050), target type "mcp_token", target id the
+	// credential id. A revocation by an administrator names the administrator as the actor and the holder
+	// in the detail; the token value and its hash are never written.
+	AuditMCPTokenCreate = "mcp_token.create"
+	AuditMCPTokenRevoke = "mcp_token.revoke"
 )
 
 // WriteAudit records one action. Deliberately best-effort and never returns an error to its caller:
@@ -540,6 +546,7 @@ var auditCategories = []auditCategory{
 	{"apps", []string{
 		AuditAppInstall, AuditAppDelete, AuditAppOrder, AuditAppAccess, AuditAppBackendChange, AuditAppBackendDelete,
 		AuditTokenCreate, AuditTokenDelete, AuditWebhookCreate, AuditWebhookDelete,
+		AuditMCPTokenCreate, AuditMCPTokenRevoke,
 	}},
 	{"notifications", []string{
 		AuditNotificationChange, AuditNotificationPublish, AuditNotificationDispatch,

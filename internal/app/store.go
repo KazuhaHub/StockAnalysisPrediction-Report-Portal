@@ -495,6 +495,9 @@ func (s *Store) init() error {
 	if err := s.EnsureDefaultSharePolicy(); err != nil {
 		return err
 	}
+	if err := s.EnsureDefaultMCPPolicy(); err != nil {
+		return err
+	}
 	// A ledger start set before P2 shipped has no unrecorded floor; derive and persist it once.
 	if err := s.EnsureForecastUnrecordedFloor(); err != nil {
 		return err
@@ -1324,6 +1327,9 @@ func (s *Store) DeleteUser(name string) error {
 		// Share links (ADR 0049): a link names its sharer, and the next holder of a reusable username
 		// must not inherit links handed out by the previous one.
 		{"DELETE FROM shares WHERE created_by=?", name},
+		// Account credentials for MCP (ADR 0050): a token names its account, and the next holder of a
+		// reusable username must not inherit the previous one's access.
+		{"DELETE FROM account_tokens WHERE username=?", name},
 	}
 	for _, st := range steps {
 		if err := run(st.q, st.arg); err != nil {
@@ -1824,6 +1830,9 @@ type ReportQuery struct {
 	Symbol, Q, Kind, RType, Source, RunID, Since, Until string
 	Limit, Offset                                       int
 	WithBody                                            bool
+	// ExcludeInternal leaves out the pipeline-internal report types (internalTypes) in the query itself, so
+	// the total and the paging count only what a reader may be shown.
+	ExcludeInternal bool
 }
 
 // QueryReports searches new reports and returns the page plus the TOTAL match
@@ -1863,6 +1872,17 @@ func (s *Store) QueryReports(f ReportQuery, sc *ownerScope) ([]Rep, int, error) 
 	if f.Until != "" {
 		where = append(where, "r.rdate<=?")
 		args = append(args, f.Until)
+	}
+	if f.ExcludeInternal && len(internalTypes) > 0 {
+		types := make([]string, 0, len(internalTypes))
+		for rtype := range internalTypes {
+			types = append(types, rtype)
+		}
+		sort.Strings(types)
+		where = append(where, "r.rtype NOT IN ("+strings.TrimSuffix(strings.Repeat("?,", len(types)), ",")+")")
+		for _, rtype := range types {
+			args = append(args, rtype)
+		}
 	}
 	if frag, fargs := sc.where("r."); frag != "" {
 		where = append(where, frag)
@@ -2051,6 +2071,12 @@ func (s *Store) AllStockNames() map[string]string {
 
 // ListSymbols lists stocks that have reports (q matches code or name, empty means all), ordered by report count descending.
 func (s *Store) ListSymbols(q string, limit int, sc *ownerScope) []SymbolInfo {
+	out, _ := s.ListSymbolsErr(q, limit, sc)
+	return out
+}
+
+// ListSymbolsErr is ListSymbols that reports a failed query instead of answering as if nothing matched.
+func (s *Store) ListSymbolsErr(q string, limit int, sc *ownerScope) ([]SymbolInfo, error) {
 	// Only real stocks (skip reports with no code — those aren't a symbol).
 	where := "WHERE t.sym != ''"
 	var args []any
@@ -2080,18 +2106,20 @@ func (s *Store) ListSymbols(q string, limit int, sc *ownerScope) []SymbolInfo {
 		%s
 		GROUP BY t.sym, s.name ORDER BY c DESC, t.sym LIMIT %d`, innerWhere, where, limit), args...)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 	var out []SymbolInfo
 	for rows.Next() {
 		var si SymbolInfo
 		var name, latest sql.NullString
-		rows.Scan(&si.Symbol, &name, &si.Count, &latest)
+		if err := rows.Scan(&si.Symbol, &name, &si.Count, &latest); err != nil {
+			return nil, err
+		}
 		si.Name, si.Latest = name.String, latest.String
 		out = append(out, si)
 	}
-	return out
+	return out, rows.Err()
 }
 
 // RunInfo is an overview of a report group (one generation = same symbol+date+kind).

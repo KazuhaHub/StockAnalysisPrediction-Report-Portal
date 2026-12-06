@@ -194,5 +194,10 @@ func (s *Server) apiResetPassword(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if err := s.revokeMCPTokensOf(r, user, "password_reset"); err != nil {
+		log.Printf("mcp: revoke credentials of %s after a password reset: %v", user, err)
+		jsonError(w, http.StatusInternalServerError, "the password was reset but access tokens could not be revoked; sign in and revoke them from your account page")
+		return
+	}
 	writeJSON(w, okJSON)
 }

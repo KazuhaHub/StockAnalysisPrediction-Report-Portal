@@ -13,8 +13,8 @@ func TestShareStepDeclaresExactlyTheApprovedShape(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	steps := st.migrations()
-	if last := steps[len(steps)-1]; last.id != "0026" {
-		t.Fatalf("the share step must be the last in the list, got %s", last.id)
+	if prev := steps[len(steps)-2]; prev.id != "0026" {
+		t.Fatalf("the share step must precede the MCP step in the list, got %s", prev.id)
 	}
 	m := migration0026()
 	if m.id != "0026" || !m.restore.olderDumpOK || m.restore.needsDataUpgrade || m.restore.upgradeOnRestore {
@@ -167,9 +167,12 @@ func TestShareStepAppliesOnAFreshStore(t *testing.T) {
 func TestShareBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
-	dump := withoutSections(t, dumpOf(t, src), []string{"shares"}, []string{"0026"})
+	// The dump also predates the MCP step (0027), which follows this one in the ledger.
+	dump := withoutSections(t, dumpOf(t, src), []string{"shares", "account_tokens"}, []string{"0026", "0027"})
 	dump = withoutColumn(t, dump, "user_groups", "share_allowed")
 	dump = withoutColumn(t, dump, "user_groups", "share_max_days")
+	dump = withoutColumn(t, dump, "user_groups", "mcp_access")
+	dump = withoutColumn(t, dump, "user_groups", "mcp_token_max_days")
 	if bytes.Contains(dump, []byte("share_allowed")) || bytes.Contains(dump, []byte(`"shares"`)) || bytes.Contains(dump, []byte(`"0026"`)) {
 		t.Fatal("fixture still describes step 0026")
 	}

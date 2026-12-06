@@ -42,6 +42,10 @@ const (
 	// a machine token in an Authorization header. It never reads a cookie, so it is not a session
 	// route, and it is not authBearer, whose read handlers also admit a cookie.
 	authMachine
+	// authAccountToken is the MCP endpoint (ADR 0050): the one credential it accepts is an account's own
+	// access token in an Authorization header. It never reads a cookie, so it is not a session route, and
+	// it refuses machine tokens, so it is not authBearer either.
+	authAccountToken
 )
 
 // routeRow is one registration.
@@ -135,6 +139,12 @@ func (s *Server) sessionOrBearer(mux *http.ServeMux, pattern string, h http.Hand
 // abusive caller uses the hole in.
 func (s *Server) bearer(mux *http.ServeMux, pattern string, h http.HandlerFunc) {
 	s.route(mux, pattern, authBearer, "", s.rateLimitV1(h))
+}
+
+// accountToken registers the MCP endpoint behind the same per-source request ceiling as the machine API.
+// The handler authenticates its own credential before it does anything else.
+func (s *Server) accountToken(mux *http.ServeMux, pattern string, h http.HandlerFunc) {
+	s.route(mux, pattern, authAccountToken, "", s.rateLimitV1(h))
 }
 
 // sessionRoutes is every pattern a cookie session opens, which is the set a whole-portal policy has
@@ -690,6 +700,25 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	s.admin(mux, "PATCH /api/admin/shares/{id}", s.apiAdminShareEdit)
 	s.admin(mux, "POST /api/admin/shares/{id}/revoke", s.apiAdminShareRevoke)
 	s.admin(mux, "DELETE /api/admin/shares/{id}", s.apiAdminShareDelete)
+
+	// ---- The portal as an MCP server (docs/adr/0050-mcp-server.md) ----
+	// Every method is routed here, so a GET reaches the handler's 405 instead of the SPA's catch-all.
+	// An all-methods pattern would conflict with the SPA's "GET /", so each method is named; the handler
+	// answers 405 to all but POST.
+	for _, m := range []string{"POST", "GET", "PUT", "DELETE", "PATCH"} {
+		s.accountToken(mux, m+" /mcp", s.mcpEndpoint())
+	}
+	s.session(mux, "GET /api/me/mcp/tokens", s.apiMCPTokenList)
+	s.session(mux, "POST /api/me/mcp/tokens", s.apiMCPTokenCreate)
+	s.session(mux, "DELETE /api/me/mcp/tokens/{id}", s.apiMCPTokenRevoke)
+	s.admin(mux, "GET /api/admin/users/{name}/mcp/tokens", s.apiAdminMCPUserTokens)
+	s.admin(mux, "DELETE /api/admin/users/{name}/mcp/tokens/{id}", s.apiAdminMCPTokenRevoke)
+	s.admin(mux, "POST /api/admin/users/{name}/mcp/tokens/revoke", s.apiAdminMCPTokensRevokeAll)
+	s.admin(mux, "GET /api/admin/mcp/tokens", s.apiAdminMCPTokens)
+	s.admin(mux, "GET /api/admin/mcp/policy", s.apiAdminMCPPolicy)
+	s.admin(mux, "PUT /api/admin/mcp/policy/{ou}", s.apiAdminMCPPolicySave)
+	s.admin(mux, "GET /api/admin/mcp/settings", s.apiAdminMCPSettings)
+	s.admin(mux, "PUT /api/admin/mcp/settings", s.apiAdminMCPSettingsSave)
 
 	// ---- Downloads: MD / PDF (cookie session) ----
 	s.sessionHTML(mux, "GET /report/{id}/md", s.reportMD)

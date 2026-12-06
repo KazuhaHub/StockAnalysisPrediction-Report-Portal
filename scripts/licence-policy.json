@@ -85,13 +85,24 @@
         "golang.org/x/oauth2",
         "golang.org/x/sync",
         "golang.org/x/sys",
-        "golang.org/x/text"
+        "golang.org/x/text",
+        "golang.org/x/time"
       ],
       "reviewed_as": "BSD-3-Clause",
       "file": "LICENSE",
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
       "reason": "Owner review: the LICENSE shipped in each golang.org/x module is the standard Go BSD 3-clause text (byte-identical across all of them); the licence detector reports it as BSD-Source-Code. Pinned to the file's SHA-256, so a change to the text makes the record stale.",
       "declared": "id:BSD-Source-Code"
+    },
+    {
+      "components": [
+        "github.com/modelcontextprotocol/go-sdk"
+      ],
+      "reviewed_as": "Apache-2.0",
+      "file": "LICENSE",
+      "sha256": "af679003d933f045393a6a029f43da113f9ae364eac651d9ae268392985580f5",
+      "reason": "Review of the shipped LICENSE: all code is licensed under Apache-2.0, with some earlier contributions still under MIT (both on the allow list); CC-BY-4.0 applies to the project's documentation only, which is not part of the module's Go packages that are linked. The detector reports the documentation licence alone. Pinned to the file's SHA-256, so a change to the text makes the record stale.",
+      "declared": "id:CC-BY-4.0"
     },
     {
       "components": [

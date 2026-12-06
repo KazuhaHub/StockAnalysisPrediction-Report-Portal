@@ -195,6 +195,9 @@ func (s *Server) cleanupTick() {
 	// sweep it is not a storage-console target: those ship switched off, and a table that is new with a
 	// feature has no upgrade behaviour to protect, so it runs whatever the console says.
 	s.shareRetentionTick(s.shareNow())
+	// Ended MCP credentials (ADR 0050) are kept 30 days for the account page and the audit trail, then
+	// removed on their own daily cadence, for the same reason.
+	s.mcpRetentionTick(time.Now())
 	c := s.cleanupConfigLoad()
 	due, stamp := cleanupDue(c, s.st.GetSetting("cleanup_last_run_period", ""), time.Now(), s.panelLocation())
 	if !due {

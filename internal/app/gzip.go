@@ -42,6 +42,10 @@ func gzipEligible(p string) bool {
 	if p == "/pwa-icon" {
 		return false
 	}
+	// The MCP endpoint (ADR 0050) is not an SPA route even though its path has no extension.
+	if p == "/mcp" {
+		return false
+	}
 	// An export file is already compressed (ZIP) or large and must keep an exact Content-Length so a
 	// download can be resumed (ADR 0045).
 	if strings.HasPrefix(p, "/api/admin/exports/") && strings.HasSuffix(p, "/file") {

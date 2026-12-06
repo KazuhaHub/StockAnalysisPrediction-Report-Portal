@@ -964,6 +964,62 @@ def share_link_checks():
 
 share_link_checks()
 
+
+def mcp_checks():
+    """The portal as an MCP server (ADR 0050), driven the way a client does: switch on, give one unit read
+    access, mint a personal token with a step-up proof, call a tool, revoke, and see the next call refused."""
+    print("\nM. MCP server")
+    mcp_headers = {"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"}
+
+    def rpc(token, method, params=None):
+        body = {"jsonrpc": "2.0", "id": 1, "method": method}
+        if params is not None:
+            body["params"] = params
+        return Session().req("POST", "/mcp", body, token=token, headers=mcp_headers)
+
+    sc, _ = Session().req("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers=mcp_headers)
+    check("M", "With the portal-wide switch off /mcp answers 404", sc == 404, f"{sc}")
+    sc, sw = admin.req("PUT", "/api/admin/mcp/settings", {"enabled": True})
+    check("M", "An administrator switches MCP on", sc == 200 and sw.get("enabled") is True, f"{sc} {short(sw)}")
+    sc, _ = Session().req("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers=mcp_headers)
+    check("M", "Without a credential /mcp answers 401", sc == 401, f"{sc}")
+    ou = make_ou("mcp-ou")
+    member = make_member("mcp-reader", ou)
+    check("M", "A reader of a fresh unit exists", member is not None)
+    if member is None:
+        return
+    sc, refused = member.req("POST", "/api/me/mcp/tokens", {"name": "e2e", "level": "read", "days": 5},
+                             headers={"X-Step-Up-Proof": FC_PW})
+    check("M", "While the unit's MCP access is off a token cannot be created", sc == 403 and code_of(refused) == "mcp_off",
+          f"{sc} {short(refused)}")
+    sc, _ = admin.req("PUT", f"/api/admin/mcp/policy/{ou}", {"access": "read", "token_max_days": 30})
+    check("M", "An administrator sets the unit to read", sc == 200, f"{sc}")
+    body = {"name": "e2e", "level": "read", "days": 5}
+    sc, nope = member.req("POST", "/api/me/mcp/tokens", body)
+    check("M", "Creating a token without a step-up proof is refused", sc == 403, f"{sc} {short(nope)}")
+    sc, made = member.req("POST", "/api/me/mcp/tokens", body, headers={"X-Step-Up-Proof": FC_PW})
+    token = made.get("token", "")
+    check("M", "With the proof the token is created and shown once", sc == 200 and token.startswith("rpm_"), f"{sc} {short(made)}")
+    sc, listed = member.req("GET", "/api/me/mcp/tokens")
+    check("M", "The list never carries the token", sc == 200 and token not in json.dumps(listed), f"{sc}")
+    sc, tools = rpc(token, "tools/list", {})
+    names = sorted(t["name"] for t in (tools.get("result") or {}).get("tools", []))
+    check("M", "tools/list returns the five read tools",
+          sc == 200 and names == ["find_symbol", "get_report", "now", "search_reports", "stock_timeline"], f"{sc} {names}")
+    sc, called = rpc(token, "tools/call", {"name": "now", "arguments": {}})
+    result = called.get("result") or {}
+    check("M", "A tool call answers with a structured result", sc == 200 and not result.get("isError") and result.get("structuredContent"),
+          f"{sc} {short(called)}")
+    sc, mach = rpc(TOKEN, "tools/list", {})
+    check("M", "A machine token is refused on /mcp", sc == 401, f"{sc}")
+    sc, _ = member.req("DELETE", f"/api/me/mcp/tokens/{made.get('item', {}).get('id')}")
+    check("M", "The holder revokes the token", sc == 200, f"{sc}")
+    sc, _ = rpc(token, "tools/list", {})
+    check("M", "The next call with the revoked token is refused", sc == 401, f"{sc}")
+
+
+mcp_checks()
+
 # ---------------------------------------------------------------- restart
 print("\nE. State survives a restart")
 restart()

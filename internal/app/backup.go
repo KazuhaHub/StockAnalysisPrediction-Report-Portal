@@ -591,6 +591,10 @@ func (s *Store) finishRestore(tx *sql.Tx, steps []migration, declared []string, 
 	if err := revokeSharesOnRestore(e); err != nil {
 		return err
 	}
+	// Nor do MCP credentials (ADR 0050): the same reasoning, the same rule.
+	if err := revokeAccountTokensOnRestore(e); err != nil {
+		return err
+	}
 	known := map[string]bool{}
 	for _, m := range steps {
 		known[m.id] = true
@@ -715,6 +719,9 @@ func applyRestorePrior(e migExec, prior restorePrior) error {
 	}
 	if err := ensureDefaultSharePolicy(e); err != nil {
 		return fmt.Errorf("normalise the Default OU share policy on restore: %w", err)
+	}
+	if err := ensureDefaultMCPPolicy(e); err != nil {
+		return fmt.Errorf("normalise the Default OU MCP policy on restore: %w", err)
 	}
 	return nil
 }

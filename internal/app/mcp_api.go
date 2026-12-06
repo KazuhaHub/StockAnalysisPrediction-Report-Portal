@@ -1,0 +1,636 @@
+package app
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// The MCP management surface (ADR 0050): the account's own credentials, the administrator's view of them,
+// the per-OU policy and the portal-wide switch. None of it is a tool: nothing under /api/admin becomes
+// one, and a credential's value is shown once, to the account that created it.
+
+const (
+	mcpTokenNameMax = 80
+	// mcpLiveTokensMax bounds how many live credentials one account may hold, so a script cannot fill the
+	// table. It is generous: a person has a handful of clients.
+	mcpLiveTokensMax = 20
+	// mcpDefaultTokenDays is the lifetime offered when a request names none, capped by the OU's longest.
+	mcpDefaultTokenDays = 30
+)
+
+// mcpRefusal answers with a stable code, in the shape the other refusals of this kind use.
+func mcpRefusal(w http.ResponseWriter, status int, code string) {
+	writeJSONStatus(w, status, map[string]any{"error": code, "code": code})
+}
+
+// mcpTokenJSON is one credential as a response shows it: never the value, never the hash. effective is the
+// level it acts at right now (the lower of its own and its OU's), and is empty once it has ended.
+func mcpTokenJSON(t AccountToken, ouAccess string, now time.Time) map[string]any {
+	status := t.Status(now)
+	effective := ""
+	if status == "active" {
+		effective = minMCPLevel(t.Level, ouAccess)
+	}
+	return map[string]any{
+		"id": t.ID, "username": t.Username, "name": t.Name, "kind": t.Kind, "prefix": t.Prefix, "level": t.Level,
+		"effective_level": effective, "client_id": t.ClientID, "status": status,
+		"created_at": t.CreatedAt, "expires_at": t.ExpiresAt, "last_used_at": t.LastUsedAt, "last_used_ip": t.LastUsedIP,
+		"revoked_at": t.RevokedAt, "revoked_by": t.RevokedBy,
+	}
+}
+
+func mcpPolicyJSON(p mcpPolicy) map[string]any {
+	return map[string]any{"access": p.Access, "max_days": p.MaxDays, "ou": p.OU}
+}
+
+// ---------- the account's own credentials ----------
+
+// GET /api/me/mcp/tokens
+func (s *Server) apiMCPTokenList(w http.ResponseWriter, _ *http.Request, user string) {
+	pol, err := s.mcpPolicyFor(user)
+	if err != nil {
+		log.Printf("mcp token list: %v", err)
+		jsonError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	toks, err := s.st.ListAccountTokens(user)
+	if err != nil {
+		log.Printf("mcp token list: %v", err)
+		jsonError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	now := time.Now()
+	out := make([]map[string]any, 0, len(toks))
+	for _, t := range toks {
+		out = append(out, mcpTokenJSON(t, pol.Access, now))
+	}
+	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "policy": mcpPolicyJSON(pol), "tokens": out})
+}
+
+type mcpTokenInput struct {
+	Name  string `json:"name"`
+	Level string `json:"level"`
+	Days  *int   `json:"days"`
+}
+
+// POST /api/me/mcp/tokens
+//
+// Creates a personal access token for the signed-in account and returns its value, once. The level may not
+// exceed what the account's OU grants now, and the lifetime may not exceed the OU's longest.
+func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user string) {
+	// A new credential outlives the session that asked for it, so it asks for the same re-proof as
+	// registering a passkey or enrolling a second factor.
+	if !s.requireStepUp(w, r, user) {
+		return
+	}
+	var in mcpTokenInput
+	if err := readJSON(r, &in); err != nil {
+		mcpRefusal(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" || utf8.RuneCountInString(name) > mcpTokenNameMax || strings.ContainsAny(name, "\x00\r\n") {
+		mcpRefusal(w, http.StatusBadRequest, "mcp_token_name")
+		return
+	}
+	level := in.Level
+	if level == "" {
+		level = mcpLevelRead
+	}
+	if level != mcpLevelRead && level != mcpLevelAccount {
+		mcpRefusal(w, http.StatusBadRequest, "mcp_level_value")
+		return
+	}
+	pol, err := s.mcpPolicyFor(user)
+	if err != nil {
+		log.Printf("mcp token create: %v", err)
+		jsonError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	if mcpLevelRank(pol.Access) == 0 {
+		mcpRefusal(w, http.StatusForbidden, "mcp_off")
+		return
+	}
+	if mcpLevelRank(level) > mcpLevelRank(pol.Access) {
+		mcpRefusal(w, http.StatusForbidden, "mcp_level_over_policy")
+		return
+	}
+	days := min(mcpDefaultTokenDays, pol.MaxDays)
+	if in.Days != nil {
+		days = *in.Days
+	}
+	if days < 1 || days > mcpTokenMaxDaysCeiling {
+		mcpRefusal(w, http.StatusBadRequest, "mcp_days_range")
+		return
+	}
+	if days > pol.MaxDays {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "mcp_days_over_policy", "code": "mcp_days_over_policy", "max_days": pol.MaxDays})
+		return
+	}
+	now := time.Now()
+	raw, hash, prefix, err := newMCPToken()
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "could not create token")
+		return
+	}
+	tok := AccountToken{Username: user, Name: name, Kind: mcpKindPersonal, Prefix: prefix, Level: level,
+		CreatedAt: mcpInstant(now), ExpiresAt: mcpInstant(now.Add(time.Duration(days) * 24 * time.Hour))}
+	id, err := s.st.CreateAccountTokenCapped(tok, hash, now, mcpLiveTokensMax)
+	if errors.Is(err, errMCPTokenCap) {
+		mcpRefusal(w, http.StatusConflict, "mcp_too_many_tokens")
+		return
+	}
+	if err != nil {
+		log.Printf("mcp token create: %v", err)
+		jsonError(w, http.StatusInternalServerError, "could not create token")
+		return
+	}
+	tok.ID = id
+	// The name, level and lifetime: never the value or its hash.
+	s.recordChange(r, user, AuditMCPTokenCreate, "mcp_token", itoa64(id),
+		map[string]any{"name": name, "kind": tok.Kind, "level": level, "days": days, "expires_at": tok.ExpiresAt})
+	w.Header().Set("Cache-Control", "no-store")
+	body := mcpTokenJSON(tok, pol.Access, now)
+	body["token"] = raw // shown once; every later read shows the prefix
+	writeJSON(w, map[string]any{"ok": true, "token": raw, "item": body})
+}
+
+// DELETE /api/me/mcp/tokens/{id}
+func (s *Server) apiMCPTokenRevoke(w http.ResponseWriter, r *http.Request, user string) {
+	id := pathID(r, "id")
+	tok, err := s.st.AccountTokenByID(id)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	// Somebody else's credential is "not found", like a report the account cannot read.
+	if tok == nil || tok.Username != user {
+		mcpRefusal(w, http.StatusNotFound, "not_found")
+		return
+	}
+	s.revokeMCPToken(r, user, "owner", *tok)
+	writeJSON(w, okJSON)
+}
+
+// revokeMCPToken ends one credential and audits it when this call is the one that ended it. by is "owner" or
+// "admin"; the actor of the row is whoever made the call, so an administrator's revocation names them.
+func (s *Server) revokeMCPToken(r *http.Request, actor, by string, tok AccountToken) bool {
+	done, err := s.st.RevokeAccountToken(tok.ID, actor, time.Now())
+	if err != nil {
+		log.Printf("mcp token revoke: %v", err)
+		return false
+	}
+	if done {
+		s.recordChange(r, actor, AuditMCPTokenRevoke, "mcp_token", itoa64(tok.ID),
+			map[string]any{"by": by, "holder": tok.Username, "name": tok.Name, "level": tok.Level})
+	}
+	return done
+}
+
+// ---------- the administrator's view ----------
+
+func (s *Server) mcpAdminHolder(w http.ResponseWriter, r *http.Request) (string, bool) {
+	name := r.PathValue("name")
+	if s.st.GetUser(name) == nil {
+		mcpRefusal(w, http.StatusNotFound, "not_found")
+		return "", false
+	}
+	return name, true
+}
+
+// GET /api/admin/users/{name}/mcp/tokens
+func (s *Server) apiAdminMCPUserTokens(w http.ResponseWriter, r *http.Request, _ string) {
+	name, ok := s.mcpAdminHolder(w, r)
+	if !ok {
+		return
+	}
+	pol, err := s.mcpPolicyFor(name)
+	toks, err2 := s.st.ListAccountTokens(name)
+	if err != nil || err2 != nil {
+		log.Printf("admin mcp tokens: %v %v", err, err2)
+		jsonError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	now := time.Now()
+	out := make([]map[string]any, 0, len(toks))
+	for _, t := range toks {
+		out = append(out, mcpTokenJSON(t, pol.Access, now))
+	}
+	writeJSON(w, map[string]any{"username": name, "enabled": s.mcpEnabled(), "policy": mcpPolicyJSON(pol), "tokens": out})
+}
+
+// DELETE /api/admin/users/{name}/mcp/tokens/{id}
+func (s *Server) apiAdminMCPTokenRevoke(w http.ResponseWriter, r *http.Request, admin string) {
+	name, ok := s.mcpAdminHolder(w, r)
+	if !ok {
+		return
+	}
+	tok, err := s.st.AccountTokenByID(pathID(r, "id"))
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	if tok == nil || tok.Username != name {
+		mcpRefusal(w, http.StatusNotFound, "not_found")
+		return
+	}
+	s.revokeMCPToken(r, admin, "admin", *tok)
+	writeJSON(w, okJSON)
+}
+
+// POST /api/admin/users/{name}/mcp/tokens/revoke — every live credential of the account.
+func (s *Server) apiAdminMCPTokensRevokeAll(w http.ResponseWriter, r *http.Request, admin string) {
+	name, ok := s.mcpAdminHolder(w, r)
+	if !ok {
+		return
+	}
+	toks, err := s.st.ListAccountTokens(name)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	now := time.Now()
+	n := 0
+	for _, t := range toks {
+		if t.Status(now) == "revoked" {
+			continue
+		}
+		// An expired credential is already unusable; revoking it too is harmless and leaves the record
+		// saying an administrator closed it.
+		if s.revokeMCPToken(r, admin, "admin", t) {
+			n++
+		}
+	}
+	writeJSON(w, map[string]any{"ok": true, "revoked": n})
+}
+
+// GET /api/admin/mcp/tokens?account=&ou=&kind=&last_used_before=&never_used=&active=&limit=&offset=
+//
+// Every account credential in the portal. ou includes the units below it.
+func (s *Server) apiAdminMCPTokens(w http.ResponseWriter, r *http.Request, _ string) {
+	q := r.URL.Query()
+	f := AccountTokenFilter{Account: strings.TrimSpace(q.Get("account")), Kind: q.Get("kind"), Now: time.Now(),
+		NeverUsed: q.Get("never_used") == "1" || q.Get("never_used") == "true", ActiveOnly: q.Get("active") == "1" || q.Get("active") == "true"}
+	f.Limit, _ = strconv.Atoi(q.Get("limit"))
+	f.Offset, _ = strconv.Atoi(q.Get("offset"))
+	if v := q.Get("last_used_before"); v != "" {
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			d, derr := time.Parse("2006-01-02", v)
+			if derr != nil {
+				mcpRefusal(w, http.StatusBadRequest, "bad_request")
+				return
+			}
+			t = d
+		}
+		f.LastUsedBefore = mcpInstant(t)
+	}
+	snap, err := s.st.loadOUPolicySnapshotFrom(s.st.db)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	if v := q.Get("ou"); v != "" {
+		ou, convErr := strconv.ParseInt(v, 10, 64)
+		sub, subErr := snap.graph.subtree(ou)
+		if convErr != nil || subErr != nil {
+			mcpRefusal(w, http.StatusNotFound, "ou_not_found")
+			return
+		}
+		f.OUs = sub
+		f.UnassignedToo = ou == snap.graph.defaultID // accounts in no unit sit in the Default OU
+	}
+	rows, total, err := s.st.ListAllAccountTokens(f)
+	if err != nil {
+		log.Printf("admin mcp token list: %v", err)
+		jsonError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	items := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		// The level a credential acts at needs its OU's current value, which differs per row.
+		access := mcpLevelOff
+		leaf := row.OU
+		if leaf == 0 {
+			leaf = snap.graph.defaultID
+		}
+		if p, rerr := snap.resolve(leaf); rerr == nil {
+			access = p.MCPAccess.Effective
+		}
+		item := mcpTokenJSON(row.AccountToken, access, f.Now)
+		item["ou"] = row.OU
+		if node, ok := snap.graph.nodes[row.OU]; ok {
+			item["ou_name"] = node.name
+		}
+		items = append(items, item)
+	}
+	writeJSON(w, map[string]any{"tokens": items, "total": total})
+}
+
+// ---------- the OU policy ----------
+
+type mcpPolicyEntry struct {
+	ID           int64                  `json:"id"`
+	Name         string                 `json:"name"`
+	ParentID     int64                  `json:"parent_id"`
+	IsDefault    bool                   `json:"is_default"`
+	Access       ouPolicyResult[string] `json:"access"`
+	TokenMaxDays ouPolicyResult[int]    `json:"token_max_days"`
+	LiveTokens   int                    `json:"live_tokens"`
+}
+
+// mcpPolicyEntries lists every unit with its resolved values. A unit whose chain cannot be resolved is
+// listed with Available false and zero values, never with a guessed one.
+func mcpPolicyEntries(snap ouPolicySnapshot, counts map[int64]int) []mcpPolicyEntry {
+	out := make([]mcpPolicyEntry, 0, len(snap.graph.nodes))
+	for id, node := range snap.graph.nodes {
+		e := mcpPolicyEntry{ID: id, Name: node.name, ParentID: node.parent, IsDefault: node.isDefault}
+		if p, err := snap.resolve(id); err == nil {
+			e.Access, e.TokenMaxDays = p.MCPAccess, p.MCPTokenMaxDays
+		}
+		if sub, err := snap.graph.subtree(id); err == nil {
+			for _, n := range sub {
+				e.LiveTokens += counts[n]
+				if n == snap.graph.defaultID {
+					e.LiveTokens += counts[0] // accounts in no unit sit in the Default OU
+				}
+			}
+		}
+		out = append(out, e)
+	}
+	slices.SortFunc(out, func(a, b mcpPolicyEntry) int {
+		if a.IsDefault != b.IsDefault {
+			if a.IsDefault {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return out
+}
+
+// liveAccountTokenCountsByOU counts credentials that are neither revoked nor expired, by the OU their
+// account is assigned to (0 is no unit).
+func (s *Store) liveAccountTokenCountsByOU(now time.Time) (map[int64]int, error) {
+	rows, err := s.query(`SELECT COALESCE(u.group_id,0),COUNT(*) FROM account_tokens t JOIN users u ON u.username=t.username
+		WHERE t.revoked_at IS NULL AND t.expires_at>? GROUP BY COALESCE(u.group_id,0)`, mcpInstant(now))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var ou int64
+		var n int
+		if err := rows.Scan(&ou, &n); err != nil {
+			return nil, err
+		}
+		out[ou] = n
+	}
+	return out, rows.Err()
+}
+
+// GET /api/admin/mcp/policy
+func (s *Server) apiAdminMCPPolicy(w http.ResponseWriter, _ *http.Request, _ string) {
+	snap, err := s.st.loadOUPolicySnapshotFrom(s.st.db)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	counts, err := s.st.liveAccountTokenCountsByOU(time.Now())
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	writeJSON(w, map[string]any{"groups": mcpPolicyEntries(snap, counts), "ceiling_days": mcpTokenMaxDaysCeiling})
+}
+
+type mcpPolicyInput struct {
+	Access       json.RawMessage `json:"access"`
+	TokenMaxDays json.RawMessage `json:"token_max_days"`
+}
+
+type mcpPolicyChange struct {
+	field, column string
+	value         any // nil is NULL (inherit)
+}
+
+// parseMCPPolicyInput turns the tri-state body into column writes: absent is unchanged, null is inherit
+// (refused for the Default OU, the root of inheritance), a value is an override. code is a stable error
+// code, "" when the input is valid.
+func parseMCPPolicyInput(in mcpPolicyInput, isDefault bool) (changes []mcpPolicyChange, code string) {
+	if len(in.Access) > 0 {
+		if isJSONNull(in.Access) {
+			if isDefault {
+				return nil, "default_cannot_inherit"
+			}
+			changes = append(changes, mcpPolicyChange{"access", "mcp_access", nil})
+		} else {
+			var v string
+			if json.Unmarshal(in.Access, &v) != nil || (v != mcpLevelOff && v != mcpLevelRead && v != mcpLevelAccount) {
+				return nil, "mcp_access_value"
+			}
+			changes = append(changes, mcpPolicyChange{"access", "mcp_access", v})
+		}
+	}
+	if len(in.TokenMaxDays) > 0 {
+		if isJSONNull(in.TokenMaxDays) {
+			if isDefault {
+				return nil, "default_cannot_inherit"
+			}
+			changes = append(changes, mcpPolicyChange{"token_max_days", "mcp_token_max_days", nil})
+		} else {
+			var n int
+			if json.Unmarshal(in.TokenMaxDays, &n) != nil || n < 1 || n > mcpTokenMaxDaysCeiling {
+				return nil, "mcp_days_range"
+			}
+			changes = append(changes, mcpPolicyChange{"token_max_days", "mcp_token_max_days", n})
+		}
+	}
+	return changes, ""
+}
+
+// mcpPolicyFrom reads a unit's own value of one field in the shape the writer binds (nil = inherit), so
+// before and after compare and audit alike.
+func mcpPolicyFrom(v ouPolicyValues, field string) any {
+	switch field {
+	case "access":
+		if v.mcpAccess != nil {
+			return *v.mcpAccess
+		}
+	case "token_max_days":
+		if v.mcpTokenMaxDay != nil {
+			return *v.mcpTokenMaxDay
+		}
+	}
+	return nil
+}
+
+// mcpChangedDescendants counts the units below ou whose effective value of one field differs between two
+// snapshots: the "bulk descendant impact" a policy change records.
+func mcpChangedDescendants(before, after ouPolicySnapshot, ou int64, field string) int {
+	sub, err := before.graph.subtree(ou)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, id := range sub {
+		if id == ou {
+			continue
+		}
+		b, errB := before.resolve(id)
+		a, errA := after.resolve(id)
+		if errA != nil || errB != nil {
+			continue
+		}
+		if (field == "access" && a.MCPAccess.Effective != b.MCPAccess.Effective) ||
+			(field == "token_max_days" && a.MCPTokenMaxDays.Effective != b.MCPTokenMaxDays.Effective) {
+			n++
+		}
+	}
+	return n
+}
+
+// PUT /api/admin/mcp/policy/{ou}
+//
+// Saves one unit's own values. A change is audited as group.change on the unit, as the export and share
+// policies are, with {"field","from","to"} and the number of descendant units whose effective value
+// changed; a save that changes nothing writes no row. Credentials are not touched: a narrower level or a
+// switch to off applies to them on their next call, and switching back restores them.
+func (s *Server) apiAdminMCPPolicySave(w http.ResponseWriter, r *http.Request, user string) {
+	ou := pathID(r, "ou")
+	var in mcpPolicyInput
+	if err := readJSON(r, &in); err != nil {
+		mcpRefusal(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	snap0, err := s.st.loadOUPolicySnapshotFrom(s.st.db)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	node, found := snap0.graph.nodes[ou]
+	if !found {
+		mcpRefusal(w, http.StatusNotFound, "ou_not_found")
+		return
+	}
+	changes, code := parseMCPPolicyInput(in, node.isDefault)
+	if code != "" {
+		mcpRefusal(w, http.StatusBadRequest, code)
+		return
+	}
+	type audit struct {
+		detail map[string]any
+		field  string
+	}
+	var audits []audit
+	var before, after ouPolicySnapshot
+	notFound := false
+	err = s.st.withOUMutation(func(e migExec) error {
+		audits, notFound = nil, false
+		snap, err := s.st.loadOUPolicySnapshotFrom(e.ex)
+		if err != nil {
+			return err
+		}
+		if _, ok := snap.graph.nodes[ou]; !ok {
+			notFound = true
+			return nil
+		}
+		before = snap
+		for _, c := range changes {
+			from := mcpPolicyFrom(snap.values[ou], c.field)
+			if equalPolicyValue(from, c.value) {
+				continue
+			}
+			if _, err := e.exec(`UPDATE user_groups SET `+c.column+`=? WHERE id=?`, c.value, ou); err != nil {
+				return err
+			}
+			audits = append(audits, audit{field: c.field, detail: map[string]any{"field": "mcp_" + c.field, "from": from, "to": c.value}})
+		}
+		after, err = s.st.loadOUPolicySnapshotFrom(e.ex)
+		return err
+	})
+	switch {
+	case err != nil:
+		log.Printf("mcp policy save: %v", err)
+		jsonError(w, http.StatusInternalServerError, "database error")
+		return
+	case notFound:
+		mcpRefusal(w, http.StatusNotFound, "ou_not_found")
+		return
+	}
+	for _, a := range audits {
+		a.detail["descendants_changed"] = mcpChangedDescendants(before, after, ou, a.field)
+		s.recordChange(r, user, AuditGroupChange, "group", itoa64(ou), a.detail)
+	}
+	counts, _ := s.st.liveAccountTokenCountsByOU(time.Now())
+	for _, e := range mcpPolicyEntries(after, counts) {
+		if e.ID == ou {
+			writeJSON(w, map[string]any{"group": e, "ceiling_days": mcpTokenMaxDaysCeiling})
+			return
+		}
+	}
+	mcpRefusal(w, http.StatusNotFound, "ou_not_found")
+}
+
+// ---------- the portal-wide switch ----------
+
+// GET /api/admin/mcp/settings
+func (s *Server) apiAdminMCPSettings(w http.ResponseWriter, _ *http.Request, _ string) {
+	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "path": "/mcp"})
+}
+
+// PUT /api/admin/mcp/settings
+func (s *Server) apiAdminMCPSettingsSave(w http.ResponseWriter, r *http.Request, user string) {
+	var in struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := readJSON(r, &in); err != nil || in.Enabled == nil {
+		mcpRefusal(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	from := s.mcpEnabled()
+	if *in.Enabled != from {
+		if err := s.st.SetSetting(setMCPEnabled, strconv.FormatBool(*in.Enabled)); err != nil {
+			jsonError(w, http.StatusInternalServerError, "database error")
+			return
+		}
+		s.recordChange(r, user, AuditPolicyChange, "settings", setMCPEnabled,
+			map[string]any{"field": setMCPEnabled, "from": from, "to": *in.Enabled})
+	}
+	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "path": "/mcp"})
+}
+
+// revokeMCPTokensOf ends every live MCP credential of an account because the secret it was issued under is
+// gone (a password change, reset or set, or a cut SSO binding), or for any other reason that is not the
+// holder's or an administrator's own revocation. Each revocation is audited as the system with the reason.
+// A failure is returned: the caller must not report the change as complete while a credential still works.
+func (s *Server) revokeMCPTokensOf(r *http.Request, username, reason string) error {
+	toks, err := s.st.ListAccountTokens(username)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	for _, t := range toks {
+		if t.RevokedAt != "" {
+			continue
+		}
+		done, err := s.st.RevokeAccountToken(t.ID, "system", now)
+		if err != nil {
+			return err
+		}
+		if done {
+			s.recordChange(r, "system", AuditMCPTokenRevoke, "mcp_token", itoa64(t.ID),
+				map[string]any{"by": "system", "reason": reason, "holder": username, "name": t.Name, "level": t.Level})
+		}
+	}
+	return nil
+}
