@@ -1114,17 +1114,19 @@ class CheckedInPolicyTests(unittest.TestCase):
     def test_own_licence_is_agpl_only(self):
         self.assertEqual(self.policy["own"]["licences"], ["AGPL-3.0-only"])
 
-    def test_reviewed_records_are_the_two_owner_decisions(self):
+    def test_reviewed_records_are_the_known_decisions(self):
         got = {r["reviewed_as"]: (sorted(r["components"]), r["file"], r["sha256"]) for r in self.policy["reviewed"]}
         self.assertEqual(got, {
-            "BSD-3-Clause": (sorted(f"golang.org/x/{m}" for m in ["crypto", "image", "net", "oauth2", "sync", "sys", "text"]),
+            "BSD-3-Clause": (sorted(f"golang.org/x/{m}" for m in ["crypto", "image", "net", "oauth2", "sync", "sys", "text", "time"]),
                              "LICENSE", "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"),
             "MIT": (["khroma"], "license", "66b333b0f66759a0b710459e03f7029abe17f4358114a128d2c972e642961b49"),
+            "Apache-2.0": (["github.com/modelcontextprotocol/go-sdk"], "LICENSE",
+                           "af679003d933f045393a6a029f43da113f9ae364eac651d9ae268392985580f5"),
         })
 
     def test_reviewed_records_pin_the_declaration_they_were_reviewed_against(self):
         got = {r["reviewed_as"]: r["declared"] for r in self.policy["reviewed"]}
-        self.assertEqual(got, {"BSD-3-Clause": "id:BSD-Source-Code", "MIT": ""})
+        self.assertEqual(got, {"BSD-3-Clause": "id:BSD-Source-Code", "MIT": "", "Apache-2.0": "id:CC-BY-4.0"})
 
     def test_freetype_election_names_the_dual_licence_it_chooses_from(self):
         e = next(e for e in self.policy["elections"] if e["component"] == "github.com/golang/freetype")
