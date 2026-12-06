@@ -77,7 +77,7 @@ export const AUDIT_SOURCES: AuditSource[] = ['people', 'system', 'all']
 
 // What a link can carry to point at specific rows: the parameters the page seeds a filter from.
 // An account scope (the account page's hand-over) counts too: its trail matches the page that sent it.
-const LINK_FILTERS = ['action', 'category', 'target_type', 'target_id', 'account']
+const LINK_FILTERS = ['action', 'actor', 'ip', 'category', 'target_type', 'target_id', 'account', 'q', 'not_action', 'not_actor', 'not_ip', 'not_target_id']
 
 /** Whether the address names specific rows (an event, a category, an object). */
 export function auditLinkCarriesFilter(params: URLSearchParams): boolean {
@@ -119,4 +119,35 @@ export function auditExportInput(
     else out[notKey[c.field]] = value
   }
   return out
+}
+
+/**
+ * The conditions an address seeds: the same parameter names the API takes (`action`, `actor`, `ip`, `target_id`,
+ * `target_type`, and `not_` for the negatable ones), so the account page can hand its filters over as they are.
+ */
+export function auditConditionsFromParams(params: URLSearchParams): AuditCondition[] {
+  const seeded: AuditCondition[] = []
+  for (const field of AUDIT_FIELDS) {
+    const is = params.get(PARAM[field])
+    if (is) seeded.push({ field, op: 'is', value: is })
+    const not = field === 'target_type' ? null : params.get(`not_${PARAM[field]}`)
+    if (not) seeded.push({ field, op: 'is_not', value: not })
+  }
+  return seeded
+}
+
+/** The audit log's address for a scope and a set of filters: what "Open in audit log" links to. */
+export function auditLogLink(account: string, f: { category?: string; conditions: AuditCondition[]; range: AuditRange; q: string; source: AuditSource }): string {
+  const qs = auditQueryParams(f.conditions, { preset: 'all' })
+  qs.set('account', account)
+  qs.set('source', f.source)
+  if (f.category) qs.set('category', f.category)
+  if (f.q.trim()) qs.set('q', f.q.trim())
+  if ('from' in f.range) {
+    qs.set('from', f.range.from)
+    qs.set('to', f.range.to)
+  } else {
+    qs.set('range', f.range.preset)
+  }
+  return `/manage/audit?${qs}`
 }

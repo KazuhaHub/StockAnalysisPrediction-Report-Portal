@@ -9,9 +9,7 @@ import {
   Collapse,
   Empty,
   Grid,
-  Input,
   Pagination,
-  Select,
   Space,
   Spin,
   Table,
@@ -19,14 +17,14 @@ import {
   Tooltip,
   Typography,
 } from 'antd'
-import type { SelectProps } from 'antd'
 import AuditFilterPanel from './AuditFilterPanel'
 import AuditTimeRange from './AuditTimeRange'
 import AuditSourceSwitch from './AuditSourceSwitch'
-import { auditExportInput, auditQueryParams, auditSourceOf, type AuditCondition, type AuditRange, type AuditSource } from '../../lib/auditQuery'
+import { AuditCategorySelect, AuditSearchInput, useAuditChoices } from './auditFilterKit'
+import { AUDIT_PRESETS, auditConditionsFromParams, auditExportInput, auditLinkCarriesFilter, auditQueryParams, auditSourceOf, type AuditCondition, type AuditPreset, type AuditRange, type AuditSource } from '../../lib/auditQuery'
 import type { ColumnsType } from 'antd/es/table'
 import { useTableView } from '../../components/TableView'
-import { ExportOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
+import { ExportOutlined, RightOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { api } from '../../api/client'
@@ -257,16 +255,7 @@ export default function AuditPage() {
   // `?target_type=&target_id=` seeds the same way, so a link from one object's own page (a share link's
   // drawer) opens the log narrowed to that object. The type matters: an id alone would also match a
   // group or a token with the same number.
-  const [conditions, setConditions] = useState<AuditCondition[]>(() => {
-    const seeded: AuditCondition[] = []
-    const a = params.get('action')
-    if (a) seeded.push({ field: 'action', op: 'is', value: a })
-    const type = params.get('target_type')
-    if (type) seeded.push({ field: 'target_type', op: 'is', value: type })
-    const target = params.get('target_id')
-    if (target) seeded.push({ field: 'target', op: 'is', value: target })
-    return seeded
-  })
+  const [conditions, setConditions] = useState<AuditCondition[]>(() => auditConditionsFromParams(params))
   const [category, setCategory] = useState<string | undefined>(() => params.get('category') ?? undefined)
   // `?account=` narrows the log to one account's trail (rows it acted in and rows done to it), which is how an
   // account's own page hands over to the full log. It is a scope of the page, not a condition: the filter panel
@@ -296,12 +285,17 @@ export default function AuditPage() {
       })
     }, still ? 0 : 180)
   }
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState(() => params.get('q') ?? '')
   // Like Workspace, the log opens on the last seven days. A link that arrives with filters points at
   // specific events, which may be older, so it opens on all time.
-  const [range, setRange] = useState<AuditRange>(() =>
-    params.has('action') || params.has('category') || params.has('account') || params.has('target_type') || params.has('target_id') ? { preset: 'all' } : { preset: '7d' },
-  )
+  const [range, setRange] = useState<AuditRange>(() => {
+    const from = params.get('from')
+    const to = params.get('to')
+    if (from && to) return { from, to }
+    const given = params.get('range')
+    if (given && (AUDIT_PRESETS as string[]).includes(given)) return { preset: given as AuditPreset }
+    return auditLinkCarriesFilter(params) ? { preset: 'all' } : { preset: '7d' }
+  })
   // The one event the log is narrowed to, if any: what the category has to contain.
   const action = conditions.find((c) => c.field === 'action' && c.op === 'is')?.value
   const [page, setPage] = useState(1)
@@ -351,19 +345,7 @@ export default function AuditPage() {
   }, [category, conditions, range, anchor, q, account, page, source, t, failure])
   useEffect(load, [load, retryKey])
 
-  // Grouped like the Workspace audit log: an area of the portal, then its events. An older server
-  // that sends no grouping still filters, with every event under one list.
-  const categories = data?.categories ?? []
-  // A category a newer server adds reads as its key until this build learns a word for it.
-  const categoryLabel = (key: string) => t(`audit.cat.${key}`, key)
-  const categoryOf = (a: string) => categories.find((c) => c.actions.includes(a))?.key
-  const categoryActions = categories.find((c) => c.key === category)?.actions
-  const actionLabel = (a: string) => ({ value: a, label: t(`audit.a.${a}`, a), title: a })
-  const actionOptions: SelectProps['options'] = categoryActions
-    ? categoryActions.map(actionLabel)
-    : categories.length
-      ? categories.map((c) => ({ label: categoryLabel(c.key), title: c.key, options: c.actions.map(actionLabel) }))
-      : (data?.actions ?? []).map(actionLabel)
+  const { categories, categoryOf, categoryActions, actionOptions } = useAuditChoices(data, category)
 
   // A seeded or stale category the server does not offer (a link from an older build, or "other" once
   // nothing undeclared is left) would leave a silently empty log; drop it once the answer says so.
@@ -480,11 +462,8 @@ export default function AuditPage() {
   const tableView = useTableView('audit', columns, ['at', 'action'])
 
   const categorySelect = (
-    <Select
-      allowClear
-      style={{ width: 150 }}
-      aria-label={t('audit.category')}
-      placeholder={t('audit.category')}
+    <AuditCategorySelect
+      categories={categories}
       value={category}
       onChange={(v) => {
         setCategory(v)
@@ -493,7 +472,6 @@ export default function AuditPage() {
           setConditions((cs) => cs.filter((c) => !(c.field === 'action' && c.op === 'is')))
         setPage(1)
       }}
-      options={categories.map((c) => ({ value: c.key, label: categoryLabel(c.key), title: categoryLabel(c.key) }))}
     />
   )
 
@@ -526,14 +504,10 @@ export default function AuditPage() {
   }
 
   const search = (
-    <Input
-      allowClear
-      prefix={<SearchOutlined />}
-      className="rp-audit-toolbar__search"
-      placeholder={t('audit.search')}
+    <AuditSearchInput
       value={q}
-      onChange={(e) => {
-        setQ(e.target.value)
+      onChange={(next) => {
+        setQ(next)
         setPage(1)
       }}
     />
