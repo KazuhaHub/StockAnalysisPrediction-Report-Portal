@@ -63,7 +63,7 @@ func testPlatformServiceEgressSettings(t *testing.T, pg bool) {
 		t.Fatal("event time", err)
 	}
 	// The latest session event wins, and a denied row is neither.
-	if err := s.writePlatformServiceEgressAudit(platformServiceEgressAuditClosed, installation, at, map[string]any{"session_id": "s1", "reason": "renewed"}); err != nil {
+	if err := s.writePlatformServiceEgressAudit(platformServiceEgressAuditClosed, installation, at, map[string]any{"session_id": "s1", "reason": "expired"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.writePlatformServiceEgressAudit(platformServiceEgressAuditDenied, installation, at, map[string]any{"method": "GET"}); err != nil {

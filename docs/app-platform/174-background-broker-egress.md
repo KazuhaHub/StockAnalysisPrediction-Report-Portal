@@ -346,12 +346,18 @@ Declining optional `network.http` keeps background egress off.
   when the replacement is pinned to the same authority as the session it
   replaces; it then happens every few minutes for as long as the app runs, and
   an opened/closed pair per renewal buried every other row in the audit log. The
-  replacement continues the previous session's chain, and the closed row that
-  ends the chain carries `opened_session_id` (the session the opened row names)
-  and `renewals` (how many routine renewals happened in between), so the pair
-  still matches. A replacement with a different pin is not routine and writes
-  its opened row as before; a close for any reason other than `renewed` is
-  always written.
+  replacement continues the previous session's chain, and the replaced
+  session's close for the reason `renewed` writes nothing. Every other closed
+  row carries `opened_session_id` (the session the chain's opened row names)
+  and `renewals` (how many routine renewals the closing session is from it).
+  Summary, denied and proxy rows carry `opened_session_id` too, so a row that
+  names a renewed session still traces back to the opened row describing its
+  authority. A replacement with a different pin is not routine: it writes its
+  opened row, and the session it replaced writes its closed row even though the
+  runner's reason is `renewed`. A chain can end in two closed rows when a
+  replaced session still draining closes for its own reason (drift, disable,
+  shutdown); both name the same `opened_session_id`. The settings console's
+  last session event is therefore the chain's opened row until it closes.
 - Calls are aggregated from the `outcome` frames: one
   `app_platform.service_egress_summary` row per installation per 10 minutes
   with counts by class, bytes out, bytes in and the sorted set of origins

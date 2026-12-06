@@ -252,7 +252,7 @@ func (c *platformServiceEgressCoordinator) servePostgres(ctx context.Context, l 
 	// unresolved, never by name.
 	resolved := ""
 	record := func(class byte, status uint16) {
-		c.audit.recordPostgres(installation, l.state.sessionID, c.now(), resolved, class, status)
+		c.audit.recordPostgres(installation, l.ref(), c.now(), resolved, class, status)
 	}
 	load, cancel := context.WithTimeout(ctx, platformServiceEgressAdmitLoadTimeout)
 	a, err := c.server.loadServiceEgressForSessionPostgres(load, l.state, admit.Target, admit.Credential, true)

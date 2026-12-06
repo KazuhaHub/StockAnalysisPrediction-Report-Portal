@@ -188,14 +188,14 @@ func waitEgressEnded(t *testing.T, m *transport.EgressMux, reason byte) {
 	}
 }
 
-// waitEgressDrained waits until every replaced session has been finalized.
-func waitEgressDrained(t *testing.T, c *platformServiceEgressCoordinator) {
+// waitEgressFinalized waits until a session has been finalized, closing audit row included.
+func waitEgressFinalized(t *testing.T, l *platformServiceEgressLive) {
 	t.Helper()
-	waitEgress(t, func() bool {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		return len(c.draining) == 0
-	})
+	select {
+	case <-l.finalized:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the session was not finalized")
+	}
 }
 
 func egressAuditRows(t *testing.T, s *Server, action, installation string) []string {
@@ -248,6 +248,7 @@ func testPlatformServiceEgressCoordinatorOpensRenewsCloses(t *testing.T, pg bool
 	}
 	// 60 s before expiry the replacement is opened. Portal does not close the old
 	// session: the runner drains it and closes it when nothing is in flight.
+	old := c.current(installation)
 	clock.Advance(4*time.Minute + 10*time.Second)
 	c.tick(ctx)
 	second := nextEgressSession(t, f)
@@ -260,7 +261,7 @@ func testPlatformServiceEgressCoordinatorOpensRenewsCloses(t *testing.T, pg bool
 	case <-time.After(200 * time.Millisecond):
 	}
 	first.runner.Close(transport.EgressCloseRenewed)
-	waitEgressDrained(t, c)
+	waitEgressFinalized(t, old)
 	// A renewal against unchanged authority is routine lease rotation, every few minutes for as long
 	// as the app runs: it writes no row, or the audit log fills with them.
 	if rows := egressAuditRows(t, s, platformServiceEgressAuditOpened, installation); len(rows) != 1 {
@@ -331,6 +332,7 @@ func testPlatformServiceEgressCoordinatorRenewalKeepsInFlightCalls(t *testing.T,
 	}
 	check(1)
 	// The renewal happens in the middle of the call.
+	old := c.current(installation)
 	clock.Advance(4*time.Minute + 10*time.Second)
 	c.tick(ctx)
 	second := nextEgressSession(t, f)
@@ -351,7 +353,7 @@ func testPlatformServiceEgressCoordinatorRenewalKeepsInFlightCalls(t *testing.T,
 		t.Fatal("the replacement is not current")
 	}
 	first.runner.Close(transport.EgressCloseRenewed)
-	waitEgressDrained(t, c)
+	waitEgressFinalized(t, old)
 	if closed := egressAuditRows(t, s, platformServiceEgressAuditClosed, installation); len(closed) != 0 {
 		t.Fatal("a routine renewal wrote a closed row", closed)
 	}
@@ -493,7 +495,7 @@ func testPlatformServiceEgressDeniedCapSlidesAndSurvivesRestart(t *testing.T, pg
 	l := c.current(installation)
 	deniedRows := func() int { return len(egressAuditRows(t, s, platformServiceEgressAuditDenied, installation)) }
 	// The window opens at the first call; the ten rows come half a minute later.
-	c.audit.recordCall(installation, l.state.sessionID, clock.Now(), transport.EgressOutcomeDenied, "https://api.example.com", 0, 0)
+	c.audit.recordCall(installation, l.ref(), clock.Now(), transport.EgressOutcomeDenied, "https://api.example.com", 0, 0)
 	clock.Advance(30 * time.Second)
 	for range 10 {
 		c.recordDenied(installation, l, "GET", "https://api.example.com")
@@ -871,8 +873,8 @@ func testPlatformServiceEgressAuditOpenedClosedSummaryDeniedCap(t *testing.T, pg
 	if n := len(egressAuditRows(t, s, platformServiceEgressAuditDenied, installation)); n != platformServiceEgressDeniedPerWindow {
 		t.Fatal("denied rows are not capped per window", n)
 	}
-	c.audit.recordCall(installation, l.state.sessionID, clock.Now(), transport.EgressOutcomeDenied, "https://b.example.com", 5, 0)
-	c.audit.recordCall(installation, l.state.sessionID, clock.Now(), transport.EgressOutcomeBusy, "https://a.example.com", 0, 0)
+	c.audit.recordCall(installation, l.ref(), clock.Now(), transport.EgressOutcomeDenied, "https://b.example.com", 5, 0)
+	c.audit.recordCall(installation, l.ref(), clock.Now(), transport.EgressOutcomeBusy, "https://a.example.com", 0, 0)
 	c.flushSummaries(clock.Now().Add(9*time.Minute), false)
 	if len(egressAuditRows(t, s, platformServiceEgressAuditSummary, installation)) != 0 {
 		t.Fatal("summary written before its window ended")
@@ -898,7 +900,7 @@ func testPlatformServiceEgressAuditOpenedClosedSummaryDeniedCap(t *testing.T, pg
 		t.Fatal("an empty window wrote a summary")
 	}
 	// Shutdown closes the session as shutdown and flushes what is left.
-	c.audit.recordCall(installation, l.state.sessionID, clock.Now(), transport.EgressOutcomeOK, "https://a.example.com", 0, 7)
+	c.audit.recordCall(installation, l.ref(), clock.Now(), transport.EgressOutcomeOK, "https://a.example.com", 0, 7)
 	c.shutdown()
 	waitEgressEnded(t, session.runner, transport.EgressCloseShutdown)
 	if closed := egressAuditRows(t, s, platformServiceEgressAuditClosed, installation); len(closed) != 1 || egressAuditField(t, closed[0], "reason") != "shutdown" {
@@ -907,6 +909,32 @@ func testPlatformServiceEgressAuditOpenedClosedSummaryDeniedCap(t *testing.T, pg
 	if len(egressAuditRows(t, s, platformServiceEgressAuditSummary, installation)) != 2 {
 		t.Fatal("shutdown did not flush the summary")
 	}
+}
+
+// A session the runner closes as renewed when no routine renewal took over its chain (the
+// replacement never opened here, or opened under another pin) ends its chain, so it is audited.
+func testPlatformServiceEgressCoordinatorUnmatchedRenewedCloseIsAudited(t *testing.T, pg bool) {
+	s, installation := platformServiceEgressFixture(t, pg, true)
+	f := newFakeEgressRunner()
+	c, _ := newEgressTestCoordinator(t, s, f)
+	c.tick(context.Background())
+	first := nextEgressSession(t, f)
+	live := c.current(installation)
+	first.runner.Close(transport.EgressCloseRenewed)
+	waitEgressFinalized(t, live)
+	closed := egressAuditRows(t, s, platformServiceEgressAuditClosed, installation)
+	if len(closed) != 1 || egressAuditField(t, closed[0], "reason") != "renewed" ||
+		egressAuditField(t, closed[0], "opened_session_id") != first.command.SessionID || egressAuditField(t, closed[0], "renewals") != float64(0) {
+		t.Fatal("unmatched renewed close audit", closed)
+	}
+}
+
+func TestPlatformServiceEgressCoordinatorUnmatchedRenewedCloseIsAuditedSQLite(t *testing.T) {
+	testPlatformServiceEgressCoordinatorUnmatchedRenewedCloseIsAudited(t, false)
+}
+
+func TestPlatformServiceEgressCoordinatorUnmatchedRenewedCloseIsAuditedPostgres(t *testing.T) {
+	testPlatformServiceEgressCoordinatorUnmatchedRenewedCloseIsAudited(t, true)
 }
 
 func TestPlatformServiceEgressCoordinatorOpensRenewsClosesSQLite(t *testing.T) {
