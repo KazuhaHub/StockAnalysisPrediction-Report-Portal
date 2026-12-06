@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,29 +49,28 @@ func platformStatusStage(value string) bool {
 	}
 }
 
+// platformStatusEvents are the audit actions that are outcomes of an installation, with the event each shows as.
+// The timeline reads these and nothing else: an allowlist, because rows that are not outcomes (traffic
+// rollups, per-viewer directory reads, denied calls, whatever a later version adds) can be many between two
+// outcomes and would push them out of the timeline's bound.
+var platformStatusEvents = map[string]string{
+	"app_platform.operation_admitted":         "admitted",
+	"app_platform.operation_stage":            "stage",
+	"app_platform.install_activated":          "activated",
+	"app_platform.writable_install_activated": "activated",
+	"app_platform.update_activated":           "activated",
+	"app_platform.managed_update_activated":   "activated",
+	"app_platform.restore_activated":          "restored",
+	"app_platform.update_failed":              "failed",
+	"app_platform.managed_update_failed":      "failed",
+	"app_platform.managed_uninstall_failed":   "failed",
+	"app_platform.managed_disable_pending":    "pending",
+	"app_platform.install_review_required":    "review_required",
+	"app_platform.data_deleted":               "data_deleted",
+}
+
 func platformStatusEventName(action string) string {
-	switch action {
-	case "app_platform.operation_admitted":
-		return "admitted"
-	case "app_platform.operation_stage":
-		return "stage"
-	case "app_platform.install_activated", "app_platform.writable_install_activated",
-		"app_platform.update_activated", "app_platform.managed_update_activated":
-		return "activated"
-	case "app_platform.restore_activated":
-		return "restored"
-	case "app_platform.update_failed", "app_platform.managed_update_failed",
-		"app_platform.managed_uninstall_failed":
-		return "failed"
-	case "app_platform.managed_disable_pending":
-		return "pending"
-	case "app_platform.install_review_required":
-		return "review_required"
-	case "app_platform.data_deleted":
-		return "data_deleted"
-	default:
-		return "activity"
-	}
+	return platformStatusEvents[action]
 }
 
 func platformStatusEventFromAudit(at, action, detail string) (platformStatusEvent, bool) {
@@ -201,18 +202,16 @@ func (s *Server) readPlatformInstallationStatus(ctx context.Context, session pla
 		}
 	}
 
-	// Telemetry rows are not outcomes and are left out here, before the bound: there can be many of them
-	// between two outcomes.
-	telemetry := strings.TrimSuffix(strings.Repeat("?,", len(platformTelemetryAuditActions)), ",")
-	args := make([]any, 0, len(platformTelemetryAuditActions)+2)
-	for _, action := range platformTelemetryAuditActions {
+	// Only outcomes, chosen in the query so that the bound counts nothing else.
+	actions := slices.Sorted(maps.Keys(platformStatusEvents))
+	args := make([]any, 0, len(actions)+2)
+	for _, action := range actions {
 		args = append(args, action)
 	}
 	args = append(args, installation, installation)
 	rows, err := e.query(`SELECT a.at,a.action,COALESCE(a.detail,'')
 		FROM audit_log a
-		WHERE a.action LIKE 'app_platform.%'
-		AND a.action NOT IN (`+telemetry+`)
+		WHERE a.action IN (`+strings.TrimSuffix(strings.Repeat("?,", len(actions)), ",")+`)
 		AND (
 			(a.target_type='app_platform_operation' AND a.target_id IN (
 				SELECT id FROM app_platform_operations WHERE installation_id=?

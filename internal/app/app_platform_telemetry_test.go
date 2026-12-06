@@ -45,26 +45,3 @@ func TestPlatformTelemetryLineIsOneStructuredLine(t *testing.T) {
 		t.Fatal(line)
 	}
 }
-
-// The status timeline must leave out every action the app platform treats as telemetry, the names that
-// are no longer written included: rows from an earlier version are still in the audit log.
-func TestPlatformTelemetryActionsAreTheOnesTheTimelineSkips(t *testing.T) {
-	t.Parallel()
-	want := []string{
-		"app_platform.proxy_usage", "app_platform.proxy_rollup", "app_platform.machine_read_summary",
-		"app_platform.service_egress_summary", "app_platform.ingress_summary",
-		"app_platform.public_projection_summary", "app_platform.proxy_refused",
-	}
-	got := map[string]bool{}
-	for _, action := range platformTelemetryAuditActions {
-		got[action] = true
-	}
-	for _, action := range want {
-		if !got[action] {
-			t.Fatal("not skipped by the timeline:", action)
-		}
-	}
-	if len(got) != len(want) {
-		t.Fatal("unexpected telemetry actions", platformTelemetryAuditActions)
-	}
-}

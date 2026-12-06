@@ -12,21 +12,7 @@ import (
 //
 // Still audit rows, because a console reads them as its only store: proxy_usage and proxy_rollup
 // (the proxy console), machine_read_summary (the machine read token usage list), and every
-// session, token, stage and outcome row.
-
-// platformTelemetryAuditActions are the actions of telemetry rows. The installation status timeline
-// leaves them out in the query itself, so that however many of them are newer than an outcome the
-// outcome is not pushed past the timeline's bound. The summary and refusal names are no longer
-// written; they stay here so rows an earlier version wrote do not come back into the timeline.
-var platformTelemetryAuditActions = []string{
-	platformProxyAuditUsage,
-	platformProxyAuditRollup,
-	platformMachineSummaryAudit,
-	platformServiceEgressAuditSummary,
-	platformIngressAuditSummary,
-	platformPublicSummaryAudit,
-	platformProxyAuditRefused,
-}
+// session, token, stage and outcome row. Every telemetry line goes through Server.logPlatformTelemetry.
 
 // platformTelemetryLine is the one log line of a telemetry record. The detail is the JSON the row
 // carried: counts, byte totals and hosts, never a path, query, body, header, token or client address.

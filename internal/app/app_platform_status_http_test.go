@@ -97,8 +97,9 @@ func TestPlatformInstallationStatusReaderProjectionPostgres(t *testing.T) {
 	testPlatformInstallationStatusReaderProjection(t, true)
 }
 
-// Telemetry rows (traffic rollups, usage and summaries) are not outcomes: however many of them are newer
-// than an activation, the activation still shows in the timeline.
+// Only the actions that are outcomes show in the timeline. However many other rows (traffic rollups,
+// usage, per-viewer directory reads, denied calls, actions this version does not know) are newer than an
+// activation, the activation still shows.
 func testPlatformInstallationStatusIgnoresTelemetry(t *testing.T, pg bool) {
 	s, reader, installation := platformLaunchFixture(t, pg)
 	platformGrantLaunchUser(t, s, reader, installation)
@@ -110,6 +111,8 @@ func testPlatformInstallationStatusIgnoresTelemetry(t *testing.T, pg bool) {
 		"app_platform.proxy_usage", "app_platform.proxy_rollup", "app_platform.machine_read_summary",
 		"app_platform.service_egress_summary", "app_platform.ingress_summary",
 		"app_platform.public_projection_summary", "app_platform.proxy_refused",
+		"app_platform.principal_directory_used", "app_platform.service_egress_denied",
+		"app_platform.service_egress_opened", "app_platform.some_future_action",
 	}
 	for i := 0; i < 60; i++ {
 		mustExec(t, s.st, `INSERT INTO audit_log(at,actor,actor_ou,action,target_type,target_id,detail,ip)
