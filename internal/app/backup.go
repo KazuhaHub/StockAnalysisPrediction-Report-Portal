@@ -716,6 +716,9 @@ func applyRestorePrior(e migExec, prior restorePrior) error {
 	if err := ensureDefaultSharePolicy(e); err != nil {
 		return fmt.Errorf("normalise the Default OU share policy on restore: %w", err)
 	}
+	if err := ensureDefaultMCPPolicy(e); err != nil {
+		return fmt.Errorf("normalise the Default OU MCP policy on restore: %w", err)
+	}
 	return nil
 }
 

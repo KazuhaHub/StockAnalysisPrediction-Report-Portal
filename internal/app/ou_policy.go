@@ -34,6 +34,9 @@ type ouPolicyValues struct {
 	// Report share links (ADR 0049); nil inherits. Read strictly: see ouShareAllowed, ouShareMaxDays.
 	shareAllowed *bool
 	shareMaxDays *int
+	// MCP access (ADR 0050); nil inherits. Read strictly: see ouMCPAccess, ouMCPTokenMaxDays.
+	mcpAccess      *string
+	mcpTokenMaxDay *int
 }
 
 type ouPolicySnapshot struct {
@@ -58,6 +61,8 @@ type ouResolvedPolicies struct {
 	ExportQuota     ouPolicyResult[int]        `json:"export_daily_quota"`
 	ShareAllowed    ouPolicyResult[bool]       `json:"share_allowed"`
 	ShareMaxDays    ouPolicyResult[int]        `json:"share_max_days"`
+	MCPAccess       ouPolicyResult[string]     `json:"mcp_access"`
+	MCPTokenMaxDays ouPolicyResult[int]        `json:"mcp_token_max_days"`
 }
 
 func ouNullInt(v sql.NullInt64) *int {
@@ -148,6 +153,37 @@ func nearestShareMaxDays(chain []int64, values map[int64]ouPolicyValues) ouPolic
 	return r
 }
 
+// ouMCPAccess reads mcp_access strictly: NULL inherits, a value in the set is itself and every other
+// stored value is off. A corrupt column therefore fails closed instead of inheriting a broader level.
+func ouMCPAccess(v sql.NullString) *string {
+	if !v.Valid {
+		return nil
+	}
+	level := normalizeMCPLevel(v.String)
+	return &level
+}
+
+// ouMCPTokenMaxDays reads mcp_token_max_days: NULL inherits, any other value goes through
+// normalizeMCPTokenMaxDays.
+func ouMCPTokenMaxDays(v sql.NullInt64) *int {
+	if !v.Valid {
+		return nil
+	}
+	n := 1
+	if v.Int64 >= 1 && v.Int64 <= mcpTokenMaxDaysCeiling {
+		n = normalizeMCPTokenMaxDays(int(v.Int64))
+	}
+	return &n
+}
+
+// nearestMCPTokenMaxDays resolves mcp_token_max_days with the nearest explicit value, normalised so that
+// no path, a zero baseline included, can yield 0.
+func nearestMCPTokenMaxDays(chain []int64, values map[int64]ouPolicyValues) ouPolicyResult[int] {
+	r := nearestOUPolicy(chain, defaultMCPTokenMaxDays, func(id int64) *int { return values[id].mcpTokenMaxDay })
+	r.Effective = normalizeMCPTokenMaxDays(r.Effective)
+	return r
+}
+
 func ouNullString(v sql.NullString) *string {
 	if !v.Valid {
 		return nil
@@ -163,7 +199,7 @@ func ouGroupColumns(p string) string {
 		COALESCE(` + p + `name,''),COALESCE(` + p + `created_at,''),COALESCE(` + p + `description,''),` + p + `weight,` + p + `urgent_unlimited,` + p + `allow_urgent,` + p + `max_queued,
 		` + p + `run_window,` + p + `restricted,` + p + `daily_run_quota,` + p + `run_quota_period,` + p + `totp_enroll,` + p + `passkey_enroll,` + p + `require_2fa,
 		` + p + `forecast_scope,` + p + `priority,` + p + `export_allowed,` + p + `export_max_reports,` + p + `export_daily_quota,
-		` + p + `share_allowed,` + p + `share_max_days`
+		` + p + `share_allowed,` + p + `share_max_days,` + p + `mcp_access,` + p + `mcp_token_max_days`
 }
 
 // ouGroupRow is one scanned organisation-tree row. Its id is null only for the account-and-tree query's row of
@@ -175,14 +211,14 @@ type ouGroupRow struct {
 	name, created, description                                              string
 	weight, urgent, allow, maxQueued, restricted, quota, totp, passkey, req sql.NullInt64
 	exportAllowed, exportMax, exportQuota                                   sql.NullInt64
-	shareAllowed, shareMaxDays                                              sql.NullInt64
-	window, period, scope, priority                                         sql.NullString
+	shareAllowed, shareMaxDays, mcpTokenMaxDays                             sql.NullInt64
+	window, period, scope, priority, mcpAccess                              sql.NullString
 }
 
 func (r *ouGroupRow) dest() []any {
 	return []any{&r.id, &r.parent, &r.isDefault, &r.name, &r.created, &r.description, &r.weight, &r.urgent, &r.allow, &r.maxQueued,
 		&r.window, &r.restricted, &r.quota, &r.period, &r.totp, &r.passkey, &r.req, &r.scope, &r.priority,
-		&r.exportAllowed, &r.exportMax, &r.exportQuota, &r.shareAllowed, &r.shareMaxDays}
+		&r.exportAllowed, &r.exportMax, &r.exportQuota, &r.shareAllowed, &r.shareMaxDays, &r.mcpAccess, &r.mcpTokenMaxDays}
 }
 
 // ouSnapshotBuilder collects scanned rows into a snapshot.
@@ -206,7 +242,8 @@ func (b *ouSnapshotBuilder) add(r ouGroupRow) {
 		totp: ouNullBool(r.totp), passkey: ouNullBool(r.passkey), require2FA: ouNullBool(r.req),
 		scope: ouNullString(r.scope), priority: ouNullString(r.priority),
 		exportAllowed: ouNullBool(r.exportAllowed), exportMax: ouNullInt(r.exportMax), exportDailyQuota: ouNullInt(r.exportQuota),
-		shareAllowed: ouShareAllowed(r.shareAllowed), shareMaxDays: ouShareMaxDays(r.shareMaxDays)}
+		shareAllowed: ouShareAllowed(r.shareAllowed), shareMaxDays: ouShareMaxDays(r.shareMaxDays),
+		mcpAccess: ouMCPAccess(r.mcpAccess), mcpTokenMaxDay: ouMCPTokenMaxDays(r.mcpTokenMaxDays)}
 	logCorruptSharePolicy(id, "share_allowed", r.shareAllowed)
 	logCorruptSharePolicy(id, "share_max_days", r.shareMaxDays)
 	if r.quota.Valid {
@@ -336,6 +373,10 @@ func (s ouPolicySnapshot) resolve(leaf int64) (ouResolvedPolicies, error) {
 		// Not sticky either (ADR 0049): a sub-OU may allow sharing while its parent does not.
 		ShareAllowed: nearestOUPolicy(chain, false, func(id int64) *bool { return s.values[id].shareAllowed }),
 		ShareMaxDays: nearestShareMaxDays(chain, s.values),
+		// Not sticky either (ADR 0050): a sub-OU may switch MCP on while its parent has it off, and the
+		// reverse. The baseline is off, 90 days.
+		MCPAccess:       nearestOUPolicy(chain, mcpLevelOff, func(id int64) *string { return s.values[id].mcpAccess }),
+		MCPTokenMaxDays: nearestMCPTokenMaxDays(chain, s.values),
 	}
 	switch p.ForecastScope.Effective {
 	case scopeAll, scopeOwn, scopeNone:

@@ -2828,6 +2828,8 @@
   "audit.a.share.delete": "删除分享链接",
   "audit.a.share.lock": "分享链接已锁定",
   "audit.a.share.read": "打开分享链接",
+  "audit.a.mcp_token.create": "创建 MCP 访问令牌",
+  "audit.a.mcp_token.revoke": "撤销 MCP 访问令牌",
   "audit.a.notification.publish": "发布外部来源通知",
   "scope.notify": "发布来源通知",
   "apps.scopeNotify": "发布此应用来源的通知（仅管理员打开时授权）",

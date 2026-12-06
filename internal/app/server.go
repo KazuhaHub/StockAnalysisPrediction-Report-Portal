@@ -540,7 +540,7 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 		// operator has put in front of this binary — so say it outright rather than rely on
 		// nobody having enabled one. Set before the handler runs, so a handler with its own
 		// considered answer (the SSE stream, a token response) still overrides it.
-		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/report/") {
+		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/report/") || r.URL.Path == "/mcp" {
 			w.Header().Set("Cache-Control", "no-store")
 		}
 		next.ServeHTTP(w, r)

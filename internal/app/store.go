@@ -495,6 +495,9 @@ func (s *Store) init() error {
 	if err := s.EnsureDefaultSharePolicy(); err != nil {
 		return err
 	}
+	if err := s.EnsureDefaultMCPPolicy(); err != nil {
+		return err
+	}
 	// A ledger start set before P2 shipped has no unrecorded floor; derive and persist it once.
 	if err := s.EnsureForecastUnrecordedFloor(); err != nil {
 		return err
@@ -1321,6 +1324,9 @@ func (s *Store) DeleteUser(name string) error {
 		// Share links (ADR 0049): a link names its sharer, and the next holder of a reusable username
 		// must not inherit links handed out by the previous one.
 		{"DELETE FROM shares WHERE created_by=?", name},
+		// Account credentials for MCP (ADR 0050): a token names its account, and the next holder of a
+		// reusable username must not inherit the previous one's access.
+		{"DELETE FROM account_tokens WHERE username=?", name},
 	}
 	for _, st := range steps {
 		if err := run(st.q, st.arg); err != nil {

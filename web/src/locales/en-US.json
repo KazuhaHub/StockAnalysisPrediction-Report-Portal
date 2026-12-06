@@ -2828,6 +2828,8 @@
   "audit.a.share.delete": "Delete share link",
   "audit.a.share.lock": "Share link locked",
   "audit.a.share.read": "Share link opened",
+  "audit.a.mcp_token.create": "Create MCP access token",
+  "audit.a.mcp_token.revoke": "Revoke MCP access token",
   "audit.a.notification.publish": "External notification published",
   "scope.notify": "Publish source notifications",
   "apps.scopeNotify": "Publish notifications in this app’s namespace (administrator opens only)",
