@@ -42,6 +42,10 @@ When in doubt, look at how they solve it before inventing a pattern.
   still scrolls the page.
 - **Card headers wrap.** When a title and its controls do not fit, the controls move to their own
   line (global `.ant-card-head` rule). A title is never squeezed to an ellipsis by its controls.
+- **A report's actions are one bar.** Every page that shows a report puts `ReportActions` in its card
+  header, ranked by use: Share and Export named, reading settings as an icon, Compare and Edit behind
+  More. Its triggers are borderless (`ActionTrigger`) and become icons on a phone; the buttons inside
+  the dialogs they open keep their own look. A new report action joins this bar, usually in More.
 - **Segmented controls fold on phones.** Below 768 px (`useNarrow`) a segmented choice of more than
   a few options becomes a small Select, and a labelled toggle becomes icon-only (name kept in
   `aria-label` and `title`), so a card header stays on one line.

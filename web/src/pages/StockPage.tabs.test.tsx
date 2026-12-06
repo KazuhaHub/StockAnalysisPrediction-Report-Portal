@@ -26,12 +26,12 @@ vi.mock('../lib/notify', async (orig) => ({
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => k }) }))
 vi.mock('../reader', () => ({ useReaderPrefs: () => ({ fontSize: 15, fontWeight: 400, wide: false }) }))
 vi.mock('../components/Markdown', () => ({ default: ({ md }: { md?: string }) => <div data-testid="body">{md}</div> }))
+vi.mock('../components/ReportActions', () => ({
+  default: ({ onCompare }: { onCompare?: () => void }) => <div>report-actions<button type="button" onClick={onCompare}>compare.button</button></div>,
+}))
 vi.mock('../components/TimelinePanel', () => ({ default: () => <div>timeline</div> }))
-vi.mock('../components/ReaderControls', () => ({ default: () => <div>controls</div> }))
-vi.mock('../components/EditReportButton', () => ({ default: () => null }))
 vi.mock('../components/FavoriteButton', () => ({ FavoriteButton: () => null }))
 vi.mock('../components/PriceChart', () => ({ default: () => <div>chart</div> }))
-vi.mock('../components/ExportButtons', () => ({ ExportMenu: () => <div>export-menu</div> }))
 
 const SUBTABS = [
   { id: 1, label: 'Decision', rtype: 'Decision', title: 'Decision' },

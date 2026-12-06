@@ -5,8 +5,9 @@ import { FontSizeOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { FONT_DEFAULT, FONT_MAX, FONT_MIN, setReaderPrefs, useReaderPrefs } from '../reader'
 import { followTrigger } from '../lib/followAlign'
+import ActionTrigger from './ActionTrigger'
 
-// The "Aa" reading-settings popover: body font size / weight and (on desktop) a
+// The reading-settings popover, opened from an icon (a preference set once, rarely revisited): body font size / weight and (on desktop) a
 // wide-layout toggle. State lives in the shared reader store, so changes apply
 // live to the rendered report and persist across sessions.
 export default function ReaderControls() {
@@ -100,7 +101,7 @@ export default function ReaderControls() {
       open={open}
       onOpenChange={setOpen}
     >
-      <Button icon={<FontSizeOutlined />}>{t('reader.title')}</Button>
+      <ActionTrigger iconOnly icon={<FontSizeOutlined />} label={t('reader.title')} />
     </Popover>
   )
 }

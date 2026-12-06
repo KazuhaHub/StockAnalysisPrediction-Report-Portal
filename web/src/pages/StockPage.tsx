@@ -1,20 +1,17 @@
 import { useDeferredValue, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Alert, Button, Card, Checkbox, Empty, Result, Segmented, Select, Space, Spin, Tag, Typography } from 'antd'
-import { ArrowLeftOutlined, ClockCircleOutlined, DiffOutlined, DownOutlined, UpOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined, ClockCircleOutlined, DownOutlined, UpOutlined } from '@ant-design/icons'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { api, qs, ApiError } from '../api/client'
 import { fetchQuoteWithHistory } from '../lib/quoteFetch'
 import type { PredictionSet, QuoteResp, ReportPredictions, StockResp } from '../api/types'
 import Markdown from '../components/Markdown'
-import EditReportButton from '../components/EditReportButton'
-import ShareButton from '../components/ShareButton'
-import ReaderControls from '../components/ReaderControls'
+import ReportActions from '../components/ReportActions'
 import CompareModal from '../components/CompareModal'
 import TimelinePanel from '../components/TimelinePanel'
 import QuoteStrip from '../components/QuoteStrip'
 import PriceChart from '../components/PriceChart'
-import { ExportMenu } from '../components/ExportButtons'
 import { useReaderPrefs } from '../reader'
 import { formatReportDateTime, isInstant } from '../lib/datetime'
 import { forgetPrefetched, prefetch, prefetchInFlight, readPrefetched, rememberPrefetched } from '../lib/prefetch'
@@ -516,7 +513,7 @@ export default function StockPage() {
   // Back + stock name/code. This is the page's identity/nav header — it sits at the very
   // top of every layout (above the timeline), so "where am I / go back" is the first thing
   // you see. Exports used to live here too, but they belong to the report you're reading,
-  // so they moved down into the report card's header (see `exportControls` below).
+  // so they moved down into the report card's header (ReportActions).
   const navBar = (
     <Space size={12} wrap>
       <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/')}>
@@ -536,20 +533,6 @@ export default function StockPage() {
       )}
     </Space>
   )
-
-  // Export controls, in the report card header next to the reading settings. One "Export ▾"
-  // dropdown at every width: three labelled buttons ate a row on a phone, and on a desktop they
-  // pushed the header into a wrap that made the card title compete with its own toolbar. The three
-  // actions are one thing you do to a report, so they read better as one control anyway.
-  const exportControls = shownRep ? (
-    <ExportMenu
-      id={shownRep.id}
-      report={{ title: shownRep.displayTitle, date: shownRep.date, source: shownRep.source, html: shownRep.html, md: shownRep.md }}
-      symbol={data.symbol}
-      date={data.selDate}
-      name={data.name}
-    />
-  ) : null
 
   return (
     <div className={`rp-reader${wide ? ' rp-reader--wide' : ''}`} style={layoutVars}>
@@ -716,19 +699,17 @@ export default function StockPage() {
                 className="rp-doc-card"
                 styles={{ body: { paddingTop: 8 } }}
                 title={shownRep?.displayTitle}
-                // Report actions live in the card header: exports + reading settings, the
-                // two things you do to the report you're looking at.
+                // The actions on the report being read live in its card header (ReportActions).
                 extra={
                   shownRep ? (
-                    <Space size={8} wrap>
-                      <Button icon={<DiffOutlined />} onClick={() => setCompareFor(shownRep.id)}>
-                        {t('compare.button')}
-                      </Button>
-                      <EditReportButton reportId={shownRep.id} />
-                      <ShareButton reportId={shownRep.id} />
-                      {exportControls}
-                      <ReaderControls />
-                    </Space>
+                    <ReportActions
+                      reportId={shownRep.id}
+                      report={{ title: shownRep.displayTitle, date: shownRep.date, source: shownRep.source, html: shownRep.html, md: shownRep.md }}
+                      symbol={data.symbol}
+                      date={data.selDate}
+                      name={data.name}
+                      onCompare={() => setCompareFor(shownRep.id)}
+                    />
                   ) : undefined
                 }
                 style={readerVars}
