@@ -366,8 +366,8 @@ Declining optional `network.http` keeps background egress off.
   10 minutes, then counted; they carry method, origin and session ID, never the
   path or query.
 - Diagnostics: the admin installation settings response
-  (`internal/app/routes.go:491`) gains `serviceEgress {lastSession,
-  lastSummary}`, read from `audit_log`.
+  (`internal/app/routes.go:491`) gains `serviceEgress {lastSession}`, read from
+  `audit_log`.
 
 ## 6. Migration and compatibility
 
@@ -429,7 +429,7 @@ accept three or four, and the Apps SDK changes in lockstep.
 11. A generation-1 managed install that is not writable gets a
     notification-only session and no `network.http` resource.
 12. The `outcome` frame produces the summary audit row; the settings response
-    carries `serviceEgress {lastSession, lastSummary}`.
+    carries `serviceEgress {lastSession}`.
 13. Foreground `retryAfterSeconds`: `PRNQ0002` is used only when the query says
     `retry_after_reply`; existing `PRNQ0001`/`PRNR0001` and the three-key web
     check keep passing; the web parser accepts three or four keys.
@@ -494,7 +494,7 @@ change.
 8. F8: a per-call `outcome` frame (class, status, response bytes, retryAfter)
    goes runner to Portal, because Portal otherwise cannot build the summary
    audit.
-9. F9: diagnostics are `serviceEgress {lastSession, lastSummary}` in the admin
+9. F9: diagnostics are `serviceEgress {lastSession}` in the admin
    installation settings response (`routes.go:491`), read from `audit_log`,
    rather than a new view.
 10. F10: foreground `retryAfterSeconds` ships last, as versioned
@@ -514,4 +514,4 @@ change.
 
 ### Amendment 2026-12-06: the summary is a log line
 
-Telemetry is not an audit record. A per-window traffic summary and a per-refusal report describe volume, not a decision, and one row per installation per window buried the rows an administrator reads the audit log for (the installation status timeline took the newest 21 rows and showed the summaries instead of outcomes). The 10-minute `app_platform.service_egress_summary` is therefore no longer written to `audit_log`: the coordinator logs one `app-platform telemetry kind=service_egress_summary installation=<id> detail=<json>` line per installation per window, with the detail the row carried. Section 5 and F9 are amended accordingly: `serviceEgress.lastSummary` in the settings response stays in the shape but is always null, because the coordinator runs in the task worker process and the settings response is built in the server process, so there is no in-memory state to read it from. `service_egress_opened`, `service_egress_closed` and `service_egress_denied` remain audit rows, and the denied cap is still seeded from them. Summary rows written before this amendment stay in the log until retention removes them; the status timeline skips them.
+Telemetry is not an audit record. A per-window traffic summary describes volume, not a decision, and one row per installation per window buried the rows an administrator reads the audit log for (the installation status timeline took the newest 21 rows and showed the summaries instead of outcomes). The 10-minute `app_platform.service_egress_summary` is therefore no longer written to `audit_log`: the coordinator logs one `app-platform telemetry kind=service_egress_summary installation=<id> detail=<json>` line per installation per window, with the detail the row carried plus the forward proxy's refusals of the window (doc 184). Section 5 and F9 are amended accordingly: `serviceEgress.lastSummary` is removed from the settings response. `service_egress_opened`, `service_egress_closed` and `service_egress_denied` remain audit rows, and the denied cap is still seeded from them. The calls the cap withholds are not lost to the audit log: when a window closes with `denied_suppressed` above zero, the coordinator writes one more `service_egress_denied` row carrying `suppressed` (how many), `window_start_ms`, `window_end_ms`, `session_id` and `opened_session_id`, and no method or origin. Summary rows written before this amendment stay in the log until retention removes them. The installation status timeline now reads an allowlist of outcome actions (admitted, stage, activated, restored, failed, pending, review_required, data_deleted), so no other row, whatever its name, can push an outcome out of its bound.
