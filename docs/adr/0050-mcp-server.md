@@ -109,25 +109,25 @@ whichever of these the client supports, all built on what exists:
 3. **Portal notification.** When a run started through MCP finishes, the person gets the same
    in-portal notification a run started in the browser gives, so a person who walked away still
    learns the result.
-4. **Webhook, for systems.** A server-to-server caller (Dify, a script) subscribes to the existing
-   `batch.job.finished` event (ADR 0002) and is called back with the signed payload, which carries
-   the report ids. MCP itself adds no callback URL parameter: a URL supplied in a tool call would let
-   any credential holder make the portal call arbitrary addresses.
+4. **Webhook, for systems.** A system that needs to be called back (Dify, a script) does not use
+   MCP: it receives the existing `batch.job.finished` event (ADR 0002), a webhook an administrator
+   configures, with the signed payload carrying the report ids. MCP adds no callback URL parameter: a
+   URL supplied in a tool call would let any credential holder make the portal call arbitrary
+   addresses.
 
 The server stays stateless and never opens an SSE stream (see Endpoint and transport).
 
 ### Identity: whose call this is
 
-Every call resolves to exactly one of two principals, and the tools apply that principal's rules:
+Every call is made by **an account**, through one of its own credentials (below). The call reads
+what the account reads in the browser: the OU's read scope, its version grants (ADR 0024), the
+enrolment hold and the account's disabled state, all re-resolved on every call. A report the account
+cannot open is "not found", never "forbidden", so the tool does not confirm it exists.
 
-- **An account**, through one of its own credentials (below). The call reads what the account reads
-  in the browser: the OU's read scope, its version grants (ADR 0024), the enrolment hold and the
-  account's disabled state, all re-resolved on every call. A report the account cannot open is "not
-  found", never "forbidden", so the tool does not confirm it exists.
-- **A machine token with scope `query` or `all`.** The call reads what the machine API reads today:
-  everything. This keeps Dify and other trusted systems working through MCP with the tokens they
-  already hold. Machine tokens belong to no account and no OU, so the OU policy below does not apply
-  to them; only the portal-wide switch does.
+Machine tokens (`api_tokens`) are refused on `/mcp`. A system already has the machine API
+(`/api/v1/*`) and outbound webhooks for everything it does; a second entrance for the same
+credential would double the surface to secure and test for no new capability. MCP exists for a
+person's assistant, so every MCP call has a person, an OU and a role behind it.
 
 ### Account credentials: both, personal tokens first (owner decision 2026-12-06)
 
@@ -181,7 +181,7 @@ Reads are not audited row by row, as `GET /api/v1/*` reads are not; the credenti
 and every change to the OU policy. Each write tool, once one exists, is audited exactly as the same
 action is in the browser, with the credential named in the row.
 
-A portal-wide switch (a DB setting) turns `/mcp` on or off for everyone, machine tokens included.
+A portal-wide switch (a DB setting) turns `/mcp` on or off for everyone.
 It is **off** by default; when off, `/mcp` and the OAuth endpoints answer 404 like any unrouted path.
 
 ### Administration
@@ -196,7 +196,7 @@ MCP is managed in three places, each where the thing it governs already lives:
   with revoke one and revoke all. An administrator can revoke but never create or read a credential
   for someone else: a credential is only ever shown to the person who created it.
 - **A portal-wide "MCP" settings page** under Accounts & security: the portal-wide switch, the
-  endpoint URL to give to clients, whether machine tokens may use it, and a list of every account
+  endpoint URL to give to clients, and a list of every account
   credential across the portal (filter by account, OU, kind, last use) for bulk revocation. Machine
   tokens stay on the existing API tokens page.
 
@@ -232,9 +232,9 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
 - **Scope:** every non-administrative capability, built-in apps included; runs are started through
   MCP and their result returned by task, polling, notification or webhook (2026-12-06).
 - **Administration:** OU policy pages, the account's own page, and a portal-wide MCP page (2026-12-06).
-- **Q2 (machine tokens on `/mcp`):** yes, for `query` and `all`, read tools only, behind a separate
-  switch on the MCP page that is on by default once MCP itself is on (2026-12-06, delegated).
-- **Q3 (portal-wide default):** off (2026-12-06, delegated).
+- **Q2 (machine tokens on `/mcp`):** no. Systems keep the machine API and webhooks; MCP is for
+  accounts only (2026-12-06).
+- **Q3 (portal-wide default):** off (2026-12-06).
 - **Data model:** as above (2026-12-06, delegated).
 
 ## Tests (each must fail before the code exists)
@@ -254,8 +254,7 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
    restores them. An `account` token in an OU narrowed to `read` gets the read tool list.
 5. A token's lifetime above the OU's longest lifetime is refused at creation.
 6. A disabled account's credential, a revoked one and an expired one are each refused on the next call.
-7. A machine `ingest` token is refused (scope); a `query` token reads every version (today's rule) and
-   is unaffected by any OU policy.
+7. Every machine token (`ingest`, `query`, `all`) is refused on `/mcp` with 401, whatever its scope.
 8. Phase 2: an `account` credential without `run_batch`, or in an OU where the run app is closed,
     does not see `start_run` and is refused if it calls it anyway; with both, `start_run` spends the
     same run quota and urgent tickets as the run dialog (a second submit over quota is refused as in
