@@ -17,8 +17,11 @@ import (
 //
 //	app_platform.service_egress_opened   session, replaced session, resources, tuple, concurrency
 //	app_platform.service_egress_closed   session, the reason, the session the opened row names, renewals
-//	app_platform.service_egress_summary  one per installation per 10 minutes, from the runner's outcome frames
 //	app_platform.service_egress_denied   at most 10 per installation in any 10 minutes, then counted
+//
+// The per-window traffic summary (one per installation per 10 minutes, from the runner's outcome
+// frames) is not an audit row: it is one telemetry log line (app_platform_telemetry.go), so it can
+// not bury the rows above.
 //
 // Limits, as far as they go without a schema: the denied cap slides (it holds
 // across the end of a summary window) and is seeded from the audit log, so it
@@ -36,8 +39,10 @@ import (
 // its method and origin only.
 
 const (
-	platformServiceEgressAuditOpened  = "app_platform.service_egress_opened"
-	platformServiceEgressAuditClosed  = "app_platform.service_egress_closed"
+	platformServiceEgressAuditOpened = "app_platform.service_egress_opened"
+	platformServiceEgressAuditClosed = "app_platform.service_egress_closed"
+	// platformServiceEgressAuditSummary is the action of the summary rows an earlier version wrote.
+	// Nothing writes it now; it is kept so the status timeline leaves the old rows out.
 	platformServiceEgressAuditSummary = "app_platform.service_egress_summary"
 	platformServiceEgressAuditDenied  = "app_platform.service_egress_denied"
 

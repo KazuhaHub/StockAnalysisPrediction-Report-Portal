@@ -159,7 +159,9 @@ func platformReadSettingsNetworkPolicy(e migExec, installation string, policyRev
 		Bounds: platformSettingsBounds{RequestBytes: p.RequestBytes, ResponseBytes: p.ResponseBytes, DeadlineMS: p.Deadline.Milliseconds(), Concurrency: p.Concurrency}}, nil
 }
 
-// platformSettingsServiceEgress is {lastSession, lastSummary}.
+// platformSettingsServiceEgress is {lastSession, lastSummary}. LastSummary is always null: the window summary
+// is a telemetry log line, written by the task worker that runs the egress coordinator, which is a different
+// process from this one, so no in-memory state of it can be read here. The field stays for the response shape.
 type platformSettingsServiceEgress struct {
 	LastSession *platformSettingsEgressEvent `json:"lastSession"`
 	LastSummary *platformSettingsEgressEvent `json:"lastSummary"`
@@ -627,8 +629,9 @@ func platformMigrationRecoveryProjection(e migExec, installation string) (*platf
 	return result, nil
 }
 
-// loadPlatformSettingsServiceEgress reads the newest session event (opened or closed) and the newest summary of
-// one installation from audit_log. The rows are Portal's own (actor system); an installation sees only its own.
+// loadPlatformSettingsServiceEgress reads the newest session event (opened or closed) of one installation from
+// audit_log. The summary is not an audit row, so LastSummary stays null. The rows are Portal's own (actor
+// system); an installation sees only its own.
 func loadPlatformSettingsServiceEgress(e migExec, installation string) (platformSettingsServiceEgress, error) {
 	var result platformSettingsServiceEgress
 	read := func(first, second string) (*platformSettingsEgressEvent, error) {
@@ -651,9 +654,6 @@ func loadPlatformSettingsServiceEgress(e migExec, installation string) (platform
 	}
 	var err error
 	if result.LastSession, err = read(platformServiceEgressAuditOpened, platformServiceEgressAuditClosed); err != nil {
-		return result, err
-	}
-	if result.LastSummary, err = read(platformServiceEgressAuditSummary, platformServiceEgressAuditSummary); err != nil {
 		return result, err
 	}
 	return result, nil

@@ -517,10 +517,9 @@ func (c *platformServiceEgressCoordinator) watch(l *platformServiceEgressLive) {
 }
 
 func (c *platformServiceEgressCoordinator) flushSummaries(now time.Time, flush bool) {
+	// A summary is telemetry, not an audit record: one log line per installation per window.
 	for _, row := range c.audit.due(now, flush) {
-		if err := c.server.writePlatformServiceEgressAuditRaw(platformServiceEgressAuditSummary, row.installation, now, row.detail); err != nil {
-			log.Printf("application egress: audit summary: %v", err)
-		}
+		c.logf("%s", platformTelemetryLine("service_egress_summary", row.installation, row.detail))
 	}
 }
 

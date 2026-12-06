@@ -114,7 +114,7 @@ func testPlatformServiceEgressCoordinatorServesSignedCalls(t *testing.T, pg bool
 	})
 	clock.Advance(11 * time.Minute)
 	c.flushSummaries(clock.Now(), false)
-	rows := egressAuditRows(t, s, platformServiceEgressAuditSummary, installation)
+	rows := egressTelemetry(c, "service_egress_summary", installation)
 	if len(rows) != 1 {
 		t.Fatal("summary rows", rows)
 	}

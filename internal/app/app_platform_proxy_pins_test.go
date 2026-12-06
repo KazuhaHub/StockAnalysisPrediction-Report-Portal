@@ -560,7 +560,7 @@ func TestPlatformServiceEgressProxyReportsOfAPinnedHostAreAnnotated(t *testing.T
 	send(broker.ProxyReport{Kind: broker.ProxyReportRefusal, Host: pinQuotes.Host, Code: "address_denied", Count: 3})
 	send(broker.ProxyReport{Kind: broker.ProxyReportRefusal, Host: "qt.gtimg.cn", Code: "busy", Count: 1})
 	waitEgress(t, func() bool {
-		return len(egressAuditRows(t, s, "app_platform.proxy_rollup", installation)) == 2 && len(egressAuditRows(t, s, "app_platform.proxy_refused", installation)) == 2
+		return len(egressAuditRows(t, s, "app_platform.proxy_rollup", installation)) == 2 && len(egressTelemetry(c, "proxy_refused", installation)) == 2
 	})
 	rollups := egressAuditRows(t, s, "app_platform.proxy_rollup", installation)
 	byHost := map[string]string{}
@@ -574,7 +574,7 @@ func TestPlatformServiceEgressProxyReportsOfAPinnedHostAreAnnotated(t *testing.T
 		t.Fatalf("ordinary rollup row is annotated: %s", byHost["qt.gtimg.cn"])
 	}
 	refused := map[string]string{}
-	for _, row := range egressAuditRows(t, s, "app_platform.proxy_refused", installation) {
+	for _, row := range egressTelemetry(c, "proxy_refused", installation) {
 		refused[egressAuditField(t, row, "host").(string)] = row
 	}
 	if egressAuditField(t, refused[pinQuotes.Host], "pinned") != true || egressAuditField(t, refused[pinQuotes.Host], "pin") != "127.0.0.1:20443" {

@@ -9,8 +9,10 @@ import (
 )
 
 // The administrator's installation settings carry serviceEgress {lastSession,
-// lastSummary}, read from audit_log (doc 174 F9): the last session event (opened
-// or closed) and the last summary row, of that installation only.
+// lastSummary} (doc 174 F9): the last session event (opened or closed) of that
+// installation only, read from audit_log. The window summary is a telemetry log
+// line written by another process (the task worker), so lastSummary stays null,
+// even when a summary row an earlier version wrote is still in the audit log.
 func testPlatformServiceEgressSettings(t *testing.T, pg bool) {
 	s, admin, reader, installation := platformObjectsFixturePG(t, pg)
 	mux := http.NewServeMux()
@@ -54,9 +56,7 @@ func testPlatformServiceEgressSettings(t *testing.T, pg bool) {
 	}
 	got := read()
 	session, _ := got["lastSession"].(map[string]any)
-	summary, _ := got["lastSummary"].(map[string]any)
-	if session == nil || session["event"] != "opened" || session["detail"].(map[string]any)["session_id"] != "s1" ||
-		summary == nil || summary["detail"].(map[string]any)["counts"].(map[string]any)["ok"] != float64(3) {
+	if session == nil || session["event"] != "opened" || session["detail"].(map[string]any)["session_id"] != "s1" || got["lastSummary"] != nil {
 		t.Fatal("serviceEgress after opening", got)
 	}
 	if _, err := time.Parse(time.RFC3339, session["at"].(string)); err != nil {

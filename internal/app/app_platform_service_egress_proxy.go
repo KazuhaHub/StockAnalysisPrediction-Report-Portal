@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"sync"
@@ -16,9 +17,12 @@ import (
 // policy, and the audit of what the runner reports about the installation's tunnels.
 
 const (
-	platformProxyAuditRollup  = "app_platform.proxy_rollup"
+	platformProxyAuditRollup = "app_platform.proxy_rollup"
+	platformProxyAuditUsage  = "app_platform.proxy_usage"
+	// platformProxyAuditRefused is the action of the refusal rows an earlier version wrote. A refusal
+	// is a telemetry log line now (serveProxyReport); the name is kept so the status timeline leaves the
+	// old rows out.
 	platformProxyAuditRefused = "app_platform.proxy_refused"
-	platformProxyAuditUsage   = "app_platform.proxy_usage"
 
 	// platformProxyRefusalInterval is the least time between two refusal rows of one installation, host and
 	// code. The runner coalesces to the same rate; Portal does not rely on it.
@@ -101,9 +105,10 @@ func (l *platformProxyRefusalLimiter) allow(installation, host, code string, now
 	return true
 }
 
-// serveProxyReport writes what the runner reported as audit rows. Only a session that carries the proxy may
-// report, and a report that is not exactly canonical is dropped: nothing a report says is authority, it is
-// only what the console shows.
+// serveProxyReport writes what the runner reported: rollups and usage as audit rows (the proxy console reads
+// nothing else), refusals as telemetry log lines. Only a session that carries the proxy may report, and a
+// report that is not exactly canonical is dropped: nothing a report says is authority, it is only what the
+// console shows.
 func (c *platformServiceEgressCoordinator) serveProxyReport(l *platformServiceEgressLive, payload []byte) {
 	if !slices.Contains(l.state.resources, platformServiceEgressProxy) {
 		return
@@ -124,9 +129,12 @@ func (c *platformServiceEgressCoordinator) serveProxyReport(l *platformServiceEg
 		}
 	case broker.ProxyReportRefusal:
 		if c.refusals.allow(installation, report.Host, report.Code, now) {
-			c.auditLog(platformProxyAuditRefused, installation, platformProxyPinnedDetail(l.state.proxy, report.Host, map[string]any{
+			detail, err := json.Marshal(platformProxyPinnedDetail(l.state.proxy, report.Host, map[string]any{
 				"session_id": l.state.sessionID, "opened_session_id": l.openedSessionID, "host": report.Host, "code": report.Code, "count": report.Count,
 			}))
+			if err == nil {
+				c.logf("%s", platformTelemetryLine("proxy_refused", installation, detail))
+			}
 		}
 	case broker.ProxyReportUsage:
 		c.auditLog(platformProxyAuditUsage, installation, map[string]any{
