@@ -170,14 +170,14 @@ func ouMCPTokenMaxDays(v sql.NullInt64) *int {
 		return nil
 	}
 	n := 1
-	if v.Int64 >= 1 && v.Int64 <= mcpTokenMaxDaysCeiling {
+	if v.Int64 >= mcpTokenNoLimit && v.Int64 <= mcpTokenMaxDaysCeiling {
 		n = normalizeMCPTokenMaxDays(int(v.Int64))
 	}
 	return &n
 }
 
 // nearestMCPTokenMaxDays resolves mcp_token_max_days with the nearest explicit value, normalised so that
-// no path, a zero baseline included, can yield 0.
+// no corrupt value can yield 0 by accident: 0 is only ever an explicit "no limit" (ouMCPTokenMaxDays).
 func nearestMCPTokenMaxDays(chain []int64, values map[int64]ouPolicyValues) ouPolicyResult[int] {
 	r := nearestOUPolicy(chain, defaultMCPTokenMaxDays, func(id int64) *int { return values[id].mcpTokenMaxDay })
 	r.Effective = normalizeMCPTokenMaxDays(r.Effective)

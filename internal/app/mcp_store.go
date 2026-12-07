@@ -76,6 +76,24 @@ func (t AccountToken) Status(now time.Time) string {
 	return "active"
 }
 
+// EffectiveExpiry is the instant the credential stops working under the account's current OU bound
+// (maxDays, 0 for no limit): see effectiveMCPTokenExpiry.
+func (t AccountToken) EffectiveExpiry(maxDays int) string {
+	return effectiveMCPTokenExpiry(t.CreatedAt, t.ExpiresAt, maxDays)
+}
+
+// StatusUnder is Status with the OU's current longest lifetime applied: a credential older than the bound
+// allows reads as expired even though its own expires_at is later.
+func (t AccountToken) StatusUnder(now time.Time, maxDays int) string {
+	switch {
+	case t.RevokedAt != "":
+		return "revoked"
+	case t.EffectiveExpiry(maxDays) <= mcpInstant(now):
+		return "expired"
+	}
+	return "active"
+}
+
 const accountTokenSelect = `SELECT id,username,name,kind,token_prefix,level,COALESCE(client_id,''),created_at,expires_at,
 	COALESCE(last_used_at,''),COALESCE(last_used_ip,''),COALESCE(revoked_at,''),COALESCE(revoked_by,'')`
 

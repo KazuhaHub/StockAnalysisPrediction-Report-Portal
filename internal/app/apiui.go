@@ -331,6 +331,10 @@ func (s *Server) meJSON(user string) map[string]any {
 		"must_enroll_2fa": s.mustEnrollForPage(user),
 
 		"password_recovery": s.passwordRecoveryEnabled(),
+
+		// Whether MCP is usable by this account right now (portal switch on and the OU level above off).
+		// The SPA shows every MCP surface of the account, and only those, behind this one flag.
+		"mcp_available": s.mcpAvailableFor(user),
 	}
 }
 

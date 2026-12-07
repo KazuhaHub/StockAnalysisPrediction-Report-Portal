@@ -397,7 +397,7 @@ func TestMCPPolicyCorruptValuesFailClosed(t *testing.T) {
 	for _, c := range []struct {
 		stored any
 		want   int
-	}{{1, 1}, {90, 90}, {365, 365}, {0, 1}, {-1, 1}, {366, 1}, {100000, 1}} {
+	}{{1, 1}, {90, 90}, {365, 365}, {0, 0}, {-1, 1}, {366, 1}, {100000, 1}} {
 		mustExec(t, st, `UPDATE user_groups SET mcp_token_max_days=? WHERE id=?`, c.stored, ou)
 		if got := resolveShare(t, st, ou).MCPTokenMaxDays.Effective; got != c.want {
 			t.Errorf("stored mcp_token_max_days %v resolves to %d, want %d (never longer than stored)", c.stored, got, c.want)

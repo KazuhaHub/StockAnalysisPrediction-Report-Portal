@@ -28,6 +28,7 @@ const authState = vi.hoisted(() => ({
     name: string
     admin: boolean
     showVersion?: boolean
+    mcpAvailable?: boolean
     forecast: { scope: 'all' | 'own' | 'none'; external: boolean } | undefined
     can: (perm: string) => boolean
     logout: () => void
@@ -109,6 +110,7 @@ function renderAt(path: string, state?: unknown) {
           <Route path="apps/v2/:installation" element={<div>application-body</div>} />
           <Route path="apps/manage/:installation" element={<div>application-admin-body</div>} />
           <Route path="forecast" element={<div>forecast-body</div>} />
+          <Route path="connect" element={<div>connect-body</div>} />
           <Route path="queue" element={<div>queue-body</div>} />
           <Route path="review" element={<div>review-body</div>} />
           <Route path="apps" element={<div>apps-body</div>} />
@@ -637,6 +639,30 @@ describe('AppLayout header centring', () => {
     expect(banner).not.toBeNull()
     expect(banner?.style.borderBottom).toBe('')
     expect(screen.queryByLabelText('common.cancel')).toBeNull()
+  })
+})
+
+// The connect-an-assistant tile follows the server's MCP availability flag and nothing else.
+describe('AppLayout connect tile', () => {
+  beforeEach(() => {
+    vi.spyOn(Grid, 'useBreakpoint').mockReturnValue({ md: true } as ReturnType<typeof Grid.useBreakpoint>)
+  })
+
+  it.each([[true, true], [false, false], [undefined, false]])('with mcpAvailable %s the tile shown is %s', async (flag, shown) => {
+    authState.value = { user: 'bob', name: 'Bob', admin: false, mcpAvailable: flag, forecast: undefined, can: () => false, logout: () => undefined }
+    const user = userEvent.setup()
+    renderAt('/queue')
+    await user.click(await screen.findByRole('button', { name: 'nav.workbench' }))
+    expect(!!screen.queryByRole('menuitem', { name: 'connect.navTitle' })).toBe(shown)
+  })
+
+  it('opens the connect page from the launcher, and puts no entry in the account menu', async () => {
+    authState.value = { user: 'bob', name: 'Bob', admin: false, mcpAvailable: true, forecast: undefined, can: () => false, logout: () => undefined }
+    const user = userEvent.setup()
+    renderAt('/queue')
+    await user.click(await screen.findByRole('button', { name: 'nav.workbench' }))
+    await user.click(screen.getByRole('menuitem', { name: 'connect.navTitle' }))
+    expect(await screen.findByText('connect-body')).toBeTruthy()
   })
 })
 

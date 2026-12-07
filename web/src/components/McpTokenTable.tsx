@@ -92,7 +92,15 @@ export default function McpTokenTable({
       dataIndex: 'last_used_ip',
       render: (ip: string) => ip ? <Typography.Text className="rp-mono">{ip}</Typography.Text> : '—',
     },
-    { key: 'expires', title: t('mcp.col.expires'), dataIndex: 'expires_at', render: (v: string) => stamp(v) },
+    {
+      key: 'expires',
+      title: t('mcp.col.expires'),
+      dataIndex: 'expires_at',
+      // A permanent token reads "Never"; one cut short by a lowered unit limit shows the date it really ends.
+      render: (v: string, token) => (token.never_expires && (!token.effective_expires_at || token.effective_expires_at === v)
+        ? t('mcp.never')
+        : stamp(token.effective_expires_at || v)),
+    },
     {
       key: 'status',
       title: t('mcp.col.status'),

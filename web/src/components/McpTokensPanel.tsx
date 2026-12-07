@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, App, Button, Card, Form, Input, InputNumber, Modal, Select, Space, Tabs, Typography } from 'antd'
+import { Alert, App, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Select, Space, Tabs, Typography } from 'antd'
 import { CopyOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api/client'
 import { useAuth } from '../auth'
-import { MCP_DAYS_CEILING, MCP_DEFAULT_DAYS, MCP_TOKEN_NAME_MAX, mcpRank, type McpToken, type McpTokenCreate, type McpTokenCreated, type McpTokenLevel, type McpTokenList } from '../api/mcp'
+import { MCP_DAYS_CEILING, MCP_DEFAULT_DAYS, MCP_NO_LIMIT, MCP_TOKEN_NAME_MAX, mcpRank, type McpToken, type McpTokenCreate, type McpTokenCreated, type McpTokenLevel, type McpTokenList } from '../api/mcp'
 import { claudeCodeSnippet, copyText, cursorSnippet, mcpEndpoint, mcpErrText } from '../lib/mcp'
+import type { McpClient } from '../lib/mcpClients'
 import type { LoadOpts } from '../lib/loadFailure'
 import { useLoadFailure } from '../lib/useOnReconnect'
 import { notifyError } from '../lib/notify'
@@ -28,6 +29,10 @@ const RESUME = 'mcp-create'
 function keepDraft(v: McpTokenCreate) {
   try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(v)) } catch { /* storage disabled: the trip still works, it just will not resume itself */ }
 }
+/** The request body for a form: a token that never expires carries no lifetime. */
+function draftBody(v: FormValues): McpTokenCreate {
+  return v.never ? { name: v.name.trim(), level: v.level, never: true } : { name: v.name.trim(), level: v.level, days: v.days }
+}
 function dropDraft() {
   try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* nothing kept */ }
 }
@@ -36,7 +41,7 @@ function takeDraft(): McpTokenCreate | null {
     const raw = sessionStorage.getItem(DRAFT_KEY)
     sessionStorage.removeItem(DRAFT_KEY)
     const v = raw ? JSON.parse(raw) : null
-    return v && typeof v.name === 'string' && (v.level === 'read' || v.level === 'account') && Number.isInteger(v.days) ? v : null
+    return v && typeof v.name === 'string' && (v.level === 'read' || v.level === 'account') && (v.never === true || Number.isInteger(v.days)) ? v : null
   } catch { return null }
 }
 
@@ -47,9 +52,11 @@ interface FormValues {
   name: string
   level: McpTokenLevel
   days: number
+  never?: boolean
 }
 
-export default function McpTokensPanel() {
+/** `client`: the assistant the connect page is setting up, so a new token's config is shown for that client. */
+export default function McpTokensPanel({ client }: { client?: McpClient } = {}) {
   const { t } = useTranslation()
   const { message } = App.useApp()
   const { totpEnabled } = useAuth()
@@ -77,7 +84,9 @@ export default function McpTokensPanel() {
   const access = data?.policy.access ?? 'off'
   const unitOff = data ? mcpRank(access) === 0 : false
   const canCreate = !!data && data.enabled && mcpRank(access) > 0
-  const maxDays = Math.max(1, Math.min(data?.policy.max_days ?? 1, MCP_DAYS_CEILING))
+  // 0 is "no limit": the form then offers any lifetime up to the ceiling, and a token that never expires.
+  const noLimit = !!data && data.policy.max_days === MCP_NO_LIMIT
+  const maxDays = noLimit ? MCP_DAYS_CEILING : Math.max(1, Math.min(data?.policy.max_days ?? 1, MCP_DAYS_CEILING))
 
   const revoke = async (token: McpToken) => {
     setBusy(true)
@@ -111,7 +120,7 @@ export default function McpTokensPanel() {
   const levels = useMemo(() => (['read', 'account'] as McpTokenLevel[]).filter((level) => mcpRank(level) <= mcpRank(access)), [access])
   const openCreate = () => {
     form.resetFields()
-    form.setFieldsValue({ name: '', level: levels[0] ?? 'read', days: Math.min(MCP_DEFAULT_DAYS, maxDays) })
+    form.setFieldsValue({ name: '', level: levels[0] ?? 'read', days: Math.min(MCP_DEFAULT_DAYS, maxDays), never: false })
     setOpen(true)
   }
 
@@ -121,7 +130,7 @@ export default function McpTokensPanel() {
     // A field the form refuses already says why, beside the field.
     try { await form.validateFields() } catch { return }
     const v = form.getFieldsValue(true) as FormValues
-    keepDraft({ name: v.name.trim(), level: v.level, days: v.days })
+    keepDraft(draftBody(v))
     setProofOpen(true)
   }
   const create = async (proof: string, given?: McpTokenCreate) => {
@@ -130,7 +139,7 @@ export default function McpTokensPanel() {
     setCreating(true)
     try {
       const v = form.getFieldsValue(true) as FormValues
-      const body: McpTokenCreate = given ?? { name: v.name.trim(), level: v.level, days: v.days }
+      const body: McpTokenCreate = given ?? draftBody(v)
       const result = await api.stepUp<McpTokenCreated>('POST', '/api/me/mcp/tokens', proof, body)
       setOpen(false)
       setCreated(result)
@@ -150,7 +159,7 @@ export default function McpTokensPanel() {
           {!portalOff && unitOff && <Alert type="warning" showIcon title={t('mcp.me.offOU')} />}
           {canCreate && (
             <Typography.Text type="secondary">
-              {t('mcp.me.limits', { level: t(`mcp.level.${access}`), count: maxDays })}
+              {noLimit ? t('mcp.me.limitsNone', { level: t(`mcp.level.${access}`) }) : t('mcp.me.limits', { level: t(`mcp.level.${access}`), count: maxDays })}
             </Typography.Text>
           )}
           <div>
@@ -182,9 +191,18 @@ export default function McpTokensPanel() {
           >
             <Select options={levels.map((level) => ({ value: level, label: t(`mcp.level.${level}`) }))} />
           </Form.Item>
-          <Form.Item name="days" label={t('mcp.me.days')} extra={t('mcp.me.daysHint', { count: maxDays })} rules={[{ required: true, type: 'number', min: 1, max: maxDays }]}>
-            <InputNumber min={1} max={maxDays} precision={0} suffix={t('mcp.me.daysUnit')} style={{ width: 160 }} />
+          <Form.Item noStyle shouldUpdate={(a, b) => a.never !== b.never}>
+            {({ getFieldValue }) => (
+              <Form.Item name="days" label={t('mcp.me.days')} extra={noLimit ? undefined : t('mcp.me.daysHint', { count: maxDays })} rules={[{ required: !getFieldValue('never'), type: 'number', min: 1, max: maxDays }]}>
+                <InputNumber min={1} max={maxDays} precision={0} suffix={t('mcp.me.daysUnit')} style={{ width: 160 }} disabled={!!getFieldValue('never')} />
+              </Form.Item>
+            )}
           </Form.Item>
+          {noLimit && (
+            <Form.Item name="never" valuePropName="checked" extra={t('mcp.me.neverHint')}>
+              <Checkbox>{t('mcp.me.never')}</Checkbox>
+            </Form.Item>
+          )}
         </Form>
       </Modal>
 
@@ -196,13 +214,13 @@ export default function McpTokensPanel() {
         onSubmit={(proof) => create(proof)}
       />
 
-      <CreatedModal created={created} base={data?.public_url} onClose={() => setCreated(null)} />
+      <CreatedModal created={created} base={data?.public_url} client={client} onClose={() => setCreated(null)} />
     </Card>
   )
 }
 
 /** The new token's value, once, with what to paste into a client. Closing it forgets the value. */
-function CreatedModal({ created, base, onClose }: { created: McpTokenCreated | null; base?: string; onClose: () => void }) {
+function CreatedModal({ created, base, client, onClose }: { created: McpTokenCreated | null; base?: string; client?: McpClient; onClose: () => void }) {
   const { t } = useTranslation()
   const { message } = App.useApp()
   const url = mcpEndpoint(base)
@@ -211,10 +229,14 @@ function CreatedModal({ created, base, onClose }: { created: McpTokenCreated | n
     if (await copyText(text)) message.success(t('mcp.me.copied'))
     else message.warning(t('mcp.me.copyFailed'))
   }
-  const snippets = [
-    { key: 'claude', label: t('mcp.me.claudeCode'), text: claudeCodeSnippet(url, token) },
-    { key: 'cursor', label: t('mcp.me.cursor'), text: cursorSnippet(url, token) },
-  ]
+  // For the assistant being set up, its own ready-made configuration; otherwise the two common ones.
+  const own = client?.tokenSnippet?.(url, token)
+  const snippets = own && client
+    ? [{ key: client.id, label: client.name, text: own.text }]
+    : [
+        { key: 'claude', label: t('mcp.me.claudeCode'), text: claudeCodeSnippet(url, token) },
+        { key: 'cursor', label: t('mcp.me.cursor'), text: cursorSnippet(url, token) },
+      ]
   return (
     <Modal
       open={created !== null}

@@ -169,7 +169,7 @@ own value, its effective value and the OU it comes from.
 | Policy | Values | Root default |
 | --- | --- | --- |
 | MCP access | `off`; `read` (read tools only, whatever the account's role); `account` (every tool the account's role permits) | `off` |
-| Longest credential lifetime | 1..365 days | 90 |
+| Longest credential lifetime | 1..365 days, or 0 = no limit | 90 |
 
 `account` is "follow the identity": a tool that writes is offered only to an account whose role
 holds the permission the same action needs in the browser (editing a report needs `report_edit`,
@@ -460,3 +460,23 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
     nothing.
 14. An end-to-end check in `scripts/e2e_check.py`: set an OU to `read`, create a personal token
     through the account API, call `tools/call` with it, revoke it, and see the next call refused.
+
+## Amendment: no limit, and the connect page (owner decision 2026-12-07)
+
+- **No limit.** `mcp_token_max_days` accepts `0` meaning "no limit". It is an explicit value, so it wins over
+  an inherited one exactly as a number does, and a unit below it may set a number again. The admin policy card
+  offers a "No limit" choice with a warning. No schema change: the column is the same nullable integer.
+- **Permanent tokens.** In a unit with no limit a personal token may be created with `"never": true` (not
+  together with `days`; in a unit that limits the lifetime it is refused with `mcp_never_over_policy`).
+  `expires_at` stays NOT NULL: a never-expiring token stores one sentinel, `9999-12-31T23:59:59Z`, and the
+  single helper `isNeverExpires` is the only place that recognises it. Every display says "Never"; the audit
+  detail records `days: "never"`.
+- **Lowering a limit reaches existing tokens, at use.** The effective expiry is
+  `min(expires_at, created_at + current max days)` (`effectiveMCPTokenExpiry`), evaluated on every call and in
+  every status shown, so nothing is rewritten: tightening the limit ends tokens that now exceed it, and raising
+  it again restores them. A `created_at` that cannot be read fails closed. The OAuth refresh path reuses the
+  same helper.
+- **Availability and the connect page.** `/api/me` carries `mcp_available` (portal switch on and the unit's
+  level above `off`). The SPA shows MCP UI to an account only when it is true; the administrator's MCP console
+  and policy cards stay visible. The account-facing page is `/connect`, reached from the workbench tile in the
+  top-bar launcher, and holds the address, a per-client guide, and token create, list and revoke.

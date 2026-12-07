@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Alert, App, Card, Select, Space, Typography } from 'antd'
+import { Alert, App, Card, Checkbox, Select, Space, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
-import { MCP_DAYS_CEILING, MCP_LEVELS, mcpRank, type McpLevel, type McpPolicyEntry, type McpPolicyList, type McpPolicyPatch, type McpPolicyResult, type McpPolicySaved } from '../../api/mcp'
+import { MCP_DAYS_CEILING, MCP_LEVELS, MCP_NO_LIMIT, mcpRank, type McpLevel, type McpPolicyEntry, type McpPolicyList, type McpPolicyPatch, type McpPolicyResult, type McpPolicySaved } from '../../api/mcp'
 import CompactNumberInput from '../../components/CompactNumberInput'
 import LoadGate from '../../components/LoadGate'
 import { settleOnAnswer, type LoadOpts } from '../../lib/loadFailure'
@@ -98,6 +98,7 @@ function Editor({ entry, entries, ceiling, onSaved }: {
   const inAccess = inheritedOf(entry.access, parent?.access)
   const inDays = inheritedOf(entry.token_max_days, parent?.token_max_days)
   const effectiveAccess = draft.accessInherit ? inAccess.value : draft.access
+  const effectiveDays = draft.daysInherit ? inDays.value : draft.days
   const narrowing = mcpRank(effectiveAccess) < mcpRank(entry.access.effective) && entry.live_tokens > 0
 
   const save = async () => {
@@ -138,14 +139,22 @@ function Editor({ entry, entries, ceiling, onSaved }: {
         label={t('mcp.policy.maxDays')}
         hint={`${t('mcp.policy.maxDaysHint')} ${t('mcp.policy.ceiling', { count: ceiling })}`}
         from={from(inDays.source)}
-        inherited={t('mcp.policy.days', { count: inDays.value })}
+        inherited={inDays.value === MCP_NO_LIMIT ? t('mcp.policy.noLimit') : t('mcp.policy.days', { count: inDays.value })}
         inheriting={draft.daysInherit}
         onInheritingChange={(v) => setDraft((d) => ({ ...d, daysInherit: v }))}
         canInherit={!entry.is_default}
       >
-        <CompactNumberInput aria-label={t('mcp.policy.maxDays')} min={1} max={ceiling} precision={0} value={draft.days}
-          onChange={(v) => setDraft((d) => ({ ...d, days: typeof v === 'number' ? v : d.days }))} after={t('share.unit.days')} />
+        <Space wrap size={12}>
+          <CompactNumberInput aria-label={t('mcp.policy.maxDays')} min={1} max={ceiling} precision={0} value={draft.days === MCP_NO_LIMIT ? null : draft.days}
+            disabled={draft.days === MCP_NO_LIMIT}
+            onChange={(v) => setDraft((d) => ({ ...d, days: typeof v === 'number' ? v : d.days }))} after={t('share.unit.days')} />
+          <Checkbox checked={draft.days === MCP_NO_LIMIT}
+            onChange={(e) => setDraft((d) => ({ ...d, days: e.target.checked ? MCP_NO_LIMIT : Math.min(entry.token_max_days.effective || 90, ceiling) }))}>
+            {t('mcp.policy.noLimit')}
+          </Checkbox>
+        </Space>
       </InheritField>
+      {effectiveDays === MCP_NO_LIMIT && <Alert type="warning" showIcon title={t('mcp.policy.noLimitWarn')} />}
       {narrowing && <Alert type="info" showIcon title={t('mcp.policy.narrowing')} />}
       <SettingsSaveBar dirty={dirty} saving={busy} onSave={() => void save()} onDiscard={() => setDraft(JSON.parse(baseline))} />
     </Space>

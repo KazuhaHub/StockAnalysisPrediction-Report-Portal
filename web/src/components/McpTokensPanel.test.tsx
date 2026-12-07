@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { App, ConfigProvider } from 'antd'
 import { MemoryRouter } from 'react-router'
 import McpTokensPanel from './McpTokensPanel'
+import { mcpClientById } from '../lib/mcpClients'
 import { findFailure } from '../test/notifications'
 import { mockWideViewport } from '../test/wide'
 
@@ -78,6 +79,69 @@ describe('McpTokensPanel', () => {
     expect(screen.getByText('mcp.status.active')).toBeTruthy()
     expect(screen.getByText('mcp.status.expired')).toBeTruthy()
     expect(screen.getByText('mcp.me.limits:{"level":"mcp.level.account","count":90}')).toBeTruthy()
+  })
+
+  describe('a unit with no lifetime limit', () => {
+    beforeEach(() => { list.policy = { access: 'account', max_days: 0, ou: 1 } })
+
+    it('says so, and offers a token that never expires', async () => {
+      mount()
+      expect(await screen.findByText('mcp.me.limitsNone:{"level":"mcp.level.account"}')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: /mcp.me.create$/ }))
+      expect(await screen.findByRole('checkbox', { name: 'mcp.me.never' })).toBeTruthy()
+    })
+
+    it('sends never instead of a number of days', async () => {
+      mount()
+      fireEvent.click(await screen.findByRole('button', { name: /mcp.me.create$/ }))
+      fireEvent.change(await screen.findByPlaceholderText('mcp.me.namePlaceholder'), { target: { value: 'forever' } })
+      fireEvent.click(screen.getByRole('checkbox', { name: 'mcp.me.never' }))
+      fireEvent.click(screen.getByRole('button', { name: 'mcp.me.createAction' }))
+      fireEvent.change(await proofInput(), { target: { value: 'pw' } })
+      fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+      await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalledTimes(1))
+      expect(apiMock.stepUp).toHaveBeenCalledWith('POST', '/api/me/mcp/tokens', 'pw', { name: 'forever', level: 'read', never: true })
+    })
+
+    it('still sends a lifetime when never is not ticked', async () => {
+      mount()
+      await fillAndSubmit()
+      fireEvent.change(await proofInput(), { target: { value: 'pw' } })
+      fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+      await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalledTimes(1))
+      expect(apiMock.stepUp.mock.calls[0][3]).toEqual({ name: 'work laptop', level: 'read', days: 30 })
+    })
+  })
+
+  it('does not offer never in a unit that limits the lifetime', async () => {
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: /mcp.me.create$/ }))
+    await screen.findByPlaceholderText('mcp.me.namePlaceholder')
+    expect(screen.queryByRole('checkbox', { name: 'mcp.me.never' })).toBeNull()
+  })
+
+  it('reads a permanent token as Never, and a clamped one by the date it really ends', async () => {
+    list.tokens = [
+      tok({ id: 1, name: 'forever', expires_at: '9999-12-31T23:59:59Z', effective_expires_at: '9999-12-31T23:59:59Z', never_expires: true }),
+      tok({ id: 2, name: 'clamped', expires_at: '9999-12-31T23:59:59Z', effective_expires_at: '2027-02-03T09:00:00Z', never_expires: true }),
+    ]
+    mount()
+    expect(await screen.findByText('forever')).toBeTruthy()
+    expect(screen.getByText('mcp.never')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('9999')
+    expect(document.body.textContent).toMatch(/2027/)
+  })
+
+  it('shows the assistant being set up its own configuration, with the token in it', async () => {
+    const client = mcpClientById('qwen-code')!
+    render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel client={client} /></App></ConfigProvider></MemoryRouter>)
+    await fillAndSubmit()
+    fireEvent.change(await proofInput(), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+    await screen.findByLabelText('mcp.me.tokenValue')
+    const text = document.querySelector('pre.rp-code')!.textContent!
+    expect(text).toContain('qwen mcp add --transport http report-portal')
+    expect(text).toContain(`Bearer ${RAW}`)
   })
 
   it('says a token acts at a lower level when its unit has narrowed it', async () => {

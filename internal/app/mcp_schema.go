@@ -1,6 +1,9 @@
 package app
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // MCP access policy and account credentials (ADR 0050). Step 0027.
 
@@ -12,11 +15,43 @@ const (
 	mcpLevelAccount = "account"
 )
 
-// The longest credential lifetime is 1..365 days; the Default OU's baseline is 90.
+// The longest credential lifetime is 1..365 days, or 0 for "no limit" (owner decision 2026-12-07); the
+// Default OU's baseline is 90.
 const (
 	defaultMCPTokenMaxDays = 90
 	mcpTokenMaxDaysCeiling = 365
+	// mcpTokenNoLimit is the stored value of an OU whose credentials may be permanent. It is an explicit
+	// value, not an absent one: it wins over an inherited bound like any other number.
+	mcpTokenNoLimit = 0
 )
+
+// mcpNeverExpires is the expires_at of a permanent credential. The column is NOT NULL and the boot check
+// verifies it, so "never" is a far-future instant, not an absent one. isNeverExpires is the only reader.
+const mcpNeverExpires = "9999-12-31T23:59:59Z"
+
+// isNeverExpires reports whether a stored expires_at is the permanent-credential sentinel.
+func isNeverExpires(expiresAt string) bool { return expiresAt == mcpNeverExpires }
+
+// effectiveMCPTokenExpiry is the instant a credential really stops working: its own expires_at, or
+// created_at plus the OU's longest lifetime as it stands now, whichever is earlier. maxDays is the
+// account's current effective bound (0 means no limit, so only expires_at applies). This is the one place
+// the clamp lives; every check of "is this credential still valid" goes through it, the personal-token
+// check and the OAuth refresh alike, so a later-lowered limit narrows existing credentials the way a
+// lowered level does. A created_at that cannot be read yields the epoch (already ended): fail closed.
+func effectiveMCPTokenExpiry(createdAt, expiresAt string, maxDays int) string {
+	if maxDays <= mcpTokenNoLimit {
+		return expiresAt
+	}
+	created, err := time.Parse(time.RFC3339, createdAt)
+	if err != nil {
+		return mcpInstant(time.Unix(0, 0))
+	}
+	capAt := mcpInstant(created.Add(time.Duration(maxDays) * 24 * time.Hour))
+	if capAt < expiresAt {
+		return capAt
+	}
+	return expiresAt
+}
 
 // Credential kinds. Only personal tokens exist until the OAuth phase; the column carries the kind so
 // the later access tokens share one list, one revoke and one lookup.
@@ -54,10 +89,10 @@ func minMCPLevel(a, b string) string {
 	return normalizeMCPLevel(b)
 }
 
-// normalizeMCPTokenMaxDays is the one place a lifetime bound is read: 1..365 are values, every other
-// stored number is corrupt and reads as 1 day, never longer.
+// normalizeMCPTokenMaxDays is the one place a lifetime bound is read: 1..365 are values, 0 is "no limit",
+// every other stored number is corrupt and reads as 1 day, never longer.
 func normalizeMCPTokenMaxDays(n int) int {
-	if n >= 1 && n <= mcpTokenMaxDaysCeiling {
+	if n == mcpTokenNoLimit || (n >= 1 && n <= mcpTokenMaxDaysCeiling) {
 		return n
 	}
 	return 1

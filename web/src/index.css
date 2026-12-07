@@ -3633,3 +3633,43 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 
 /* MCP tokens (McpTokenTable, McpTokensPanel): a prefix or an address is read character by character. */
 .rp-mono { font-family: var(--ant-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 12px; }
+
+/* Connect an AI assistant (ConnectPage). The client cards are a radio group of plain buttons; the guide
+   below them is a numbered list, so nothing here needs a width beyond the page's own. */
+.rp-connect-page { display: flex; flex-direction: column; gap: 20px; min-width: 0; width: 100%; max-width: 960px; margin-inline: auto; }
+.rp-connect-address,
+.rp-connect-section,
+.rp-connect-guide { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rp-connect-address {
+  padding: 16px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-bg-container);
+}
+.rp-connect-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+.rp-connect-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  min-width: 0;
+  text-align: start;
+  cursor: pointer;
+  color: var(--ant-color-text);
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border);
+  border-radius: var(--ant-border-radius-lg);
+  transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s;
+}
+.rp-connect-card:hover { border-color: var(--ant-color-primary-hover); }
+.rp-connect-card:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
+.rp-connect-card--on { border-color: var(--ant-color-primary); background: var(--ant-color-primary-bg); box-shadow: 0 0 0 1px var(--ant-color-primary); }
+.rp-connect-card__name { font-weight: 600; overflow-wrap: anywhere; }
+.rp-connect-card__auth { font-size: 12px; color: var(--ant-color-text-secondary); }
+.rp-connect-step { white-space: normal; overflow-wrap: anywhere; font-weight: 400; }
+.rp-connect-snippet { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.rp-connect-snippet .rp-code { align-self: stretch; margin: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .rp-connect-card { transition: none; }
+}

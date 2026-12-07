@@ -7,6 +7,7 @@ import { AnnouncementsProvider } from './announcements'
 import { FavoritesProvider } from './favorites'
 import { AppAccessProvider, RequireAppOpen } from './appAccess'
 import { lazyRetry } from './lib/lazyRetry'
+import RequireMcp from './components/RequireMcp'
 import { appsRoutes } from './pages/manage/appsRoutes'
 import { portalTheme } from './theme/portal'
 import AppLayout from './components/AppLayout'
@@ -34,6 +35,7 @@ const ReaderExportPage = lazyRetry(() => import('./pages/ReaderExportPage'))
 const MySharesPage = lazyRetry(() => import('./pages/MySharesPage'))
 const SharesPage = lazyRetry(() => import('./pages/manage/SharesPage'))
 const McpPage = lazyRetry(() => import('./pages/manage/McpPage'))
+const ConnectPage = lazyRetry(() => import('./pages/ConnectPage'))
 const ReportEditorPage = lazyRetry(() => import('./pages/ReportEditorPage'))
 const ManageLayout = lazyRetry(() => import('./pages/manage/ManageLayout'))
 const AdminDraftBoundary = lazyRetry(() => import('./pages/manage/AdminDraftBoundary'))
@@ -146,6 +148,9 @@ function AppRoutes() {
         <Route path="/account" element={<AccountPage />} />
         <Route path="/account/security" element={<AccountPage />} />
         <Route path="/account/login-activity" element={<AccountPage />} />
+        {/* Connect an AI assistant (ADR 0050). Where MCP is unavailable to the account the route behaves like an
+            unknown one and leads home; the gate reads the same server flag as every other MCP surface. */}
+        <Route path="/connect" element={<RequireMcp><ConnectPage /></RequireMcp>} />
         <Route path="/stock/:symbol" element={<StockPage />} />
         <Route path="/run/:key" element={<RunPage />} />
         <Route path="/review" element={<ReviewPage />} />
