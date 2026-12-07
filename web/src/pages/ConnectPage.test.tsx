@@ -86,6 +86,17 @@ describe('ConnectPage', () => {
     expect(await screen.findByText(/connect\.client\.claude\.t1/)).toBeTruthy()
   })
 
+  it('names the token copy of a configuration apart from the sign-in copy, and shows each assistant\'s logo', async () => {
+    mount()
+    fireEvent.click(await screen.findByRole('radio', { name: /WorkBuddy/ }))
+    expect(screen.getByRole('radio', { name: /WorkBuddy/ }).querySelector('.rp-connect-icon svg')).toBeTruthy()
+    expect(screen.getAllByText('connect.snippet.json')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'connect.tokenSwitch' }))
+    expect(await screen.findByText('connect.tokenHeading')).toBeTruthy()
+    expect(screen.getByText(/connect\.snippetWithToken/)).toBeTruthy()
+    expect(screen.getAllByText('connect.snippet.json')).toHaveLength(1)
+  })
+
   it('lists chat apps before developer tools, all visible at once', async () => {
     mount()
     await screen.findByDisplayValue('https://portal.example.com/mcp')

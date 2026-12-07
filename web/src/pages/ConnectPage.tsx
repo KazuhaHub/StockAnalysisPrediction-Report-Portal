@@ -18,6 +18,7 @@ import {
   type McpSnippet,
 } from '../lib/mcpClients'
 import { useMcpTokenSource } from '../lib/useMcpTokenSource'
+import { MCP_CLIENT_ICONS } from '../lib/mcpClientIcons'
 
 // Connect an AI assistant (ADR 0050). Most readers use a chat app, not a command line, so the page is two
 // tabs: "Add an assistant" (pick the app, then one card with the address and the numbered clicks) and the
@@ -94,7 +95,7 @@ function Picker({ selected, onSelect }: { selected: string; onSelect: (id: strin
                 aria-checked={c.id === selected}
                 className={c.id === selected ? 'rp-connect-chip rp-connect-chip--on' : 'rp-connect-chip'}
                 onClick={() => onSelect(c.id)}
-              >{c.name}</button>
+              ><ClientIcon id={c.id} />{c.name}</button>
             ))}
           </div>
         </div>
@@ -103,10 +104,17 @@ function Picker({ selected, onSelect }: { selected: string; onSelect: (id: strin
   )
 }
 
-/** A block to paste: collapsed when it is long, with its own copy button. */
-function SnippetBlock({ snippet }: { snippet: McpSnippet }) {
+/** The assistant's logo, decorative: its name is always written next to it. The markup is a bundled file. */
+function ClientIcon({ id }: { id: string }) {
+  const svg = MCP_CLIENT_ICONS[id]
+  return svg ? <span className="rp-connect-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} /> : null
+}
+
+/** A block to paste: collapsed when it is long, with its own copy button. `withToken` names the token copy. */
+function SnippetBlock({ snippet, withToken = false }: { snippet: McpSnippet; withToken?: boolean }) {
   const { t } = useTranslation()
-  return <CodeSnippet label={t(`connect.snippet.${snippet.kind}`)} text={snippet.text} />
+  const label = t(`connect.snippet.${snippet.kind}`)
+  return <CodeSnippet label={withToken ? t('connect.snippetWithToken', { label }) : label} text={snippet.text} />
 }
 
 function StepList({ keys, url }: { keys: string[]; url: string }) {
@@ -126,14 +134,17 @@ function Guide({ client, url, onCreateToken }: { client: McpClient; url: string;
   const [tokenOpen, setTokenOpen] = useState(false)
   const docs = [{ name: client.name, url: client.docUrl }, ...(client.moreDocs ?? [])]
 
+  // The token path, as its own titled part of the card: create the token, then paste the copy that carries
+  // it. A token-only client already showed its configuration above, so it is not repeated here.
   const tokenBody = (
     <div className="rp-connect-token">
+      {!tokenOnly && <Typography.Text strong>{t('connect.tokenHeading')}</Typography.Text>}
       <Typography.Text type="secondary">{t('connect.tokenNeeded')}</Typography.Text>
       {client.tokenSteps && <StepList keys={client.tokenSteps} url={url} />}
-      {client.tokenSnippet && !tokenOnly && <SnippetBlock snippet={client.tokenSnippet(url, TOKEN_PLACEHOLDER)} />}
       <div>
         <Button icon={<KeyOutlined />} onClick={onCreateToken}>{t('connect.tokenCreate')}</Button>
       </div>
+      {client.tokenSnippet && !tokenOnly && <SnippetBlock snippet={client.tokenSnippet(url, TOKEN_PLACEHOLDER)} withToken />}
       {client.tokenSnippet && <Typography.Text type="secondary">{t('connect.tokenFilled')}</Typography.Text>}
     </div>
   )
@@ -141,6 +152,7 @@ function Guide({ client, url, onCreateToken }: { client: McpClient; url: string;
   return (
     <section className="rp-connect-guide" aria-labelledby="rp-connect-guide">
       <div className="rp-connect-guide__head">
+        <ClientIcon id={client.id} />
         <Typography.Title level={5} id="rp-connect-guide" style={{ margin: 0 }}>{t('connect.stepsTitle', { name: client.name })}</Typography.Title>
         {tokenOnly && <Tag>{t('connect.auth.token')}</Tag>}
       </div>

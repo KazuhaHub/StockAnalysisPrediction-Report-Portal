@@ -25,6 +25,7 @@
     "@dnd-kit/modifiers": "^9.0.0",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@lobehub/icons-static-svg": "^1.107.0",
     "antd": "^6.7.0",
     "dayjs": "^1.11.23",
     "dompurify": "^3.5.1",
