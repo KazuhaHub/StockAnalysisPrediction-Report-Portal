@@ -144,7 +144,7 @@ person's assistant, so every MCP call has a person, an OU and a role behind it.
 
 An account's assistant proves who it is in one of two ways, built in this order:
 
-1. **Personal access tokens.** The account creates a token under "My account", names it, picks its
+1. **Personal access tokens.** The account creates a token on the connect page (`/connect`), names it, picks its
    access level (no higher than its OU allows, see below) and a lifetime (no longer than its OU
    allows), and pastes it into the client as a Bearer header. This covers every client that lets
    you set a header (Claude Code, Cursor, Dify).
@@ -154,7 +154,7 @@ An account's assistant proves who it is in one of two ways, built in this order:
    claude.ai connectors) need this. The consent page shows the access level being granted, capped by
    the OU like a personal token. Built second, in its own pull requests, after personal tokens ship.
 
-Either way the credential is shown or issued once, stored only as a hash, listed under "My account"
+Either way the credential is shown or issued once, stored only as a hash, listed on the connect page's "Connected & tokens" tab (`/connect?tab=manage`)
 with its client, level, last use and expiry, revocable there by its owner and by an administrator,
 and refused on the next call once the account is disabled, moved to an OU that turns MCP off, or the
 credential is revoked or expired.
@@ -232,8 +232,8 @@ It is **off** by default; when off, `/mcp` and the OAuth endpoints answer 404 li
 
 Phase 1 shipped the endpoint, the tools and the administration **API**; the UI described below followed
 in its own change. Every operation is available through the endpoints under `/api/me/mcp/*` and
-`/api/admin/mcp/*`, which is also what `scripts/e2e_check.py` drives. The screens: an "MCP tokens" section
-under My account (`/account/security`), and the console page `/manage/mcp`, which carries the OU policy
+`/api/admin/mcp/*`, which is also what `scripts/e2e_check.py` drives. The screens: the connect page (`/connect`, reached from the workbench; its "Connected & tokens" tab,
+`/connect?tab=manage`, lists and revokes tokens and connected assistants), and the console page `/manage/mcp`, which carries the OU policy
 (own value, effective value and source unit, in the scope rail beside the share links and export policies)
 and the portal-wide switch, address and token list. The account's page has the "MCP and API access" section.
 
@@ -385,6 +385,118 @@ owner is not notified in the portal: the notification subsystem is an event pipe
 revisions and source cycles built around job completion, and a new event type would be a subsystem change,
 not a reuse; the audit row is the record.
 
+## Phase 3 as built: OAuth 2.1 (2026-12-07)
+
+A person adds the portal to claude.ai, Claude Desktop, ChatGPT, WorkBuddy, Cherry Studio or a similar
+client by pasting only `https://<portal>/mcp`, then signs in and approves in the browser. Step `0029`
+adds the two tables approved above and nothing else.
+
+Endpoints, all public routes, all answering 404 while the portal-wide MCP switch is off, all with the
+per-source request ceiling of the machine API:
+
+- `GET /.well-known/oauth-protected-resource` (and the `/mcp` path variant), RFC 9728. The 401 from `/mcp`
+  carries `resource_metadata="<base>/.well-known/oauth-protected-resource"`.
+- `GET /.well-known/oauth-authorization-server`, RFC 8414: S256 only, public clients only
+  (`token_endpoint_auth_methods_supported: ["none"]`), `authorization_code` and `refresh_token`.
+- `POST /oauth/register`, Dynamic Client Registration (RFC 7591). Open, because a client has no account
+  yet, so it is bounded instead: 20 registrations per source per hour (a source is the whole address for
+  IPv4 and the /64 for IPv6), a name of at most 100 characters with control and format characters removed,
+  and 20000 clients in all. At the cap the oldest clients that were never used and hold no live grant are
+  evicted to make room, so a flood of throwaway clients displaces only its own kind; the registration is
+  refused only when every client is in use. A client that is not used within a day of registering is purged
+  by the daily cleanup (an idle one after 180 days). A confidential client (`token_endpoint_auth_method` other than `none`) is refused.
+- `GET /oauth/authorize` validates the request (registered client, exact redirect match, `code_challenge`
+  with `S256` only, RFC 8707 `resource` equal to this portal's `/mcp`, compared by host and path so a proxy
+  that hides https does not break it), holds it in memory for ten minutes and sends the browser to the consent
+  page. Every fault, in the client, the redirect, the response type, PKCE or the resource, is shown on the
+  consent page with an error code. Nothing is redirected to the client's address before a signed-in person has
+  chosen: the only redirects there are the answers to Allow and Deny (including `access_denied`), and the
+  address used is the registered value. At most 10 pending requests per client and 20 per source are kept;
+  past either bound, or the table's own bound, the oldest request in that scope is dropped.
+- `/oauth/consent` is a page of the SPA behind the normal sign-in. A person who is not signed in is sent
+  to the sign-in page and returned (only `/oauth/` paths are remembered). The page names the app and the
+  host it will be sent back to, offers the levels the OU allows, says how long the connection lasts and
+  how to disconnect, and offers Allow and Deny.
+- `POST /oauth/token`: `authorization_code` (PKCE verified, single use, bound to its request and redirect;
+  a replayed code ends the grant it created, including a replay that arrives between the grant being
+  written and the code being bound to it) and `refresh_token`. A code is spent only by an attempt that
+  names the right client and redirect and carries the right PKCE verifier, so somebody who merely saw the
+  code cannot burn it with a junk verifier. `POST /oauth/revoke` (RFC 7009). The `state` kept for a pending
+  request is at most 512 bytes and the `resource` 1024; longer values are sent to the consent error page, so
+  a pending request cannot hold more than a few kilobytes however the table is filled.
+
+**Redirect addresses.** A client registers its redirect URIs, and each is checked exactly. Three kinds:
+a web client registers an `https` address, matched exactly; a client running on the same computer
+registers `http://127.0.0.1`, `http://[::1]` or `http://localhost` and may use any port at request time
+(RFC 8252, section 7.3), since it cannot know its port in advance; an installed app registers a custom
+scheme, matched exactly. A private-use scheme is accepted whether or not it is a reverse domain name
+(RFC 8252, section 7.1 recommends one, so a dotted scheme such as `com.example.app:/callback` is preferred,
+but it is not required). Owner decision 2026-12-07: colleagues use Tencent WorkBuddy, whose redirect scheme
+cannot be verified (it is closed source), and a bare `workbuddy://` must not be refused; Cursor's
+`cursor://anysphere.cursor-retrieval/...` is bare as well. The risk a bare scheme carries, that any program on
+the computer can claim it, applies equally to a dotted one, and the harm the reviewer combined with it, a
+handler launched without consent, is closed by the authorization flow itself: a redirect to the client's
+address happens only after a signed-in person clicks Allow or Deny on the consent page, and the page names
+the scheme beside the app name ("returned to the app «workbuddy»") the way it names an https host. A denylist
+stays as the second layer, matched on the whole scheme and on its first label, case-insensitively, and it is
+extended whenever a scheme with a system handler comes to light: `javascript`, `data`, `file`, `vbscript`,
+`blob`, `about`, `filesystem`, `view-source`, `intent`, `shell`, `cmd`, `powershell`, `mshta`, `res`, `smb`,
+`ftp`, `ldap`, `ws`, `wss`, `chrome`, `chrome-extension`, `moz-extension`, `steam`, `tel`, `sms`, `mailto`,
+`search-ms`, `jnlp`, `itms-services` and every `ms-*` (which covers `ms-settings` and `ms-msdt`). Plain `http` is accepted only for loopback. A fragment or user information in a
+redirect is refused. Claude and ChatGPT register `https` addresses, and Cherry Studio, Codex and Gemini CLI
+register loopback addresses.
+
+**Grants.** A grant is one `account_tokens` row of kind `oauth` plus a chain of refresh tokens. The access
+token lives one hour and the row's id is the grant's stable identity, so the account page lists one
+"connected app" per connection, not one row an hour. A refresh replaces the access token in place and
+issues a new refresh token; presenting a refresh token that was already used ends the whole grant
+(OAuth 2.1 reuse detection) and writes `oauth.refresh_reuse`, except that a refresh token spent within
+the last 60 seconds is only refused with `invalid_grant`: a retry after a lost response, or two processes
+refreshing at once, is not theft. A spent row is kept for the grace window plus a day for that decision,
+then removed on its own clock (its expiry would never come under a no-limit policy). A client and a person hold at most one
+live grant per pair: approving again replaces the earlier one. Authorization codes and pending requests
+are in memory only (60 seconds and ten minutes), so a restart in that window makes the person approve
+again; refresh tokens and clients are in the database.
+
+**Lifetime (owner decision 2026-12-07): sliding idle expiry.** Each refresh issues a new refresh token
+with `expires_at = now + the OU's current mcp_token_max_days`, read again at refresh time. With the
+no-limit setting the grant lasts until it is revoked. Access tokens stay at one hour. Lowering the OU's
+limit takes effect at the next refresh, and a refresh token that has been idle longer than the new limit
+since its last rotation is refused. The grant's status and expiry in the lists come from the live
+refresh token, not from the one-hour access token, and the same rule decides whether a grant counts as
+live for the per-account cap, the active filter and the per-unit counts: not revoked, with an unrotated and
+unexpired refresh token, and not idle for longer than the unit's window as it stands now (the access row
+expires an hour after the last use, so the window is measured from there, in SQL as `mcpIdleCut`, the same
+rule the refresh applies). A grant issued under no limit and idle past a window set later is therefore not
+counted, listed as active, or kept from the retention purge, though its stored refresh expiry says never. The consent page says it in plain words: it stays
+connected while you use it, and after N days unused you are asked again. The window is turned into a
+duration in one place (`mcpGrantWindow`), through `normalizeMCPTokenMaxDays`.
+
+**Consent is a credential change.** Approving a connection asks for the same step-up proof as creating a
+personal token, except that a sign-in completed in the last five minutes counts as the proof, so the flow
+sign in, consent, Allow does not ask twice. The portal already records when each session started
+(`user_sessions.created_at`); the decision endpoint reads it for the request's own session, with no schema
+change, and a session older than five minutes, or none, is asked for the proof as before. A legacy cookie upgraded
+on the request itself (its new session row is written at that moment) never counts as a recent sign-in. The decision endpoint refuses a cross-origin request. The approved level is capped by
+the OU (`read` or `account`) and re-evaluated on every call, like any account token. A grant is refused
+on the next call when the account is disabled, moved to an OU that turns MCP off, or the grant is
+revoked. Password change or reset, SSO unlink and a backup restore end every grant, as they do for
+personal tokens. Audit rows: `oauth.consent` (approval, with client and level), `mcp_token.create` when
+the code is exchanged, `mcp_token.revoke`, and `oauth.refresh_reuse`. Registration is logged, not audited
+(it has no account).
+
+**Public URL and proxies.** The issuer and every address in the metadata come from the Public URL setting
+(a database setting, Manage, General) when it is set; otherwise from the request, believing a forwarded
+scheme only from a trusted proxy. Behind a TLS-terminating proxy that is not trusted the portal sees
+http, and clients refuse an http issuer, so the portal-wide MCP page shows a warning when the issuer it would
+publish is http on a host that is not loopback, telling the administrator to set the Public URL.
+
+**Not built: Client ID Metadata Documents (CIMD).** The authorization specification lets a client use an
+HTTPS URL as its client id and have the server fetch it. That makes the portal fetch an address chosen by
+a stranger, which needs an SSRF guard (private ranges, redirects, DNS rebinding, size and time limits) that
+this repository does not have for unauthenticated callers. Dynamic Client Registration covers every client
+named above, so CIMD stays out until a client needs it.
+
 ## Data model (approved 2026-12-06, owner delegated the layout)
 
 Migration step `0027`, shaped like step `0013` (ADR 0046) and step `0026` (ADR 0049): nullable
@@ -424,9 +536,8 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
 
 ## Tests (each must fail before the code exists)
 
-1. Without credentials `POST /mcp` answers 401 with a `WWW-Authenticate: Bearer` challenge (the
-   `resource_metadata` parameter of the authorization specification arrives with phase 3, which is what
-   publishes the metadata it points at), never the SPA; `GET /mcp` answers 405; with the portal-wide switch off both answer 404. Fails open if any of
+1. Without credentials `POST /mcp` answers 401 with a `WWW-Authenticate: Bearer` challenge
+   carrying the `resource_metadata` parameter that points at the published protected-resource metadata, never the SPA; `GET /mcp` answers 405; with the portal-wide switch off both answer 404. Fails open if any of
    these answers 200.
 2. `tools/list` for a `read` credential returns exactly the five read tools, each with a strict input
    schema; a write tool appearing for a `read` credential fails the test (fails closed when write

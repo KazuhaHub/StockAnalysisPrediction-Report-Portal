@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { App, Button, Card, Input, Space, Switch } from 'antd'
+import { Alert, App, Button, Card, Input, Space, Switch } from 'antd'
 import { CopyOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
@@ -73,10 +73,13 @@ export default function McpSettingsCard() {
     <Card size="small" title={t('mcp.page.title')}>
       <LoadGate loading={loading} error={error} onRetry={load} minHeight={120}>
         <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+          {saved?.issuer_insecure && (
+            <Alert type="warning" showIcon title={t('mcp.page.insecureIssuer', { issuer: saved.issuer ?? '' })} />
+          )}
           <SettingsField label={t('mcp.page.enabled')} hint={t('mcp.page.enabledHint')}>
             <Switch checked={enabled} onChange={setEnabled} />
           </SettingsField>
-          <SettingsField label={t('mcp.page.endpoint')} hint={`${t('mcp.page.endpointHint')} ${t(fromPublicUrl ? 'mcp.page.endpointFromPublicUrl' : 'mcp.page.endpointFromOrigin')}`}>
+          <SettingsField label={t('mcp.page.endpoint')} hint={`${t('mcp.page.endpointHint')} ${t(fromPublicUrl ? 'mcp.page.endpointFromPublicUrl' : 'mcp.page.endpointFromOrigin')} ${t('mcp.page.urlHint')}`}>
             <Input
               readOnly
               value={url}

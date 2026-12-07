@@ -135,7 +135,7 @@ func preCredentialMigrationDump(t *testing.T) []byte {
 			slices.Contains(migration0021().tables, name) || slices.Contains(migration0023().tables, name)
 	})
 	header.Migrations = slices.DeleteFunc(header.Migrations, func(id string) bool {
-		return id == "0016" || id == "0017" || id == "0018" || id == "0019" || id == "0020" || id == "0021" || id == "0022" || id == "0023" || id == "0024" || id == "0025" || id == "0026" || id == "0027" || id == "0028"
+		return id == "0016" || id == "0017" || id == "0018" || id == "0019" || id == "0020" || id == "0021" || id == "0022" || id == "0023" || id == "0024" || id == "0025" || id == "0026" || id == "0027" || id == "0028" || id == "0029"
 	})
 	tx, err := source.db.Begin()
 	if err != nil {

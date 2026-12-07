@@ -188,6 +188,9 @@ func TestMCPCreationClampSparesOAuthCredentials(t *testing.T) {
 		raw := e.mint("alice", "read", 5)
 		mustExec(t, e.s.st, `UPDATE account_tokens SET kind='oauth', created_at=? WHERE token_hash=?`,
 			mcpInstant(time.Now().Add(-100*24*time.Hour)), tokenDigest(raw))
+		// A real grant always has a live refresh token, and that is what keeps it live.
+		mustExec(t, e.s.st, `INSERT INTO oauth_refresh_tokens(token_hash,account_token_id,expires_at)
+			SELECT ?,id,? FROM account_tokens WHERE token_hash=?`, tokenDigest("refresh-of-"+raw), mcpInstant(time.Now().Add(24*time.Hour)), tokenDigest(raw))
 		e.setUnit(mcpLevelRead, 30)
 		wantCode(t, e.rpc(raw, "tools/list", nil), 200, "")
 		list := decodeMap(t, e.do("alice", "GET", "/api/me/mcp/tokens", ""))["tokens"].([]any)

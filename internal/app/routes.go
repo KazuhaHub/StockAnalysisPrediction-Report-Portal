@@ -710,6 +710,24 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	for _, m := range []string{"POST", "GET", "PUT", "DELETE", "PATCH"} {
 		s.accountToken(mux, m+" /mcp", s.mcpEndpoint())
 	}
+	// OAuth 2.1 for the same endpoint (phase 3). Public by necessity: they are how a client with no credential
+	// yet finds out how to get one. Each answers 404 while the portal-wide switch is off, authenticates nothing
+	// from a cookie, and sits behind the per-source ceiling. The consent page itself is the SPA's.
+	for _, p := range []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"} {
+		s.public(mux, "GET "+p, s.rateLimitV1(s.oauthProtectedResource))
+		s.public(mux, "OPTIONS "+p, s.oauthProtectedResource)
+	}
+	s.public(mux, "GET /.well-known/oauth-authorization-server", s.rateLimitV1(s.oauthServerMetadata))
+	s.public(mux, "OPTIONS /.well-known/oauth-authorization-server", s.oauthServerMetadata)
+	s.public(mux, "POST /oauth/register", s.rateLimitV1(s.oauthRegister))
+	s.public(mux, "OPTIONS /oauth/register", s.oauthRegister)
+	s.public(mux, "GET /oauth/authorize", s.rateLimitV1(s.oauthAuthorize))
+	s.public(mux, "POST /oauth/token", s.rateLimitV1(s.oauthToken))
+	s.public(mux, "OPTIONS /oauth/token", s.oauthToken)
+	s.public(mux, "POST /oauth/revoke", s.rateLimitV1(s.oauthRevoke))
+	s.public(mux, "OPTIONS /oauth/revoke", s.oauthRevoke)
+	s.session(mux, "GET /api/oauth/requests/{id}", s.apiOAuthRequestInfo)
+	s.session(mux, "POST /api/oauth/requests/{id}/decision", s.apiOAuthDecision)
 	s.session(mux, "GET /api/me/mcp/tokens", s.apiMCPTokenList)
 	s.session(mux, "POST /api/me/mcp/tokens", s.apiMCPTokenCreate)
 	s.session(mux, "DELETE /api/me/mcp/tokens/{id}", s.apiMCPTokenRevoke)

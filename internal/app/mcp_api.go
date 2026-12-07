@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -67,6 +68,7 @@ func (s *Server) apiMCPTokenList(w http.ResponseWriter, _ *http.Request, user st
 		jsonError(w, http.StatusInternalServerError, "database error")
 		return
 	}
+	s.st.withGrantExpiry(toks)
 	now := time.Now()
 	out := make([]map[string]any, 0, len(toks))
 	for _, t := range toks {
@@ -243,6 +245,7 @@ func (s *Server) apiAdminMCPUserTokens(w http.ResponseWriter, r *http.Request, _
 		jsonError(w, http.StatusInternalServerError, "database error")
 		return
 	}
+	s.st.withGrantExpiry(toks)
 	now := time.Now()
 	out := make([]map[string]any, 0, len(toks))
 	for _, t := range toks {
@@ -339,6 +342,7 @@ func (s *Server) apiAdminMCPTokens(w http.ResponseWriter, r *http.Request, _ str
 		jsonError(w, http.StatusInternalServerError, "database error")
 		return
 	}
+	s.st.withGrantExpiryRows(rows)
 	items := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		// The level a credential acts at needs its OU's current value, which differs per row.
@@ -407,9 +411,9 @@ func mcpPolicyEntries(snap ouPolicySnapshot, counts map[int64]int) []mcpPolicyEn
 // liveAccountTokenCountsByOU counts credentials that are neither revoked nor expired, by the OU their
 // account is assigned to (0 is no unit).
 func (s *Store) liveAccountTokenCountsByOU(snap ouPolicySnapshot, now time.Time) (map[int64]int, error) {
+	live, args := mcpLiveBase("t.", now)
 	q := `SELECT COALESCE(u.group_id,0),COUNT(*) FROM account_tokens t JOIN users u ON u.username=t.username
-		WHERE t.revoked_at IS NULL AND t.expires_at>?`
-	args := []any{mcpInstant(now)}
+		WHERE ` + live
 	if clamped, cargs := mcpClampedSQL(snap, now); clamped != "" {
 		q += ` AND NOT ` + clamped
 		args = append(args, cargs...)
@@ -617,8 +621,20 @@ func (s *Server) apiAdminMCPPolicySave(w http.ResponseWriter, r *http.Request, u
 // ---------- the portal-wide switch ----------
 
 // GET /api/admin/mcp/settings
-func (s *Server) apiAdminMCPSettings(w http.ResponseWriter, _ *http.Request, _ string) {
-	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "path": "/mcp", "public_url": s.publicBaseURL()})
+func (s *Server) apiAdminMCPSettings(w http.ResponseWriter, r *http.Request, _ string) {
+	writeJSON(w, s.mcpSettingsView(r))
+}
+
+// mcpSettingsView is the portal-wide MCP page's data. The issuer is the address OAuth clients will be told
+// to use; when it is plain http on a host that is not this computer, the page warns that the Public URL
+// setting is missing (a TLS-terminating proxy hides the scheme from the portal, and clients refuse an http issuer).
+func (s *Server) mcpSettingsView(r *http.Request) map[string]any {
+	issuer := s.oauthBase(r)
+	insecure := false
+	if u, err := url.Parse(issuer); err == nil {
+		insecure = u.Scheme == "http" && !oauthLoopbackHost(u.Hostname())
+	}
+	return map[string]any{"enabled": s.mcpEnabled(), "path": "/mcp", "public_url": s.publicBaseURL(), "issuer": issuer, "issuer_insecure": insecure}
 }
 
 // PUT /api/admin/mcp/settings
@@ -639,7 +655,7 @@ func (s *Server) apiAdminMCPSettingsSave(w http.ResponseWriter, r *http.Request,
 		s.recordChange(r, user, AuditPolicyChange, "settings", setMCPEnabled,
 			map[string]any{"field": setMCPEnabled, "from": from, "to": *in.Enabled})
 	}
-	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "path": "/mcp", "public_url": s.publicBaseURL()})
+	writeJSON(w, s.mcpSettingsView(r))
 }
 
 // revokeMCPTokensOf ends every live MCP credential of an account because the secret it was issued under is

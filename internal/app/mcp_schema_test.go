@@ -15,7 +15,7 @@ func TestMCPStepDeclaresExactlyTheApprovedShape(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	steps := st.migrations()
-	if prev := steps[len(steps)-2]; prev.id != "0027" {
+	if prev := steps[len(steps)-3]; prev.id != "0027" {
 		t.Fatalf("the MCP step must precede the share passcode step in the list, got %s", prev.id)
 	}
 	m := migration0027()
@@ -170,7 +170,7 @@ func TestMCPStepAppliesOnAFreshStore(t *testing.T) {
 func TestMCPBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
-	dump := withoutSections(t, dumpOf(t, src), []string{"account_tokens"}, []string{"0027", "0028"})
+	dump := withoutSections(t, dumpOf(t, src), []string{"account_tokens"}, []string{"0027", "0028", "0029"})
 	dump = withoutColumn(t, dump, "shares", "passcode_sealed")
 	dump = withoutColumn(t, dump, "user_groups", "mcp_access")
 	dump = withoutColumn(t, dump, "user_groups", "mcp_token_max_days")

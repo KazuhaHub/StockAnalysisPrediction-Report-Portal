@@ -167,6 +167,10 @@ type Server struct {
 	mcpUse                mcpUseTracker                                                              // per-credential last-use throttle and latest source address (mcp_store.go)
 	mcpRate               rateLimiter                                                                // per-credential call ceiling on /mcp (mcp_server.go)
 	mcpRatePerMin         int                                                                        // per-credential ceiling on /mcp; 0 means the built-in default (mcp_server.go)
+	oauth                 oauthMem                                                                   // pending consent requests and authorization codes, in memory by design (oauth.go)
+	oauthClientsCap       int                                                                        // the client table bound; zero is oauthClientsMax (a test sets it lower)
+	oauthBeforeBind       func()                                                                     // test seam between creating a grant and recording its code
+	oauthClock            func() time.Time                                                           // test seam for the OAuth clock; nil is time.Now
 	v1Rate                *rateLimiter                                                               // per-source request ceiling on the machine API (limits.go); off until configured
 	trustedNets           []*net.IPNet                                                               // reverse proxies allowed to supply the client IP chain
 	mermaidCharts         mermaidChartCache                                                          // user-scoped, bounded rendered SVG cache for PDF export (ADR 0020)

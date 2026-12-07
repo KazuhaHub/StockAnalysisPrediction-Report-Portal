@@ -24,7 +24,7 @@ account cannot read is reported as "not found". Result sizes are capped (search 
 
 Everything below is also available in the web UI: administrators use **Accounts & security, MCP**
 (`/manage/mcp`) for the switch, the unit policy and every account's tokens, and each account creates its
-own tokens under **My account, MCP tokens**. The new token and the lines to paste into Claude Code or
+own tokens on the connect page (`/connect`, **Workbench, Connect an AI assistant**). The new token and the lines to paste into Claude Code or
 Cursor are shown once, when it is created.
 
 ## Running analyses
@@ -157,6 +157,30 @@ In a unit whose lifetime limit is "no limit" (`0`), the token request may carry 
 `days`; the token then has no end date and is shown as "Never". Lowering the unit's limit later still applies
 to it: a token is only honored until its creation time plus the unit's current limit. The same page in the
 portal, `/connect`, walks through connecting each assistant and creates, lists and revokes tokens.
+
+## Connect by address only (OAuth)
+
+Clients that only ask for an address (Claude, Claude Desktop, ChatGPT, WorkBuddy, Cherry Studio and
+others) need no token. Paste `https://<portal-host>/mcp`. The client finds the rest by itself, opens
+the portal in the browser, you sign in and choose Allow, and the client is connected at the level your
+unit allows (`read` or `account`). Approving asks for your password or a second-factor code, like
+creating a token.
+
+The connection stays alive while it is used: each use renews it, and if it is not used for as long as
+your unit's token lifetime (90 days by default), you are asked again. A unit with no limit never asks again: the connection lasts until it is disconnected. On the connect page, **Connected & tokens**
+(`/connect?tab=manage`) lists each one with its level and last use, and Disconnect ends it at once.
+Administrators see and disconnect them in the same list as tokens. Nothing is pasted, so there is
+nothing to leak.
+
+If an app reports that it cannot sign in, check the address it was given: the portal publishes https
+addresses in its metadata only when the Public URL is set (Manage, General) or the proxy in front of it is a
+trusted proxy that forwards the scheme. Without either, the portal-wide MCP page shows a warning that the
+address apps would be sent to is plain http.
+
+For the technical side, the portal publishes `/.well-known/oauth-protected-resource` and
+`/.well-known/oauth-authorization-server`, registers clients at `POST /oauth/register`, and supports the
+authorization code flow with PKCE (S256), refresh tokens that rotate on every use, and
+`POST /oauth/revoke`. All of it answers 404 while the portal-wide switch is off.
 
 ## Configure a client
 
