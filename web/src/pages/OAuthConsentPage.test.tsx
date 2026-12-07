@@ -59,6 +59,12 @@ describe('OAuthConsentPage', () => {
     expect(apiMock.get).toHaveBeenCalledWith('/api/oauth/requests/req123')
   })
 
+  it('names the app by its scheme when the app is sent back through a custom scheme', async () => {
+    current = info({ redirect: { uri: 'workbuddy://callback', kind: 'app', host: 'workbuddy' } })
+    mount()
+    expect(await screen.findByText('oauth.consent.sendBack.app:{"host":"workbuddy"}')).toBeTruthy()
+  })
+
   it('says how long it stays connected and how to disconnect, in plain words', async () => {
     mount()
     expect(await screen.findByText('oauth.consent.stays:{"count":90}')).toBeTruthy()

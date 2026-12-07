@@ -4965,7 +4965,7 @@
   "oauth.consent.unverified": "The app chose its own name; the portal has not checked it. Continue only if you started this connection yourself.",
   "oauth.consent.sendBack.web": "After you choose, you will be sent back to {{host}}.",
   "oauth.consent.sendBack.local": "After you choose, you will be sent back to an app on this computer.",
-  "oauth.consent.sendBack.app": "After you choose, your browser will open an app on this computer ({{host}}).",
+  "oauth.consent.sendBack.app": "After you choose, you will be returned to the app “{{host}}” on this computer.",
   "oauth.consent.levelLabel": "What it may do",
   "oauth.consent.level.read": "Read only: it can search and read the reports you can open.",
   "oauth.consent.level.account": "Same as you: it can do what you can do in the browser.",

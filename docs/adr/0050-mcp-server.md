@@ -424,14 +424,22 @@ per-source request ceiling of the machine API:
 a web client registers an `https` address, matched exactly; a client running on the same computer
 registers `http://127.0.0.1`, `http://[::1]` or `http://localhost` and may use any port at request time
 (RFC 8252, section 7.3), since it cannot know its port in advance; an installed app registers a custom
-scheme, matched exactly. Only reverse-domain private-use schemes are accepted (RFC 8252, section 7.1): the
-scheme must contain a dot (`com.example.app:/callback`), because a bare word such as `myapp://` can be claimed
-by anything on the same computer. A denylist stays as a second layer, matched on the whole scheme and on its
-first label: `javascript`, `data`, `file`, `vbscript`, `blob`, `about`, `ftp`, `ws`, `wss`, `chrome`, `mailto`,
-`tel`, `search-ms`, `jnlp`, `itms-services` and every `ms-*`. The consent page says the browser will open an
-app on this computer. Plain `http` is accepted only for loopback. A fragment or user information in a
+scheme, matched exactly. A private-use scheme is accepted whether or not it is a reverse domain name
+(RFC 8252, section 7.1 recommends one, so a dotted scheme such as `com.example.app:/callback` is preferred,
+but it is not required). Owner decision 2026-12-07: colleagues use Tencent WorkBuddy, whose redirect scheme
+cannot be verified (it is closed source), and a bare `workbuddy://` must not be refused; Cursor's
+`cursor://anysphere.cursor-retrieval/...` is bare as well. The risk a bare scheme carries, that any program on
+the computer can claim it, applies equally to a dotted one, and the harm the reviewer combined with it, a
+handler launched without consent, is closed by the authorization flow itself: a redirect to the client's
+address happens only after a signed-in person clicks Allow or Deny on the consent page, and the page names
+the scheme beside the app name ("returned to the app «workbuddy»") the way it names an https host. A denylist
+stays as the second layer, matched on the whole scheme and on its first label, case-insensitively, and it is
+extended whenever a scheme with a system handler comes to light: `javascript`, `data`, `file`, `vbscript`,
+`blob`, `about`, `filesystem`, `view-source`, `intent`, `shell`, `cmd`, `powershell`, `mshta`, `res`, `smb`,
+`ftp`, `ldap`, `ws`, `wss`, `chrome`, `chrome-extension`, `moz-extension`, `steam`, `tel`, `sms`, `mailto`,
+`search-ms`, `jnlp`, `itms-services` and every `ms-*` (which covers `ms-settings` and `ms-msdt`). Plain `http` is accepted only for loopback. A fragment or user information in a
 redirect is refused. Claude and ChatGPT register `https` addresses, and Cherry Studio, Codex and Gemini CLI
-register loopback addresses; none of them needs a custom scheme.
+register loopback addresses.
 
 **Grants.** A grant is one `account_tokens` row of kind `oauth` plus a chain of refresh tokens. The access
 token lives one hour and the row's id is the grant's stable identity, so the account page lists one

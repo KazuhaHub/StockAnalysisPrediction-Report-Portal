@@ -226,7 +226,7 @@ func TestOAuthRegistrationValidatesTheClient(t *testing.T) {
 			return w
 		}
 		good := []string{"https://claude.ai/api/mcp/auth_callback", "http://127.0.0.1:33418/cb", "http://localhost/cb", "http://[::1]:8080/cb",
-			"com.anysphere.cursor://oauth/callback", "io.github.app.client:/callback"}
+			"com.anysphere.cursor://oauth/callback", "io.github.app.client:/callback", "workbuddy://callback", "cursor://anysphere.cursor-retrieval/oauth/callback"}
 		for _, u := range good {
 			w := post(`{"client_name":"App","redirect_uris":["` + u + `"],"token_endpoint_auth_method":"none"}`)
 			if w.Code != http.StatusCreated {
@@ -240,9 +240,8 @@ func TestOAuthRegistrationValidatesTheClient(t *testing.T) {
 		}
 		bad := []string{"http://client.example.com/cb", "https://client.example.com/cb#frag", "javascript:alert(1)", "data:text/html,x",
 			"file:///etc/passwd", "https://user:pw@client.example.com/cb", "/relative", "https:///nohost", "", "ftp://x.example.com/cb",
-			// RFC 8252 section 7.1: a private-use scheme is a reverse domain name, so it has a dot.
-			"cursor://anysphere.cursor-retrieval/oauth/callback", "cherrystudio://mcp/oauth/callback", "myapp://cb",
-			"ms-word:ofe|u|http://x", "ms-appx.web://x", "search-ms:query=x", "jnlp:x", "itms-services://?action=x"}
+			// Schemes the system or a browser handles for other purposes are never an app's callback.
+			"ms-word:ofe|u|http://x", "ms-appx.web://x", "search-ms:query=x", "jnlp:x", "itms-services://?action=x", "shell:startup", "smb://h/s"}
 		for _, u := range bad {
 			w := post(`{"client_name":"App","redirect_uris":[` + jsonString(u) + `]}`)
 			wantOAuthError(t, w, 400, "invalid_redirect_uri")

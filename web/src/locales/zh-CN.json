@@ -4965,7 +4965,7 @@
   "oauth.consent.unverified": "应用的名称由它自己填写，门户并未核实。只有在这次连接是你自己发起的情况下才继续。",
   "oauth.consent.sendBack.web": "选择之后，你会被送回 {{host}}。",
   "oauth.consent.sendBack.local": "选择之后，你会被送回这台电脑上的一个应用。",
-  "oauth.consent.sendBack.app": "选择之后，浏览器会打开这台电脑上的一个应用（{{host}}）。",
+  "oauth.consent.sendBack.app": "选择之后，你会被送回这台电脑上的应用“{{host}}”。",
   "oauth.consent.levelLabel": "它可以做什么",
   "oauth.consent.level.read": "只读：可以搜索并阅读你有权打开的研报。",
   "oauth.consent.level.account": "与你相同：可以做你在浏览器里能做的事。",

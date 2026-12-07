@@ -4965,7 +4965,7 @@
   "oauth.consent.unverified": "應用的名稱由它自己填寫，門戶並未核實。只有在這次連接是你自己發起的情況下才繼續。",
   "oauth.consent.sendBack.web": "選擇之後，你會被送回 {{host}}。",
   "oauth.consent.sendBack.local": "選擇之後，你會被送回這台電腦上的一個應用。",
-  "oauth.consent.sendBack.app": "選擇之後，瀏覽器會開啟這台電腦上的一個應用（{{host}}）。",
+  "oauth.consent.sendBack.app": "選擇之後，你會被送回這台電腦上的應用「{{host}}」。",
   "oauth.consent.levelLabel": "它可以做什麼",
   "oauth.consent.level.read": "唯讀：可以搜尋並閱讀你有權開啟的研報。",
   "oauth.consent.level.account": "與你相同：可以做你在瀏覽器裡能做的事。",

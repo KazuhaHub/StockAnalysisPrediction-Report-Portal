@@ -109,14 +109,23 @@ func TestOAuthUnauthenticatedAuthorizeNeverRedirectsToAForeignHost(t *testing.T)
 
 func TestOAuthRedirectSchemeRules(t *testing.T) {
 	t.Parallel()
-	for _, u := range []string{"com.example.app:/cb", "com.example.app://cb", "io.github.x.y:/oauth", "https://claude.ai/api/mcp/auth_callback",
-		"http://127.0.0.1:12346/oauth/callback", "http://localhost:8080/callback", "http://[::1]:9/cb"} {
+	// Dotted private-use schemes are preferred but a bare one is allowed: the consent page names it and a
+	// redirect to it only ever follows a signed-in person's explicit Allow or Deny.
+	for _, u := range []string{"com.example.app:/cb", "com.example.app://cb", "io.github.x.y:/oauth", "workbuddy://callback",
+		"cursor://anysphere.cursor-retrieval/oauth/callback", "WorkBuddy://callback", "cherrystudio://mcp/oauth/callback",
+		"https://claude.ai/api/mcp/auth_callback", "http://127.0.0.1:12346/oauth/callback", "http://localhost:8080/callback", "http://[::1]:9/cb"} {
 		if _, ok := oauthRedirectKind(u); !ok {
 			t.Errorf("%s was refused", u)
 		}
 	}
-	for _, u := range []string{"cursor://x.y/cb", "myapp://cb", "ms-word:x", "ms-settings.deep://a", "ms-appx-web.x://a", "search-ms:query=x",
-		"search-ms.x://a", "jnlp:x", "itms-services://?action=download", "javascript:alert(1)", "data:text/html,x", "file:///x", "vbscript:x"} {
+	if k, _ := oauthRedirectKind("workbuddy://callback"); k != "app" {
+		t.Errorf("a bare custom scheme is %q, want app", k)
+	}
+	for _, u := range []string{"javascript:alert(1)", "data:text/html,x", "file:///x", "vbscript:x", "ms-word:x", "ms-settings:x", "ms-msdt:x",
+		"ms-appx-web.x://a", "search-ms:query=x", "search-ms.x://a", "jnlp:x", "itms-services://?action=download", "about:blank",
+		"blob:x", "filesystem:x", "view-source:x", "intent://x", "shell:startup", "cmd://c", "powershell://x", "mshta:x", "res://x",
+		"smb://host/share", "ftp://x.example.com/cb", "ldap://x", "chrome://x", "chrome-extension://x/cb", "moz-extension://x/cb",
+		"steam://run/1", "tel:+1", "sms:+1", "mailto:a@b.example", "JavaScript:alert(1)", "SHELL:x", "cmd.exe://x"} {
 		if k, ok := oauthRedirectKind(u); ok {
 			t.Errorf("%s was accepted as %q", u, k)
 		}

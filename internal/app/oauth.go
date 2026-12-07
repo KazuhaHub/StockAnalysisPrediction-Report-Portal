@@ -223,6 +223,8 @@ var (
 		"ws": true, "wss": true, "chrome": true, "chrome-extension": true, "view-source": true, "jar": true,
 		"intent": true, "content": true, "mailto": true, "tel": true, "sms": true, "filesystem": true,
 		"search-ms": true, "jnlp": true, "itms-services": true,
+		"shell": true, "cmd": true, "powershell": true, "mshta": true, "res": true, "ms-settings": true, "ms-msdt": true,
+		"smb": true, "ldap": true, "moz-extension": true, "steam": true,
 	}
 )
 
@@ -264,10 +266,6 @@ func oauthRedirectKind(raw string) (string, bool) {
 	case scheme == "http":
 		return "local", oauthLoopbackHost(u.Hostname())
 	case !oauthSchemeRE.MatchString(scheme), oauthSchemeDenied(scheme):
-		return "", false
-	// RFC 8252 section 7.1: a private-use scheme is the reverse of a domain name the app's author controls,
-	// so it contains a dot. A bare word (myapp://) can be claimed by anything on the same computer.
-	case !strings.Contains(scheme, "."):
 		return "", false
 	}
 	if u.Host == "" && u.Path == "" && u.Opaque == "" {
@@ -700,7 +698,7 @@ func oauthRedirectInfo(raw string) map[string]any {
 	if u != nil {
 		switch kind {
 		case "app":
-			host = u.Scheme + "://"
+			host = strings.ToLower(u.Scheme)
 		default:
 			host = u.Host
 		}
