@@ -94,6 +94,7 @@ export default function McpAccountAccessPanel({ account }: { account: string }) 
               ),
             },
             { key: 'days', label: t('mcp.policy.maxDays'), children: t('mcp.policy.days', { count: data.policy.max_days }) },
+            { key: 'methods', label: t('mcp.policy.authMethods'), children: t(`mcp.authMethods.${data.policy.auth_methods ?? 'both'}`) },
           ]} />
           <div>
             <Confirm title={t('mcp.user.revokeAllConfirm')} okText={t('mcp.user.revokeAllAction')} onConfirm={revokeAll} disabled={busy || !live}>

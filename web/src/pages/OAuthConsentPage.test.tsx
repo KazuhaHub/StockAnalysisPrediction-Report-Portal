@@ -170,4 +170,16 @@ describe('OAuthConsentPage', () => {
     mount('')
     expect(await screen.findByText('oauth.consent.noRequest')).toBeTruthy()
   })
+
+  it('says OAuth is not allowed when the request is refused for the unit\'s sign-in methods', async () => {
+    apiMock.get.mockReset().mockRejectedValue(new ApiErrorMock(403, 'no', 'mcp_oauth_method_off'))
+    mount()
+    expect(await screen.findByText('oauth.consent.err.oauth_not_allowed')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'oauth.consent.allow' })).toBeNull()
+  })
+
+  it('shows the same message for the error page the authorize step redirects a signed-in person to', async () => {
+    mount('?error=oauth_not_allowed')
+    expect(await screen.findByText('oauth.consent.err.oauth_not_allowed')).toBeTruthy()
+  })
 })

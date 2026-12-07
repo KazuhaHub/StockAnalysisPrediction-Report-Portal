@@ -4,7 +4,7 @@ import { CopyOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api/client'
 import { useAuth } from '../auth'
-import { MCP_DAYS_CEILING, MCP_DEFAULT_DAYS, MCP_NO_LIMIT, MCP_TOKEN_NAME_MAX, mcpRank, type McpToken, type McpTokenCreate, type McpTokenCreated, type McpTokenLevel } from '../api/mcp'
+import { MCP_DAYS_CEILING, MCP_DEFAULT_DAYS, MCP_NO_LIMIT, MCP_TOKEN_NAME_MAX, mcpRank, methodAllows, type McpToken, type McpTokenCreate, type McpTokenCreated, type McpTokenLevel } from '../api/mcp'
 import { copyText, mcpEndpoint, mcpErrText } from '../lib/mcp'
 import type { McpClient } from '../lib/mcpClients'
 import { useMcpTokenSource, type McpTokenSource } from '../lib/useMcpTokenSource'
@@ -73,7 +73,11 @@ export default function McpTokensPanel({ client, source }: { client?: McpClient;
   const portalOff = data ? !data.enabled : false
   const access = data?.policy.access ?? 'off'
   const unitOff = data ? mcpRank(access) === 0 : false
-  const canCreate = !!data && data.enabled && mcpRank(access) > 0
+  // A unit that does not allow personal tokens has no create button at all, not a disabled one: there is nothing
+  // the account can do about it here. The tokens it already holds stay listed, marked suspended.
+  const tokensAllowed = methodAllows(data?.policy.auth_methods, 'token')
+  const oauthAllowed = methodAllows(data?.policy.auth_methods, 'oauth')
+  const canCreate = !!data && data.enabled && mcpRank(access) > 0 && tokensAllowed
   // 0 is "no limit": the form then offers any lifetime up to the ceiling, and a token that never expires.
   const noLimit = !!data && data.policy.max_days === MCP_NO_LIMIT
   const maxDays = noLimit ? MCP_DAYS_CEILING : Math.max(1, Math.min(data?.policy.max_days ?? 1, MCP_DAYS_CEILING))
@@ -152,9 +156,12 @@ export default function McpTokensPanel({ client, source }: { client?: McpClient;
               {noLimit ? t('mcp.me.limitsNone', { level: t(`mcp.level.${access}`) }) : t('mcp.me.limits', { level: t(`mcp.level.${access}`), count: maxDays })}
             </Typography.Text>
           )}
-          <div>
-            <Button type="primary" icon={<PlusOutlined />} disabled={!canCreate} onClick={openCreate}>{t('mcp.me.create')}</Button>
-          </div>
+          {!portalOff && !unitOff && !tokensAllowed && <Alert type="info" showIcon title={t('mcp.me.tokenOff')} />}
+          {tokensAllowed && (
+            <div>
+              <Button type="primary" icon={<PlusOutlined />} disabled={!canCreate} onClick={openCreate}>{t('mcp.me.create')}</Button>
+            </div>
+          )}
           <McpTokenTable tokens={personal} busy={busy} onRevoke={revoke} />
           {canCreate && (
             <Typography.Text type="secondary">{t('mcp.me.urlHint', { url: mcpEndpoint(data?.public_url) })}</Typography.Text>
@@ -163,6 +170,7 @@ export default function McpTokensPanel({ client, source }: { client?: McpClient;
             <>
               <Typography.Text strong>{t('mcp.apps.title')}</Typography.Text>
               <Typography.Text type="secondary">{t('mcp.apps.hint')}</Typography.Text>
+              {!portalOff && !unitOff && !oauthAllowed && <Alert type="info" showIcon title={t('mcp.me.oauthOff')} />}
               <McpTokenTable tokens={apps} apps busy={busy} onRevoke={revoke} />
             </>
           )}

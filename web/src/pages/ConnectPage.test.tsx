@@ -186,4 +186,85 @@ describe('ConnectPage', () => {
     fireEvent.keyDown(next, { key: 'ArrowLeft' })
     expect(screen.getByRole('radio', { name: /^Claude$/ }).getAttribute('aria-checked')).toBe('true')
   })
+
+  describe('when the unit limits the sign-in methods', () => {
+    const withMethods = (auth_methods: string, tokens: unknown[] = []) =>
+      apiMock.get.mockResolvedValue({ ...list, policy: { ...list.policy, auth_methods }, tokens })
+
+    it('hides the token switch of a client that has OAuth, and the create button on the tokens tab, when tokens are off', async () => {
+      withMethods('oauth')
+      mount()
+      await screen.findByRole('radio', { name: /^Claude$/ })
+      expect(screen.queryByRole('button', { name: 'connect.tokenSwitch' })).toBeNull()
+      fireEvent.click(screen.getByRole('tab', { name: 'connect.tab.manage' }))
+      await screen.findByText('mcp.me.title')
+      expect(screen.queryByRole('button', { name: /mcp\.me\.create$/ })).toBeNull()
+      expect(screen.getByText('mcp.me.tokenOff')).toBeTruthy()
+    })
+
+    it('marks a token-only client unavailable with the reason, and shows no steps or create button for it', async () => {
+      withMethods('oauth')
+      mount()
+      const chip = await screen.findByRole('radio', { name: /Cline/ })
+      expect(chip.getAttribute('title')).toBe('connect.unavailable.tokenOff')
+      fireEvent.click(chip)
+      expect(screen.getByText('connect.unavailable.tokenOff')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /connect\.tokenCreate/ })).toBeNull()
+      expect(document.querySelectorAll('.rp-connect-steps > li')).toHaveLength(0)
+      // A client that can sign in is not marked.
+      expect(screen.getByRole('radio', { name: /^Claude$/ }).getAttribute('title')).toBeNull()
+    })
+
+    it('opens the token path straight away for a client that has both, when OAuth is off', async () => {
+      withMethods('token')
+      mount()
+      await screen.findByRole('radio', { name: /^Claude$/ })
+      expect(screen.getByText('connect.oauthOff:{"name":"Claude"}')).toBeTruthy()
+      // The token steps are the path, with no OAuth steps and no switch to the token path.
+      expect(screen.getByText(/connect\.client\.claude\.t1/)).toBeTruthy()
+      expect(screen.queryByText(/connect\.client\.claude\.s3/)).toBeNull()
+      expect(screen.queryByRole('button', { name: 'connect.tokenSwitch' })).toBeNull()
+      expect(screen.getByRole('button', { name: /connect\.tokenCreate/ })).toBeTruthy()
+    })
+
+    it('puts the developer tool\'s token configuration where its OAuth command was, when OAuth is off', async () => {
+      withMethods('token')
+      mount()
+      fireEvent.click(await screen.findByRole('radio', { name: /Claude Code/ }))
+      expect(await codeText()).toContain('--header')
+      expect(screen.queryByText('claude mcp add --transport http report-portal https://portal.example.com/mcp')).toBeNull()
+    })
+
+    it('marks an OAuth-only client unavailable when OAuth is off', async () => {
+      withMethods('token')
+      mount()
+      const chip = await screen.findByRole('radio', { name: /ChatGPT/ })
+      expect(chip.getAttribute('title')).toBe('connect.unavailable.oauthOff')
+      fireEvent.click(chip)
+      expect(screen.getByText('connect.unavailable.oauthOff')).toBeTruthy()
+    })
+
+    it('shows both paths as before when both are on, and a suspended token with its status', async () => {
+      withMethods('both')
+      mount()
+      await screen.findByRole('radio', { name: /^Claude$/ })
+      expect(screen.getByRole('button', { name: 'connect.tokenSwitch' })).toBeTruthy()
+      expect(screen.queryByText('connect.oauthOff:{"name":"Claude"}')).toBeNull()
+    })
+
+    it('lists a credential its unit has suspended, with that status', async () => {
+      withMethods('oauth', [{ id: 1, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective_level: '', client_id: '', status: 'suspended', created_at: '2026-12-01T09:00:00Z', expires_at: '2027-01-01T09:00:00Z', last_used_at: '', last_used_ip: '', revoked_at: '', revoked_by: '' }])
+      mount()
+      fireEvent.click(await screen.findByRole('tab', { name: 'connect.tab.manage' }))
+      expect(await screen.findByText('mcp.status.suspended')).toBeTruthy()
+      expect(screen.getByRole('button', { name: /mcp\.revoke laptop/ })).toBeTruthy()
+    })
+
+    it('says so when neither method is allowed', async () => {
+      withMethods('none')
+      mount()
+      const chip = await screen.findByRole('radio', { name: /^Claude$/ })
+      expect(chip.getAttribute('title')).toBe('connect.unavailable.none')
+    })
+  })
 })

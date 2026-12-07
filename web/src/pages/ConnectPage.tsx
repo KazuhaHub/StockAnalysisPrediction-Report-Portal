@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router'
-import { Button, Tabs, Tag, Typography } from 'antd'
+import { Alert, Button, Tabs, Tag, Typography } from 'antd'
 import { ExportOutlined, KeyOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import LoadGate from '../components/LoadGate'
@@ -8,12 +8,13 @@ import McpTokensPanel from '../components/McpTokensPanel'
 import CodeSnippet from '../components/CodeSnippet'
 import CopyField from '../components/CopyField'
 import Expand from '../components/Expand'
+import type { McpAuthMethods } from '../api/mcp'
 import { mcpEndpoint } from '../lib/mcp'
 import {
   MCP_CLIENTS,
   TOKEN_PLACEHOLDER,
-  clientHasOAuth,
-  clientHasToken,
+  clientPaths,
+  clientUnavailableKey,
   type McpClient,
   type McpClientGroup,
   type McpSnippet,
@@ -50,6 +51,8 @@ export default function ConnectPage() {
     setParams(p, { replace: true })
   }
   const url = mcpEndpoint(data?.public_url)
+  // What the account's unit lets assistants sign in with. Until the answer arrives nothing is marked.
+  const methods = data?.policy.auth_methods
 
   return (
     <div className="rp-connect-page">
@@ -67,8 +70,8 @@ export default function ConnectPage() {
               label: t('connect.tab.add'),
               children: (
                 <div className="rp-connect-add">
-                  <Picker selected={client.id} onSelect={(id) => go({ client: id })} />
-                  <Guide key={client.id} client={client} url={url} onCreateToken={() => go({ tab: 'manage' })} />
+                  <Picker selected={client.id} methods={methods} onSelect={(id) => go({ client: id })} />
+                  <Guide key={client.id} client={client} url={url} methods={methods} onCreateToken={() => go({ tab: 'manage' })} />
                 </div>
               ),
             },
@@ -99,7 +102,7 @@ export default function ConnectPage() {
  * group is a radio group in the WAI-ARIA sense: one tab stop (the chosen chip, or the first), arrow keys move
  * the choice.
  */
-function Picker({ selected, onSelect }: { selected: string; onSelect: (id: string) => void }) {
+function Picker({ selected, methods, onSelect }: { selected: string; methods?: McpAuthMethods; onSelect: (id: string) => void }) {
   const { t } = useTranslation()
   const refs = useRef(new Map<string, HTMLButtonElement>())
   const onKey = (e: KeyboardEvent, ids: string[], i: number) => {
@@ -120,7 +123,11 @@ function Picker({ selected, onSelect }: { selected: string; onSelect: (id: strin
           <div key={group} className="rp-connect-picker__group">
             <Typography.Text type="secondary" className="rp-connect-picker__label">{t(`connect.group.${group}`)}</Typography.Text>
             <div className="rp-connect-chips" role="radiogroup" aria-label={t(`connect.group.${group}`)}>
-              {items.map((c, i) => (
+              {items.map((c, i) => {
+                // An assistant the unit's sign-in methods leave no way to connect stays choosable, so the reader
+                // can read why, but it is marked and its reason is on the chip.
+                const off = !clientPaths(c, methods).available
+                return (
                 <button
                   key={c.id}
                   ref={(el) => { if (el) refs.current.set(c.id, el); else refs.current.delete(c.id) }}
@@ -128,11 +135,13 @@ function Picker({ selected, onSelect }: { selected: string; onSelect: (id: strin
                   role="radio"
                   aria-checked={c.id === selected}
                   tabIndex={c.id === stop ? 0 : -1}
-                  className={c.id === selected ? 'rp-connect-chip rp-connect-chip--on' : 'rp-connect-chip'}
+                  title={off ? t(clientUnavailableKey(c, methods)) : undefined}
+                  className={`rp-connect-chip${c.id === selected ? ' rp-connect-chip--on' : ''}${off ? ' rp-connect-chip--off' : ''}`}
                   onClick={() => onSelect(c.id)}
                   onKeyDown={(e) => onKey(e, ids, i)}
                 ><ClientIcon id={c.id} />{c.name}</button>
-              ))}
+                )
+              })}
             </div>
           </div>
         )
@@ -163,11 +172,14 @@ function StepList({ keys, url }: { keys: string[]; url: string }) {
   )
 }
 
-function Guide({ client, url, onCreateToken }: { client: McpClient; url: string; onCreateToken: () => void }) {
+function Guide({ client, url, methods, onCreateToken }: { client: McpClient; url: string; methods?: McpAuthMethods; onCreateToken: () => void }) {
   const { t } = useTranslation()
-  const oauth = clientHasOAuth(client)
-  const tokenOnly = client.auth === 'token'
-  const token = clientHasToken(client)
+  // The paths the client has AND the unit allows. `tokenOnly` is the token path being the only one left, whether
+  // the client never had another or the unit switched it off.
+  const { oauth, token, available } = clientPaths(client, methods)
+  const tokenOnly = !oauth && token
+  // A token-only client's own steps are already token steps; a client that merely lost OAuth has OAuth steps that no longer apply.
+  const ownSteps = available && (oauth || client.auth === 'token')
   const [tokenOpen, setTokenOpen] = useState(false)
   const docs = [{ name: client.name, url: client.docUrl }, ...(client.moreDocs ?? [])]
 
@@ -193,14 +205,15 @@ function Guide({ client, url, onCreateToken }: { client: McpClient; url: string;
         <Typography.Title level={5} id="rp-connect-guide" style={{ margin: 0 }}>{t('connect.stepsTitle', { name: client.name })}</Typography.Title>
         {tokenOnly && <Tag>{t('connect.auth.token')}</Tag>}
       </div>
+      {!available && <Alert type="warning" showIcon title={t(clientUnavailableKey(client, methods))} />}
       {/* The address once, at the top of the card: every guide's steps refer to it. */}
-      <CopyField label={t('connect.address')} value={url} size="middle" />
-      {tokenOnly && <Typography.Text type="secondary">{t('connect.tokenOnly', { name: client.name })}</Typography.Text>}
-      <StepList keys={client.steps} url={url} />
+      {available && <CopyField label={t('connect.address')} value={url} size="middle" />}
+      {tokenOnly && <Typography.Text type="secondary">{t(client.auth === 'token' ? 'connect.tokenOnly' : 'connect.oauthOff', { name: client.name })}</Typography.Text>}
+      {ownSteps && <StepList keys={client.steps} url={url} />}
       {oauth && client.oauthSnippet && <SnippetBlock snippet={client.oauthSnippet(url)} />}
       {tokenOnly && client.tokenSnippet && <SnippetBlock snippet={client.tokenSnippet(url, TOKEN_PLACEHOLDER)} />}
       {tokenOnly && tokenBody}
-      {(client.notes ?? []).length > 0 && (
+      {available && (client.notes ?? []).length > 0 && (
         <ul className="rp-connect-notes">
           {(client.notes ?? []).map((key) => <li key={key}>{t(key)}</li>)}
         </ul>
@@ -211,13 +224,13 @@ function Guide({ client, url, onCreateToken }: { client: McpClient; url: string;
             {t('connect.docs', { name: d.name })} <ExportOutlined />
           </Typography.Link>
         ))}
-        {token && !tokenOnly && (
+        {token && oauth && (
           <Button type="link" size="small" className="rp-connect-guide__token" aria-expanded={tokenOpen} onClick={() => setTokenOpen((v) => !v)}>
             {t('connect.tokenSwitch')}
           </Button>
         )}
       </div>
-      {token && !tokenOnly && <Expand open={tokenOpen}>{tokenBody}</Expand>}
+      {token && oauth && <Expand open={tokenOpen}>{tokenBody}</Expand>}
     </section>
   )
 }

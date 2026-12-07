@@ -11,6 +11,7 @@ describe('mcp helpers', () => {
     expect(mcpStatusTone('active')).toBe('success')
     expect(mcpStatusTone('expired')).toBe('warning')
     expect(mcpStatusTone('revoked')).toBe('neutral')
+    expect(mcpStatusTone('suspended')).toBe('warning')
   })
 
   it('translates a refusal by its code and gives the sentence the numbers the server sent', () => {
