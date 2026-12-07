@@ -642,9 +642,10 @@ func oauthRedirectWith(redirect string, params map[string]string) string {
 //
 // Validates the request and hands the browser to the SPA's consent page with an opaque request id. Every fault,
 // whether in the client, the redirect address, the PKCE parameters or the resource, is shown on our own consent
-// page: nothing is redirected to the client's address until a signed-in person has chosen Allow or Deny (the
-// only redirects there are the answers to that choice). A request that fails validation has proved nothing
-// about the address it names, and an unauthenticated visitor must not be able to bounce the browser anywhere.
+// page: nothing is redirected to the client's address until a signed-in person has chosen Allow or Deny, or
+// until a valid request from a signed-in person whose unit does not allow OAuth is refused with access_denied.
+// A request that fails validation has proved nothing about the address it names, and an unauthenticated
+// visitor must not be able to bounce the browser anywhere.
 func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	if !s.oauthGate(w, r) {
 		return
@@ -702,6 +703,11 @@ func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	if strings.Contains(" "+q.Get("scope")+" ", " mcp:account ") {
 		level = mcpLevelAccount
 	}
+	// Rate-limited before any answer, the immediate refusal below included.
+	if !s.oauthRateOK(r, "authorize", 60, time.Minute) {
+		consentError("temporarily_unavailable")
+		return
+	}
 	// A person who is already signed in, whose unit does not allow OAuth, has the request answered to the client
 	// at once with access_denied (RFC 6749 section 4.1.2.1), so the assistant is not left waiting. The address
 	// is the registered one validated above and the person is known, so this is not a bounce for a stranger.
@@ -720,10 +726,6 @@ func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.oauthNow()
-	if !s.oauthRateOK(r, "authorize", 60, time.Minute) {
-		consentError("temporarily_unavailable")
-		return
-	}
 	s.oauth.putRequest(id, &oauthRequest{clientID: client.ID, redirectURI: redirect, redirectGiven: redirectGiven,
 		challenge: q.Get("code_challenge"), state: q.Get("state"), resource: resource, level: level,
 		source: oauthSource(r, s.trustedNets), expires: now.Add(oauthRequestTTL)}, now)

@@ -616,9 +616,11 @@ An organizational unit chooses which ways in its members' assistants may use: a 
   why. The policy is the one already resolved per request, so the check costs nothing extra.
 - **Creation.** `POST /api/me/mcp/tokens` answers 403 `mcp_token_method_off` when the unit does not allow
   personal tokens (after `mcp_off`, so a unit with MCP off still reports that). For OAuth, `GET /oauth/authorize`
-  sends a signed-in person whose unit does not allow it to the consent page's own error
-  (the client's own validated redirect address with `error=access_denied`, an `error_description` and the original
-  `state` (RFC 6749 section 4.1.2.1), so the assistant is not left waiting); an anonymous caller is not told
+  answers a valid request from a signed-in person whose unit does not allow it at once, after the authorize rate
+  limit: it redirects to the client's own validated redirect address with `error=access_denied`, an
+  `error_description` and the original `state` (RFC 6749 section 4.1.2.1), so the assistant is not left waiting.
+  This tells any registered client, without interaction, that the visitor is signed in and that their unit
+  disallows OAuth; RFC 6749 permits the redirect and the disclosure is accepted as small. An anonymous caller is not told
   anything about any unit's policy, and the request carries on to the sign-in-gated page, whose request
   endpoint answers 403 `mcp_oauth_method_off`. That page explains and offers a "Return to the app" button,
   which sends the same `access_denied` back to the client through the ordinary Deny decision. The token endpoint refuses both the code exchange and a refresh with
