@@ -86,6 +86,9 @@ function EditShareForm({ share, maxDays, admin, onClose, onSaved }: {
       maskClosable={!saving}
       onOk={save}
       onCancel={onClose}
+      // Above antd's popup layers (a popover sits at 1030): the report page opens this dialog from the
+      // Share popover, which stays open beneath it.
+      zIndex={1100}
       destroyOnHidden
     >
       <Space orientation="vertical" size={16} style={{ width: '100%' }}>

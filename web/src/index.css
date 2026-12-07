@@ -3547,7 +3547,17 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 }
 .rp-share-generated { display: flex; gap: 8px; align-items: center; }
 .rp-share-generated > .ant-input { flex: 1 1 auto; min-width: 0; }
-.rp-share-link-list { margin-top: 12px; }
+.rp-share-link-list { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--ant-color-split); }
+/* The link just made: the whole address wraps rather than scrolling its start out of view, and each
+   value carries its own Copy on its label line. */
+.rp-share-created { display: flex; flex-direction: column; gap: 12px; }
+.rp-share-created__title { font-size: 15px; }
+.rp-share-created__icon { color: var(--ant-color-success); margin-inline-end: 8px; }
+.rp-share-created__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.rp-share-created__head .ant-btn { padding-inline: 4px; }
+.rp-share-created__value { font-family: var(--ant-font-family-code); word-break: break-all; }
+.rp-share-created__once { padding-block: 6px; }
+.rp-share-created__actions { display: flex; justify-content: flex-end; gap: 8px; }
 .rp-share-link-list .ant-list-item { padding-inline: 0; }
 /* A column must hold a whole .rp-settings-field row (180px + 16px + 160px); under that it is one column. */
 .rp-share-limits-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 0 32px; }
@@ -3561,6 +3571,8 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 .rp-share-dialog { width: 420px; max-width: 100%; }
 .rp-share-link-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 6px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .rp-share-link-line__text { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+/* When the line wraps on a narrow sheet, the actions stay at the end rather than under the state. */
+.rp-share-link-line .rp-share-row-actions { margin-inline-start: auto; }
 
 /* An account's second factors (administrator's account page): one row per factor, its action beside
    it, wrapping under it when the line is short. */

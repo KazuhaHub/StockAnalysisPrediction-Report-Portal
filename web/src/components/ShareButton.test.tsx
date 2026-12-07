@@ -119,4 +119,37 @@ describe('the Share button', () => {
     expect(screen.getByText(/share\.revokedAgo/)).toBeTruthy()
     expect(screen.queryByText(/share\.expiresIn/)).toBeNull()
   })
+
+  it('shows the whole link, wrapping, and says which value it copied', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    policy({ allowed: true, max_days: 30 })
+    mount()
+    await open()
+    fireEvent.click(await screen.findByRole('button', { name: 'share.create' }))
+    // A one-line input scrolls to the end of a long address and hides its start; the link wraps instead.
+    const url = await screen.findByLabelText('share.created.url')
+    expect(url.tagName).toBe('TEXTAREA')
+    fireEvent.click(screen.getByRole('button', { name: 'share.copyPasscode' }))
+    expect(await screen.findByText('share.copiedPasscode')).toBeTruthy()
+    expect(writeText).toHaveBeenCalledWith(api.post.mock.calls[0][1].passcode)
+    fireEvent.click(screen.getByRole('button', { name: 'share.copyLink' }))
+    expect(await screen.findByText('share.copied')).toBeTruthy()
+    expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/s#tok-123`)
+  })
+
+  it('stacks the edit dialog above the popover it was opened from', async () => {
+    api.get.mockImplementation((url: string) => url === '/api/shares/policy'
+      ? Promise.resolve({ allowed: true, max_days: 30 })
+      : Promise.resolve({ shares: [{ id: 1, report_id: 9, created_at: '2026-11-01T00:00:00Z', expires_at: '2027-01-01T00:00:00Z', revoked_at: null, has_passcode: true, locked: false, views: 0, last_opened_at: null, state: 'live' }] }))
+    mount()
+    await open()
+    fireEvent.click(await screen.findByRole('button', { name: 'share.more' }))
+    fireEvent.click(await screen.findByText('share.edit'))
+    await screen.findByText('share.editTitle')
+    // antd draws a popover at z-index 1030 and a modal at 1000, so the dialog opened from the popover sat
+    // under it with its OK button covered. The dialog must sit above every popup layer of the page.
+    const wrap = document.querySelector('.ant-modal-wrap') as HTMLElement
+    expect(Number(wrap.style.zIndex)).toBeGreaterThan(1030)
+  })
 })
