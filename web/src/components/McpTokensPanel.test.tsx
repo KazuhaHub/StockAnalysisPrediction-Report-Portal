@@ -159,12 +159,14 @@ describe('McpTokensPanel', () => {
     expect(screen.queryByText('mcp.me.pickClient')).toBeNull()
   })
 
-  it('shows the fields of Claude\'s custom connector form with the token as an Authorization: Bearer header', async () => {
+  it('shows the fields of Claude\'s custom connector form with the bare token, since its Authorization: Bearer option adds the prefix', async () => {
     mountFor('claude')
     await createToken()
     const text = await codeText()
     expect(text).toContain(`API key: ${RAW}`)
-    expect(text).toContain(`Send as: Authorization: Bearer ${RAW}`)
+    expect(text).toContain(`API key: ${RAW}`)
+    expect(text).toContain('Send as: Authorization: Bearer')
+    expect(text).not.toContain(`Bearer ${RAW}`)
   })
 
   it('does not load the account\'s tokens a second time when its page already did', async () => {
