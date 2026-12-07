@@ -24,10 +24,10 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 
 const row = (over: Partial<Pick<ShareRow, 'id' | 'state' | 'has_passcode'>> = {}) => ({ id: 7, state: 'live' as const, has_passcode: true, ...over })
 
-function mount(props: { admin?: boolean; compact?: boolean; row?: ReturnType<typeof row>; onHold?: (h: boolean) => void } = {}) {
+function mount(props: { admin?: boolean; compact?: boolean; row?: ReturnType<typeof row>; onHold?: (h: boolean) => void; onChanged?: () => void } = {}) {
   return render(
     <ConfigProvider theme={{ token: { motion: false } }}>
-      <App><ShareRowActions row={props.row ?? row()} admin={props.admin ?? false} compact={props.compact} onHold={props.onHold} onEdit={vi.fn()} onChanged={vi.fn()} /></App>
+      <App><ShareRowActions row={props.row ?? row()} admin={props.admin ?? false} compact={props.compact} onHold={props.onHold} onEdit={vi.fn()} onChanged={props.onChanged ?? vi.fn()} /></App>
     </ConfigProvider>,
   )
 }
@@ -140,5 +140,65 @@ describe('viewing a link passcode', () => {
     expect(onHold).toHaveBeenLastCalledWith(true)
     unmount()
     expect(onHold).toHaveBeenLastCalledWith(false)
+  })
+})
+
+describe("choosing a passcode of one's own from the viewer", () => {
+  const view = async () => {
+    openMenu()
+    fireEvent.click(await screen.findByText('share.viewPasscode'))
+  }
+
+  it('changes a live link\'s passcode to one the person types, and shows it afterwards', async () => {
+    api.get.mockResolvedValue({ passcode: 'sesame-seed' })
+    api.patch.mockResolvedValue({})
+    const onChanged = vi.fn()
+    mount({ compact: true, onChanged })
+    await view()
+    await screen.findByDisplayValue('sesame-seed')
+    fireEvent.click(screen.getByRole('button', { name: 'share.passcodeChange' }))
+    const input = screen.getByRole('textbox', { name: 'share.passcode' }) as HTMLInputElement
+    expect(input.readOnly).toBe(false)
+    fireEvent.change(input, { target: { value: 'my-own-code' } })
+    fireEvent.click(screen.getByRole('button', { name: 'common.save' }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/shares/7', { passcode: 'my-own-code' }))
+    // Back to the read-only value, now the new one; the list behind learns of the change.
+    const shown = (await screen.findByDisplayValue('my-own-code')) as HTMLInputElement
+    expect(shown.readOnly).toBe(true)
+    expect(onChanged).toHaveBeenCalled()
+  })
+
+  it('will not save a passcode outside the length rule, and uses the administrator route', async () => {
+    api.get.mockResolvedValue({ passcode: 'sesame-seed' })
+    mount({ compact: true, admin: true })
+    await view()
+    await screen.findByDisplayValue('sesame-seed')
+    fireEvent.click(screen.getByRole('button', { name: 'share.passcodeChange' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'share.passcode' }), { target: { value: 'abc' } })
+    expect((screen.getByRole('button', { name: 'common.save' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(screen.getByRole('textbox', { name: 'share.passcode' }), { target: { value: 'abcdef' } })
+    fireEvent.click(screen.getByRole('button', { name: 'common.save' }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/shares/7', { passcode: 'abcdef' }))
+  })
+
+  it('offers to set one straight away when the old passcode cannot be shown', async () => {
+    const { ApiError } = await import('../api/client') as unknown as { ApiError: new (s: number, m: string, c?: string) => Error }
+    api.get.mockRejectedValue(new ApiError(409, 'gone', 'passcode_unrecoverable'))
+    api.patch.mockResolvedValue({})
+    mount({ compact: true })
+    await view()
+    fireEvent.click(await screen.findByRole('button', { name: 'share.passcodeSetNew' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'share.passcode' }), { target: { value: 'fresh-pass' } })
+    fireEvent.click(screen.getByRole('button', { name: 'common.save' }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/shares/7', { passcode: 'fresh-pass' }))
+    expect(await screen.findByDisplayValue('fresh-pass')).toBeTruthy()
+  })
+
+  it('does not offer a change for an expired link, whose passcode extending does not touch', async () => {
+    api.get.mockResolvedValue({ passcode: 'sesame-seed' })
+    mount({ row: row({ state: 'expired' }) })
+    await view()
+    await screen.findByDisplayValue('sesame-seed')
+    expect(screen.queryByRole('button', { name: 'share.passcodeChange' })).toBeNull()
   })
 })

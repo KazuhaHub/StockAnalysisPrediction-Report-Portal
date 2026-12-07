@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, App, Button, Modal } from 'antd'
+import { Alert, App, Button, Modal, Space, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
-import { ABOVE_POPOVER_Z } from './EditShareModal'
+import { ABOVE_POPOVER_Z, PasscodeField } from './EditShareModal'
 import { LoadingPlaceholder } from './LoadGate'
 import ShareValueField from './ShareValueField'
 import { api } from '../api/client'
 import { shareErrCode, shareErrText } from '../lib/shareErrors'
+import { generatePasscode, passcodeValid } from '../lib/shares'
+import { notifyError } from '../lib/notify'
 
 type Shown =
   | { kind: 'loading' }
@@ -17,13 +19,18 @@ type Shown =
  * A link's passcode, read back on request (ADR 0049, amendment). A passcode is a convenience gate, not a
  * credential, so whoever manages the link may see it again; it is fetched when this opens and held only
  * while it is open, never in a list. A link made before the passcode was kept has nothing to show, and
- * the dialog says to set a new one from Edit. It stacks above the Share popover (ABOVE_POPOVER_Z); the
- * caller holds the popover open while it is up.
+ * the dialog offers to set a new one. On a live link the person may also change it here to one of
+ * their own, which is saved through the link's edit endpoint and shown at once. It stacks above the
+ * Share popover (ABOVE_POPOVER_Z); the caller holds the popover open while it is up.
  */
-export default function SharePasscodeDialog({ id, admin, onClosed }: {
+export default function SharePasscodeDialog({ id, admin, live, onChanged, onClosed }: {
   id: number
   /** The administrator's endpoint, for the console and for another person's link. */
   admin: boolean
+  /** Only a live link's passcode can be changed: extending an expired one leaves it as it is. */
+  live: boolean
+  /** The passcode was changed; the list behind may want to read again. */
+  onChanged: () => void
   /** The dialog has finished closing: the caller unmounts it and lets go of the popover. */
   onClosed: () => void
 }) {
@@ -31,7 +38,26 @@ export default function SharePasscodeDialog({ id, admin, onClosed }: {
   const { message } = App.useApp()
   const [open, setOpen] = useState(true)
   const [shown, setShown] = useState<Shown>({ kind: 'loading' })
+  // The passcode being typed while changing it; null while only viewing.
+  const [draft, setDraft] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
   const onClose = () => setOpen(false)
+  const startChange = () => setDraft(shown.kind === 'value' ? shown.passcode : generatePasscode())
+  const save = async () => {
+    if (draft === null) return
+    setSaving(true)
+    try {
+      await api.patch(admin ? `/api/admin/shares/${id}` : `/api/shares/${id}`, { passcode: draft })
+      setShown({ kind: 'value', passcode: draft })
+      setDraft(null)
+      message.success(t('common.saved'))
+      onChanged()
+    } catch (e) {
+      notifyError(shareErrText(e, t))
+    } finally {
+      setSaving(false)
+    }
+  }
 
   // One opening is one reveal, and every reveal is an audit row: the fetch runs once per mount, not
   // again when the language changes (a new t) or StrictMode runs the effect twice.
@@ -69,15 +95,39 @@ export default function SharePasscodeDialog({ id, admin, onClosed }: {
       afterClose={onClosed}
       zIndex={ABOVE_POPOVER_Z}
       destroyOnHidden
-      footer={<Button onClick={onClose}>{t('common.close')}</Button>}
-    >
-      {shown.kind === 'loading' && <LoadingPlaceholder minHeight={64} />}
-      {shown.kind === 'value' && (
-        <ShareValueField label={t('share.passcode')} value={shown.passcode} copyLabel={t('share.copyPasscode')}
-          onCopy={() => copy(shown.passcode)} />
+      closable={!saving}
+      maskClosable={!saving}
+      footer={draft !== null ? (
+        <Space>
+          <Button disabled={saving} onClick={() => setDraft(null)}>{t('common.cancel')}</Button>
+          <Button type="primary" loading={saving} disabled={!passcodeValid(draft)} onClick={save}>{t('common.save')}</Button>
+        </Space>
+      ) : (
+        <Space>
+          {live && shown.kind === 'value' && <Button onClick={startChange}>{t('share.passcodeChange')}</Button>}
+          <Button onClick={onClose}>{t('common.close')}</Button>
+        </Space>
       )}
-      {shown.kind === 'unrecoverable' && <Alert type="info" showIcon title={t('share.passcodeUnrecoverable')} />}
-      {shown.kind === 'error' && <Alert type="error" showIcon title={shown.text} />}
+    >
+      {draft !== null ? (
+        <div>
+          <Typography.Text type="secondary">{t('share.passcodeChangeHint')}</Typography.Text>
+          <PasscodeField value={draft} onChange={setDraft} disabled={saving} />
+        </div>
+      ) : (
+        <>
+          {shown.kind === 'loading' && <LoadingPlaceholder minHeight={64} />}
+          {shown.kind === 'value' && (
+            <ShareValueField label={t('share.passcode')} value={shown.passcode} copyLabel={t('share.copyPasscode')}
+              onCopy={() => copy(shown.passcode)} />
+          )}
+          {shown.kind === 'unrecoverable' && (
+            <Alert type="info" showIcon title={t('share.passcodeUnrecoverable')}
+              action={live ? <Button size="small" onClick={startChange}>{t('share.passcodeSetNew')}</Button> : undefined} />
+          )}
+          {shown.kind === 'error' && <Alert type="error" showIcon title={shown.text} />}
+        </>
+      )}
     </Modal>
   )
 }
