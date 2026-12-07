@@ -88,7 +88,12 @@ describe('MCP client definitions', () => {
 
   it('gives Claude the exact fields of its connector form, and ChatGPT no token path at all', () => {
     const claude = MCP_CLIENTS.find((c) => c.id === 'claude')!
-    expect(claude.tokenSnippet!(URL, TOKEN).text).toContain(`Authorization: Bearer ${TOKEN}`)
+    const text = claude.tokenSnippet!(URL, TOKEN).text
+    // "Authorization: Bearer" adds the prefix itself: the token appears once, bare, in the key field.
+    expect(text).toContain(`API key: ${TOKEN}`)
+    expect(text).toContain('Send as: Authorization: Bearer')
+    expect(text).not.toContain(`Bearer ${TOKEN}`)
+    expect(text.split(TOKEN)).toHaveLength(2)
     const chatgpt = MCP_CLIENTS.find((c) => c.id === 'chatgpt')!
     expect(chatgpt.tokenSnippet).toBeUndefined()
     expect(clientHasToken(chatgpt)).toBe(false)

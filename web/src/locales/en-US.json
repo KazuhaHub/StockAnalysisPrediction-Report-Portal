@@ -4984,7 +4984,7 @@
   "connect.client.claude.networkNote": "Claude connects from Anthropic’s cloud, so this portal’s address must be reachable from the public internet on the standard HTTPS port (443).",
   "connect.client.claude.t1": "Click “Create a personal token” below, then copy the token.",
   "connect.client.claude.t2": "In the Add custom connector form, set “Sign-in method” to API key and paste the token.",
-  "connect.client.claude.t3": "Under “Send as”, choose the option that sends it as an Authorization header with the value “Bearer ” followed by the token (use a custom header named Authorization if it is not listed).",
+  "connect.client.claude.t3": "Under “Send as”, choose “Authorization: Bearer”. Claude adds the Bearer prefix itself, so paste the token alone.",
   "connect.client.chatgpt.s1": "Open ChatGPT on the web and go to Plugins (chatgpt.com/plugins).",
   "connect.client.chatgpt.s2": "Click the plus button and choose “Add custom MCP server”.",
   "connect.client.chatgpt.s3": "Give it a name, then paste the address above into “Server URL”.",
