@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { Alert, Collapse, Space, Steps, Typography } from 'antd'
+import { Button, Tabs, Tag, Typography } from 'antd'
+import { ExportOutlined, KeyOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import LoadGate from '../components/LoadGate'
 import McpTokensPanel from '../components/McpTokensPanel'
 import CodeSnippet from '../components/CodeSnippet'
 import CopyField from '../components/CopyField'
+import Expand from '../components/Expand'
 import { mcpEndpoint } from '../lib/mcp'
 import {
   MCP_CLIENTS,
@@ -17,21 +19,26 @@ import {
 } from '../lib/mcpClients'
 import { useMcpTokenSource } from '../lib/useMcpTokenSource'
 
-// Connect an AI assistant (ADR 0050). Most readers use a chat app, not a command line, so the page leads
-// with what they can do without one: copy the address, pick the app, follow the numbered clicks, sign in on
-// the portal page that opens and approve. A personal token is the advanced fallback, for an assistant that
-// cannot do that round trip. The route is behind RequireMcp, so nobody reaches it where MCP is unavailable.
+// Connect an AI assistant (ADR 0050). Most readers use a chat app, not a command line, so the page is two
+// tabs: "Add an assistant" (pick the app, then one card with the address and the numbered clicks) and the
+// account's connected assistants and tokens. The address appears once, in the card, where the steps say to
+// paste it. A personal token is the advanced fallback behind one link, for an assistant that cannot do the
+// sign-in round trip. The route is behind RequireMcp, so nobody reaches it where MCP is unavailable.
 
 const GROUPS: McpClientGroup[] = ['chat', 'dev']
+
+type TabKey = 'add' | 'manage'
 
 export default function ConnectPage() {
   const { t } = useTranslation()
   // One request for the whole page: the address, the guide and the token panel all read this one answer.
   const source = useMcpTokenSource()
   const { data, error, loading, reload } = source
-  const [selected, setSelected] = useState<string>('')
+  // A chat app is chosen from the start, so the page never opens on an empty prompt.
+  const [selected, setSelected] = useState<string>(MCP_CLIENTS[0].id)
+  const [tab, setTab] = useState<TabKey>('add')
 
-  const client = MCP_CLIENTS.find((c) => c.id === selected)
+  const client = MCP_CLIENTS.find((c) => c.id === selected) ?? MCP_CLIENTS[0]
   const url = mcpEndpoint(data?.public_url)
 
   return (
@@ -41,52 +48,58 @@ export default function ConnectPage() {
         <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>{t('connect.intro')}</Typography.Paragraph>
       </div>
       <LoadGate loading={loading} error={error} onRetry={() => void reload()} minHeight={200} title={t('connect.loadFailed')}>
-        <AddressCard url={url} />
-        <section className="rp-connect-section" aria-labelledby="rp-connect-choose">
-          <Typography.Title level={4} id="rp-connect-choose" style={{ margin: 0 }}>{t('connect.chooseTitle')}</Typography.Title>
-          <Collapse
-            ghost
-            defaultActiveKey={['chat']}
-            items={GROUPS.map((group) => ({
-              key: group,
-              label: <Typography.Text strong>{t(`connect.group.${group}`)}</Typography.Text>,
+        <Tabs
+          activeKey={tab}
+          onChange={(k) => setTab(k as TabKey)}
+          items={[
+            {
+              key: 'add',
+              label: t('connect.tab.add'),
               children: (
-                <div className="rp-connect-cards" role="radiogroup" aria-label={t(`connect.group.${group}`)}>
-                  {MCP_CLIENTS.filter((c) => c.group === group).map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={c.id === selected}
-                      className={c.id === selected ? 'rp-connect-card rp-connect-card--on' : 'rp-connect-card'}
-                      onClick={() => setSelected(c.id)}
-                    >
-                      <span className="rp-connect-card__name">{c.name}</span>
-                      <span className="rp-connect-card__auth">{t(`connect.auth.${c.auth}`)}</span>
-                    </button>
-                  ))}
+                <div className="rp-connect-add">
+                  <Picker selected={client.id} onSelect={setSelected} />
+                  <Guide key={client.id} client={client} url={url} onCreateToken={() => setTab('manage')} />
                 </div>
               ),
-            }))}
-          />
-        </section>
-        {client ? <Guide key={client.id} client={client} url={url} /> : <Typography.Text type="secondary">{t('connect.pick')}</Typography.Text>}
-        {/* The account's own tokens and connected apps: create, list, revoke. One instance for the page, which
-            also shows the chosen assistant's configuration with the new token filled in. */}
-        <McpTokensPanel client={client} source={source} />
+            },
+            {
+              key: 'manage',
+              label: t('connect.tab.manage'),
+              // Rendered while hidden: the panel resumes a token creation interrupted by a sign-in round trip,
+              // and a new token's dialog must be able to open from either tab.
+              forceRender: true,
+              children: <McpTokensPanel client={client} source={source} />,
+            },
+          ]}
+        />
       </LoadGate>
     </div>
   )
 }
 
-function AddressCard({ url }: { url: string }) {
+/** The assistants as one compact row of choices per group; developer tools sit under their own label. */
+function Picker({ selected, onSelect }: { selected: string; onSelect: (id: string) => void }) {
   const { t } = useTranslation()
   return (
-    <section className="rp-connect-address">
-      <CopyField label={t('connect.address')} value={url} />
-      <Typography.Text type="secondary">{t('connect.addressNote')}</Typography.Text>
-      <Typography.Text type="secondary">{t('connect.whatItDoes')}</Typography.Text>
-    </section>
+    <div className="rp-connect-picker">
+      {GROUPS.map((group) => (
+        <div key={group} className="rp-connect-picker__group">
+          <Typography.Text type="secondary" className="rp-connect-picker__label">{t(`connect.group.${group}`)}</Typography.Text>
+          <div className="rp-connect-chips" role="radiogroup" aria-label={t(`connect.group.${group}`)}>
+            {MCP_CLIENTS.filter((c) => c.group === group).map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="radio"
+                aria-checked={c.id === selected}
+                className={c.id === selected ? 'rp-connect-chip rp-connect-chip--on' : 'rp-connect-chip'}
+                onClick={() => onSelect(c.id)}
+              >{c.name}</button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -96,50 +109,66 @@ function SnippetBlock({ snippet }: { snippet: McpSnippet }) {
   return <CodeSnippet label={t(`connect.snippet.${snippet.kind}`)} text={snippet.text} />
 }
 
-function Guide({ client, url }: { client: McpClient; url: string }) {
+function StepList({ keys, url }: { keys: string[]; url: string }) {
+  const { t } = useTranslation()
+  return (
+    <ol className="rp-connect-steps">
+      {keys.map((key) => <li key={key}>{t(key, { url })}</li>)}
+    </ol>
+  )
+}
+
+function Guide({ client, url, onCreateToken }: { client: McpClient; url: string; onCreateToken: () => void }) {
   const { t } = useTranslation()
   const oauth = clientHasOAuth(client)
+  const tokenOnly = client.auth === 'token'
   const token = clientHasToken(client)
-  const steps = (keys: string[]) => (
-    <Steps
-      orientation="vertical"
-      size="small"
-      items={keys.map((key) => ({ title: <span className="rp-connect-step">{t(key, { url })}</span>, status: 'process' as const }))}
-    />
+  const [tokenOpen, setTokenOpen] = useState(false)
+  const docs = [{ name: client.name, url: client.docUrl }, ...(client.moreDocs ?? [])]
+
+  const tokenBody = (
+    <div className="rp-connect-token">
+      <Typography.Text type="secondary">{t('connect.tokenNeeded')}</Typography.Text>
+      {client.tokenSteps && <StepList keys={client.tokenSteps} url={url} />}
+      {client.tokenSnippet && !tokenOnly && <SnippetBlock snippet={client.tokenSnippet(url, TOKEN_PLACEHOLDER)} />}
+      <div>
+        <Button icon={<KeyOutlined />} onClick={onCreateToken}>{t('connect.tokenCreate')}</Button>
+      </div>
+      {client.tokenSnippet && <Typography.Text type="secondary">{t('connect.tokenFilled')}</Typography.Text>}
+    </div>
   )
+
   return (
     <section className="rp-connect-guide" aria-labelledby="rp-connect-guide">
-      <Typography.Title level={4} id="rp-connect-guide" style={{ margin: 0 }}>{t('connect.stepsTitle', { name: client.name })}</Typography.Title>
-      {client.auth === 'token' && <Alert type="info" showIcon title={t('connect.tokenOnly', { name: client.name })} />}
-      {/* The bare address again, where the steps say to paste or fill it in: even a configuration that carries
-          the address does not help a form that asks for it on its own. */}
+      <div className="rp-connect-guide__head">
+        <Typography.Title level={5} id="rp-connect-guide" style={{ margin: 0 }}>{t('connect.stepsTitle', { name: client.name })}</Typography.Title>
+        {tokenOnly && <Tag>{t('connect.auth.token')}</Tag>}
+      </div>
+      {/* The address once, at the top of the card: every guide's steps refer to it. */}
       <CopyField label={t('connect.address')} value={url} size="middle" />
-      {steps(client.steps)}
+      {tokenOnly && <Typography.Text type="secondary">{t('connect.tokenOnly', { name: client.name })}</Typography.Text>}
+      <StepList keys={client.steps} url={url} />
       {oauth && client.oauthSnippet && <SnippetBlock snippet={client.oauthSnippet(url)} />}
-      {client.auth === 'token' && client.tokenSnippet && <SnippetBlock snippet={client.tokenSnippet(url, TOKEN_PLACEHOLDER)} />}
-      {(client.notes ?? []).map((key) => <Alert key={key} type="info" showIcon title={t(key)} />)}
-      <Typography.Link href={client.docUrl} target="_blank" rel="noopener noreferrer">{t('connect.docs', { name: client.name })}</Typography.Link>
-      {(client.moreDocs ?? []).map((d) => (
-        <Typography.Link key={d.url} href={d.url} target="_blank" rel="noopener noreferrer">{t('connect.docs', { name: d.name })}</Typography.Link>
-      ))}
-      {token && (
-        <Collapse
-          className="rp-connect-token"
-          defaultActiveKey={client.auth === 'token' ? ['token'] : []}
-          items={[{
-            key: 'token',
-            label: <Typography.Text strong>{t('connect.tokenTitle')}</Typography.Text>,
-            children: (
-              <Space orientation="vertical" size={12} style={{ width: '100%' }}>
-                <Typography.Text type="secondary">{t(client.auth === 'token' ? 'connect.tokenNeeded' : 'connect.tokenHint')}</Typography.Text>
-                {client.tokenSteps && steps(client.tokenSteps)}
-                {client.tokenSnippet && client.auth !== 'token' && <SnippetBlock snippet={client.tokenSnippet(url, TOKEN_PLACEHOLDER)} />}
-                {client.tokenSnippet && <Typography.Text type="secondary">{t('connect.tokenFilled')}</Typography.Text>}
-              </Space>
-            ),
-          }]}
-        />
+      {tokenOnly && client.tokenSnippet && <SnippetBlock snippet={client.tokenSnippet(url, TOKEN_PLACEHOLDER)} />}
+      {tokenOnly && tokenBody}
+      {(client.notes ?? []).length > 0 && (
+        <ul className="rp-connect-notes">
+          {(client.notes ?? []).map((key) => <li key={key}>{t(key)}</li>)}
+        </ul>
       )}
+      <div className="rp-connect-guide__foot">
+        {docs.map((d) => (
+          <Typography.Link key={d.url} href={d.url} target="_blank" rel="noopener noreferrer">
+            {t('connect.docs', { name: d.name })} <ExportOutlined />
+          </Typography.Link>
+        ))}
+        {token && !tokenOnly && (
+          <Button type="link" size="small" className="rp-connect-guide__token" aria-expanded={tokenOpen} onClick={() => setTokenOpen((v) => !v)}>
+            {t('connect.tokenSwitch')}
+          </Button>
+        )}
+      </div>
+      {token && !tokenOnly && <Expand open={tokenOpen}>{tokenBody}</Expand>}
     </section>
   )
 }

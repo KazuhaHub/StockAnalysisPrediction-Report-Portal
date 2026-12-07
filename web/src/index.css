@@ -3635,45 +3635,78 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 /* MCP tokens (McpTokenTable, McpTokensPanel): a prefix or an address is read character by character. */
 .rp-mono { font-family: var(--ant-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 12px; }
 
-/* Connect an AI assistant (ConnectPage). The client cards are a radio group of plain buttons; the guide
-   below them is a numbered list, so nothing here needs a width beyond the page's own. */
-.rp-connect-page { display: flex; flex-direction: column; gap: 20px; min-width: 0; width: 100%; max-width: 960px; margin-inline: auto; }
-.rp-connect-address,
-.rp-connect-section,
-.rp-connect-guide { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.rp-connect-address {
-  padding: 16px;
+/* Connect an AI assistant (ConnectPage). Two tabs; the add tab is a row of assistant chips (a radio group
+   of plain buttons) over one card holding the address, a numbered list and the footer links. */
+.rp-connect-page { display: flex; flex-direction: column; gap: 16px; min-width: 0; width: 100%; max-width: 880px; margin-inline: auto; }
+.rp-connect-add { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.rp-connect-picker { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rp-connect-picker__group { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: baseline; gap: 12px; }
+.rp-connect-picker__label { font-size: 13px; }
+.rp-connect-chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.rp-connect-chip {
+  padding: 4px 14px;
+  min-height: 32px;
+  cursor: pointer;
+  font: inherit;
+  color: var(--ant-color-text);
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border);
+  border-radius: 999px;
+  transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+}
+.rp-connect-chip:hover { border-color: var(--ant-color-primary-hover); color: var(--ant-color-primary-hover); }
+.rp-connect-chip:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
+.rp-connect-chip--on,
+.rp-connect-chip--on:hover { border-color: var(--ant-color-primary); background: var(--ant-color-primary-bg); color: var(--ant-color-primary); font-weight: 600; }
+.rp-connect-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 20px 24px;
   border: 1px solid var(--ant-color-border-secondary);
   border-radius: var(--ant-border-radius-lg);
   background: var(--ant-color-bg-container);
 }
-.rp-connect-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
-.rp-connect-card {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 12px 14px;
-  min-width: 0;
-  text-align: start;
-  cursor: pointer;
-  color: var(--ant-color-text);
-  background: var(--ant-color-bg-container);
-  border: 1px solid var(--ant-color-border);
-  border-radius: var(--ant-border-radius-lg);
-  transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s;
+.rp-connect-guide__head { display: flex; align-items: center; gap: 8px; }
+.rp-connect-steps { counter-reset: rp-step; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.rp-connect-steps > li { counter-increment: rp-step; position: relative; padding-inline-start: 36px; line-height: 24px; overflow-wrap: anywhere; }
+.rp-connect-steps > li::before {
+  content: counter(rp-step);
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
 }
-.rp-connect-card:hover { border-color: var(--ant-color-primary-hover); }
-.rp-connect-card:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
-.rp-connect-card--on { border-color: var(--ant-color-primary); background: var(--ant-color-primary-bg); box-shadow: 0 0 0 1px var(--ant-color-primary); }
-.rp-connect-card__name { font-weight: 600; overflow-wrap: anywhere; }
-.rp-connect-card__auth { font-size: 12px; color: var(--ant-color-text-secondary); }
-.rp-connect-step { white-space: normal; overflow-wrap: anywhere; font-weight: 400; }
+.rp-connect-notes { margin: 0; padding-inline-start: 18px; color: var(--ant-color-text-secondary); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.rp-connect-guide__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+.rp-connect-guide__token { margin-inline-start: auto; padding-inline: 0; }
+.rp-connect-token { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); }
+@media (max-width: 575px) {
+  .rp-connect-picker__group { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .rp-connect-guide { padding: 16px; }
+  .rp-connect-guide__token { margin-inline-start: 0; }
+}
 .rp-connect-snippet { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
 .rp-connect-snippet .rp-code { align-self: stretch; margin: 0; }
 .rp-copy-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .rp-code-collapse .ant-collapse-header { align-items: center; }
 .rp-code-collapse .rp-code { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .rp-connect-card { transition: none; }
+  .rp-connect-chip { transition: none; }
 }

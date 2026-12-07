@@ -40,6 +40,7 @@ describe('ConnectPage', () => {
       return refreshes === 1 ? Promise.resolve(list) : Promise.reject(new Error('boom'))
     })
     mount()
+    fireEvent.click(await screen.findByRole('tab', { name: 'connect.tab.manage' }))
     fireEvent.click(await screen.findByRole('button', { name: /mcp\.me\.create$/ }))
     fireEvent.change(await screen.findByPlaceholderText('mcp.me.namePlaceholder'), { target: { value: 'laptop' } })
     fireEvent.click(screen.getByRole('button', { name: 'mcp.me.createAction' }))
@@ -51,16 +52,18 @@ describe('ConnectPage', () => {
     // The page is still there, with the guides and the dialog that holds the only copy of the token.
     expect(field.value).toBe('rpm_onetimevalue0123456789')
     expect(screen.getByLabelText('mcp.me.tokenValue')).toBeTruthy()
-    expect(screen.getByText('connect.chooseTitle')).toBeTruthy()
+    expect(screen.getByText('connect.tab.add')).toBeTruthy()
     expect(screen.queryByText('connect.loadFailed')).toBeNull()
   })
 
-  it('shows the address again, with its own copy button, inside the chosen assistant\'s guide', async () => {
+  it('opens on a chosen chat app, with the address once inside its card', async () => {
     mount()
     expect(await screen.findAllByDisplayValue('https://portal.example.com/mcp')).toHaveLength(1)
-    fireEvent.click(await screen.findByRole('radio', { name: /WorkBuddy/ }))
-    expect(screen.getAllByDisplayValue('https://portal.example.com/mcp')).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: /common\.copy/ })).toHaveLength(2)
+    expect(screen.getByRole('radio', { name: /^Claude$/ }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByText('connect.stepsTitle:{"name":"Claude"}')).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: /WorkBuddy/ }))
+    expect(screen.getAllByDisplayValue('https://portal.example.com/mcp')).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /common\.copy/ })).toHaveLength(1)
   })
 
   it('leads WorkBuddy with the configuration to paste and the sign-in step', async () => {
@@ -71,67 +74,59 @@ describe('ConnectPage', () => {
     expect(screen.getAllByRole('link', { name: /connect\.docs/ }).map((a) => a.getAttribute('href'))).toContain('https://www.codebuddy.cn/docs/ide/User-guide/MCP')
   })
 
-  it('offers ChatGPT no token fallback, and Claude one with the form\'s own fields', async () => {
+  it('offers ChatGPT no token fallback, and Claude one behind a single link', async () => {
     mount()
     fireEvent.click(await screen.findByRole('radio', { name: /ChatGPT/ }))
-    expect(screen.queryByText('connect.tokenTitle')).toBeNull()
-    expect(screen.queryByText('connect.tokenFilled')).toBeNull()
-    fireEvent.click(screen.getByRole('radio', { name: /^Claude/ }))
-    expect(screen.getByText('connect.tokenTitle')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'connect.tokenSwitch' })).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: /^Claude$/ }))
+    const toggle = screen.getByRole('button', { name: 'connect.tokenSwitch' })
+    expect(screen.queryByText(/connect\.client\.claude\.t1/)).toBeNull()
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(await screen.findByText(/connect\.client\.claude\.t1/)).toBeTruthy()
   })
 
-  it('lists Trae among the developer tools', async () => {
+  it('lists chat apps before developer tools, all visible at once', async () => {
     mount()
-    fireEvent.click(await screen.findByText('connect.group.dev'))
-    expect(await screen.findByRole('radio', { name: /Trae/ })).toBeTruthy()
-  })
-
-  it('leads with the address, and chat apps before developer tools', async () => {
-    mount()
-    const address = await screen.findByDisplayValue('https://portal.example.com/mcp')
-    expect(address).toBeTruthy()
-    expect(screen.getByRole('button', { name: /common\.copy/ })).toBeTruthy()
+    await screen.findByDisplayValue('https://portal.example.com/mcp')
     const groups = screen.getAllByRole('radiogroup')
-    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['connect.group.chat'])
-    // Developer tools are collapsed: their cards are not rendered until it is opened.
-    expect(screen.queryByRole('radio', { name: /Claude Code/ })).toBeNull()
-    expect(screen.getByRole('radio', { name: /^Claude/ })).toBeTruthy()
-    expect(screen.getByRole('radio', { name: /ChatGPT/ })).toBeTruthy()
+    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['connect.group.chat', 'connect.group.dev'])
+    expect(within(groups[1]).getByRole('radio', { name: /Trae/ })).toBeTruthy()
+    expect(within(groups[1]).getByRole('radio', { name: /Claude Code/ })).toBeTruthy()
   })
 
-  it('shows the numbered steps of the chosen chat app, with the address in them', async () => {
+  it('shows the numbered steps of the chosen chat app', async () => {
     mount()
     fireEvent.click(await screen.findByRole('radio', { name: /ChatGPT/ }))
     expect(screen.getByText('connect.stepsTitle:{"name":"ChatGPT"}')).toBeTruthy()
-    expect(screen.getByText(/connect\.client\.chatgpt\.s1/)).toBeTruthy()
-    expect(screen.getByText(/connect\.client\.chatgpt\.s6/)).toBeTruthy()
+    const steps = document.querySelectorAll('.rp-connect-steps > li')
+    expect(steps).toHaveLength(6)
     expect(screen.getByRole('radio', { name: /ChatGPT/ }).getAttribute('aria-checked')).toBe('true')
   })
 
-  it('opens the developer tools group and offers a command and the token path', async () => {
+  it('gives a developer tool its command, with the token path behind the link', async () => {
     mount()
-    fireEvent.click(await screen.findByText('connect.group.dev'))
     fireEvent.click(await screen.findByRole('radio', { name: /Claude Code/ }))
     expect(screen.getByText('claude mcp add --transport http report-portal https://portal.example.com/mcp')).toBeTruthy()
-    // The token path is the advanced fallback: present as a closed section.
-    expect(screen.getByText('connect.tokenTitle')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'connect.tokenSwitch' })).toBeTruthy()
   })
 
   it('carries the account\'s tokens and connected apps: create, list and revoke live on this page', async () => {
     apiMock.get.mockResolvedValue({ ...list, tokens: [{ id: 1, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective_level: 'read', client_id: '', status: 'active', created_at: '2026-12-01T09:00:00Z', expires_at: '2027-01-01T09:00:00Z', last_used_at: '', last_used_ip: '', revoked_at: '', revoked_by: '' }] })
     mount()
+    fireEvent.click(await screen.findByRole('tab', { name: 'connect.tab.manage' }))
     expect(await screen.findByText('mcp.me.title')).toBeTruthy()
     expect(await screen.findByText('laptop')).toBeTruthy()
     expect(screen.getByRole('button', { name: /mcp\.me\.create$/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /mcp\.revoke laptop/ })).toBeTruthy()
   })
 
-  it('opens the token path straight away for a client that has no other', async () => {
+  it('opens the token path straight away for a client that has no other, and its button leads to the tokens tab', async () => {
     mount()
-    fireEvent.click(await screen.findByText('connect.group.dev'))
     fireEvent.click(await screen.findByRole('radio', { name: /Cline/ }))
     expect(screen.getByText('connect.tokenOnly:{"name":"Cline"}')).toBeTruthy()
-    expect(await screen.findByText('mcp.me.title')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /connect\.tokenCreate/ }))
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'connect.tab.manage' }).getAttribute('aria-selected')).toBe('true'))
   })
 
   it('falls back to the page origin when no public URL is set', async () => {
@@ -142,7 +137,7 @@ describe('ConnectPage', () => {
 
   it('names the official documentation of the chosen app', async () => {
     mount()
-    fireEvent.click(await screen.findByRole('radio', { name: /^Claude/ }))
+    fireEvent.click(await screen.findByRole('radio', { name: /^Claude$/ }))
     const link = screen.getByRole('link', { name: /connect\.docs/ })
     expect(link.getAttribute('href')).toMatch(/^https:\/\/support\.claude\.com\//)
     expect(within(link.parentElement as HTMLElement).getByText(/connect\.docs/)).toBeTruthy()
