@@ -125,6 +125,16 @@ Creating, changing, pausing, resuming, running now and deleting a task are all r
    `off`, `read` or `account`, and the longest token lifetime in days (1 to 365, or 0 for no limit). A unit that sets
    nothing inherits from its parent; the Default unit starts at `off` and 90 days. `GET
    /api/admin/mcp/policy` shows the resolved values and where each comes from.
+3. An administrator chooses which sign-in methods a unit allows with `auth_methods` in the same request: `token`
+   (personal tokens only), `oauth` (connect by address only), `both`, or null to inherit. The Default unit
+   starts at `both`, so a portal behaves as before until a unit narrows it. In the portal this is the
+   "Sign-in methods" field of a unit's MCP policy.
+
+   Turning a method off deletes nothing. Credentials of that method stop working at once and are listed as
+   *suspended*; they work again if the method is turned back on. An account in a unit that does not allow
+   tokens cannot create one (`mcp_token_method_off`), and in a unit that does not allow OAuth the consent
+   page says so and the token endpoint answers `invalid_grant`. Suspended credentials do not count toward
+   the 20-credential limit or the administrator's active list.
 
 ## Create a token
 

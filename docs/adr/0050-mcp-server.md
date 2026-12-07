@@ -594,3 +594,42 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
   level above `off`). The SPA shows MCP UI to an account only when it is true; the administrator's MCP console
   and policy cards stay visible. The account-facing page is `/connect`, reached from the workbench tile in the
   top-bar launcher, and holds the address, a per-client guide, and token create, list and revoke.
+
+## Amendment: sign-in methods per unit (owner decision 2026-12-07)
+
+An organizational unit chooses which ways in its members' assistants may use: a personal token, OAuth, or both.
+
+- **Storage.** Migration step `0030` adds one nullable column, `user_groups.mcp_auth_methods TEXT`, with the
+  values `token`, `oauth` and `both`. NULL inherits from the parent. Like the other MCP columns it is read
+  strictly (`ouMCPAuthMethods`): a stored value outside the set reads as `none`, which allows neither method,
+  so a damaged column fails closed instead of inheriting something broader. The Default OU's NULL is filled
+  with `both` at boot and on restore by `ensureDefaultMCPPolicy`, so applying the step changes nobody's access
+  and an older dump restores as is. The setting resolves through `ou_policy.go` like `mcp_access`: the nearest
+  explicit value, not sticky (a sub-unit may allow a method its parent does not).
+- **Turning a method off deletes nothing.** Existing credentials of that method are refused at use time,
+  judged by the account's current unit, and work again if the method is turned back on. The `/mcp` endpoint
+  answers a refused credential with the same 401 `invalid_token` as an unknown token and says nothing about
+  why. The policy is the one already resolved per request, so the check costs nothing extra.
+- **Creation.** `POST /api/me/mcp/tokens` answers 403 `mcp_token_method_off` when the unit does not allow
+  personal tokens (after `mcp_off`, so a unit with MCP off still reports that). For OAuth, `GET /oauth/authorize`
+  sends a signed-in person whose unit does not allow it to the consent page's own error
+  (`/oauth/consent?error=oauth_not_allowed`); an anonymous caller is not told anything about any unit's policy,
+  and the request carries on to the sign-in-gated page, whose request and decision endpoints answer 403
+  `mcp_oauth_method_off`. The token endpoint refuses both the code exchange and a refresh with
+  `invalid_grant`; a refused refresh does not rotate or spend the refresh token, so re-enabling restores the
+  chain.
+- **Status and counts.** A credential whose method is off still exists and is listed, with the status
+  `suspended` (`StatusFor`). It is not live: the 20-credential cap (`mcpLiveSQL`), the per-unit live count and
+  the administrator's active filter (`mcpSuspendedSQL`, the cross-unit twin) leave it out. Suspension is not
+  retention: it is never a reason to purge, and it is separate from the lifetime clamp (`mcpClampedSQL`),
+  which the cleanup loop does use.
+- **Admin API and audit.** The policy JSON (`/api/me/mcp/tokens`, the administrator's per-account view, the
+  per-unit entries) carries `auth_methods`. `PUT /api/admin/mcp/policy/{ou}` accepts `auth_methods` as
+  `"token"`, `"oauth"`, `"both"` or null for inherit (refused for the Default OU with
+  `default_cannot_inherit`; any other value is `mcp_auth_methods_value`; `none` is not an input). A change is
+  audited like the other fields, as `group.change` with `field: "mcp_auth_methods"`, `from`, `to` and the
+  number of descendant units whose effective value changed.
+- **Connect page.** With tokens off the page hides the token switch and the create button, and marks
+  token-only assistants unavailable with the reason; with OAuth off it opens the token path directly for an
+  assistant that has one and marks OAuth-only assistants unavailable. Suspended credentials stay in the list
+  with their status and can still be revoked.
