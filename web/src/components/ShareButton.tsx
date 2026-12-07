@@ -29,16 +29,19 @@ export default function ShareButton({ reportId }: { reportId: number }) {
   const { admin } = useAuth()
   const [open, setOpen] = useState(false)
   const [reload, setReload] = useState(0)
+  // A confirmation opened from a link line, outside the popover like the edit dialog.
+  const [held, setHeld] = useState(false)
   const editor = useShareEditor({ admin, maxDays: policy?.max_days ?? null, onSaved: () => setReload((n) => n + 1) })
   if (!policy?.allowed) return null
   return (
     <>
       <PopoverOrSheet
         open={open}
-        // The edit dialog opens outside the popover, and a click in it is a click outside the popover.
-        onOpenChange={(next) => { if (next || !editor.active) setOpen(next) }}
+        // The edit dialog and the revoke confirmation open outside the popover, and a press in them is a
+        // press outside it; closing then would destroy a link just created and not yet copied.
+        onOpenChange={(next) => { if (next || !(editor.active || held)) setOpen(next) }}
         title={t('share.dialog.title')}
-        content={<ShareDialog reportId={reportId} policy={policy} admin={admin} reload={reload} onEdit={editor.edit} onChanged={() => setReload((n) => n + 1)} onDone={() => setOpen(false)} />}
+        content={<ShareDialog reportId={reportId} policy={policy} admin={admin} reload={reload} onEdit={editor.edit} onChanged={() => setReload((n) => n + 1)} onHold={setHeld} onDone={() => setOpen(false)} />}
       >
         <ActionTrigger icon={<ShareAltOutlined />} label={t('share.button')} aria-haspopup="dialog" aria-expanded={open} />
       </PopoverOrSheet>
@@ -56,13 +59,14 @@ function lineWhen(row: Line, t: Translate, language: string) {
   return row.expires_at ? t('share.expiresIn', { when: relativeTime(row.expires_at, language) }) : t('share.neverExpires')
 }
 
-function ShareDialog({ reportId, policy, admin, reload, onEdit, onChanged, onDone }: {
+function ShareDialog({ reportId, policy, admin, reload, onEdit, onChanged, onHold, onDone }: {
   reportId: number
   policy: SharePolicy
   admin: boolean
   reload: number
   onEdit: (row: EditableShare) => void
   onChanged: () => void
+  onHold: (held: boolean) => void
   onDone: () => void
 }) {
   const { t, i18n } = useTranslation()
@@ -111,7 +115,7 @@ function ShareDialog({ reportId, policy, admin, reload, onEdit, onChanged, onDon
       await navigator.clipboard.writeText(text)
       message.success(t(done))
     } catch {
-      message.warning(t('share.copyFailed'))
+      message.warning(t(done === 'share.copied' ? 'share.copyFailed' : 'share.copyFailedPasscode'))
     }
   }
 
@@ -179,7 +183,7 @@ function ShareDialog({ reportId, policy, admin, reload, onEdit, onChanged, onDon
                 ].filter(Boolean).join(' · ')}
               </Typography.Text>
             </div>
-            <ShareRowActions row={row} admin={admin} compact onEdit={onEdit} onChanged={onChanged} />
+            <ShareRowActions row={row} admin={admin} compact onEdit={onEdit} onChanged={onChanged} onHold={onHold} />
           </div>
         ))}
         {admin && <Link to={`/manage/shares?report_id=${reportId}&state=all`}>{t('share.links.manageAll')}</Link>}

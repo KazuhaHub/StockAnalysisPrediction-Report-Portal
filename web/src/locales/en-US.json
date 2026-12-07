@@ -4619,6 +4619,7 @@
   "share.extendAction": "Extend link",
   "share.copied": "Link copied.",
   "share.copyFailed": "Could not copy. Select the link and copy it by hand.",
+  "share.copyFailedPasscode": "Could not copy. Select the passcode and copy it by hand.",
   "share.copiedPasscode": "Passcode copied.",
   "share.copyLink": "Copy link",
   "share.copyPasscode": "Copy passcode",
