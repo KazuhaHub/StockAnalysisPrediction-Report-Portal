@@ -13,8 +13,9 @@ func TestShareStepDeclaresExactlyTheApprovedShape(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	steps := st.migrations()
-	if prev := steps[len(steps)-2]; prev.id != "0026" {
-		t.Fatalf("the share step must precede the MCP step in the list, got %s", prev.id)
+	at := slices.IndexFunc(steps, func(m migration) bool { return m.id == "0026" })
+	if at < 0 || at+1 >= len(steps) || steps[at+1].id != "0027" {
+		t.Fatalf("the share step must be followed directly by the MCP step in the list")
 	}
 	m := migration0026()
 	if m.id != "0026" || !m.restore.olderDumpOK || m.restore.needsDataUpgrade || m.restore.upgradeOnRestore {

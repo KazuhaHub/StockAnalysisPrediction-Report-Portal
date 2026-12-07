@@ -286,11 +286,15 @@ func TestShareRevealOfAnExpiredLinkIsAllowedForOwnerAndAdmin(t *testing.T) {
 func TestShareRevealOfAWithdrawnLinkIsNotFoundForTheOwner(t *testing.T) {
 	t.Parallel()
 	e := newShareEnv(t)
-	hidden := e.report("hidden", "internal")
-	e.s.st.SaveVersion(ReportVersion{Name: "internal", Label: "internal", Visibility: VisibilityAll})
-	e.s.st.SetVersionGrants("internal", []string{userPrincipal("alice")})
+	hidden := e.report("hidden", "ext")
+	// The reader is restricted to the versions granted to them; losing the grant withdraws the link. An
+	// unrestricted reader would still read the report, which is why the grant has to be the only way in.
+	e.grantExternal("alice", "ext")
 	made := e.create("alice", hidden, 7, "withdrawn-pass")
-	e.s.st.SetVersionGrants("internal", nil) // alice may no longer read the report
+	if got := e.revealed("alice", fmt.Sprintf("/api/shares/%d/passcode", made.ID)); got != "withdrawn-pass" {
+		t.Fatalf("before the grant is revoked the owner reads %q", got)
+	}
+	e.s.st.SetVersionGrants("ext", nil) // alice may no longer read the report
 	wantStatus(t, e.do("alice", "GET", fmt.Sprintf("/api/shares/%d/passcode", made.ID), ""), 404, "not_found")
 }
 

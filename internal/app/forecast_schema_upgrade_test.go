@@ -691,7 +691,7 @@ func TestSchemaUpgradeInspectionListsPendingStepsReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "[0010, 0009, 0007, 0008, 0011, 0012, 0013, 0014, 0015, 0016, 0017, 0018, 0019, 0020, 0021, 0022, 0023, 0024, 0025, 0026, 0027]") || !strings.Contains(out, "next start") {
+	if !strings.Contains(out, "[0010, 0009, 0007, 0008, 0011, 0012, 0013, 0014, 0015, 0016, 0017, 0018, 0019, 0020, 0021, 0022, 0023, 0024, 0025, 0026, 0027, 0028]") || !strings.Contains(out, "next start") {
 		t.Fatalf("inspection did not list the pending steps in list order and say startup applies them: %q", out)
 	}
 	for _, stale := range []string{"refuse", "required", "requires"} {
@@ -727,7 +727,7 @@ func TestSchemaUpgradeApplyUpgradesOfflineWithTheNormalRunner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "[0010, 0009, 0007, 0008, 0011, 0012, 0013, 0014, 0015, 0016, 0017, 0018, 0019, 0020, 0021, 0022, 0023, 0024, 0025, 0026, 0027]") {
+	if !strings.Contains(out, "[0010, 0009, 0007, 0008, 0011, 0012, 0013, 0014, 0015, 0016, 0017, 0018, 0019, 0020, 0021, 0022, 0023, 0024, 0025, 0026, 0027, 0028]") {
 		t.Fatalf("--apply did not report the steps it applied: %q", out)
 	}
 	for _, stale := range []string{"refuse", "required", "requires"} {
