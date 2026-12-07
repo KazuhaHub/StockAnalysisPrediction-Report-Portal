@@ -179,7 +179,7 @@ function ShareDialog({ reportId, policy, admin, reload, onEdit, onChanged, onDon
                 ].filter(Boolean).join(' · ')}
               </Typography.Text>
             </div>
-            <ShareRowActions row={row} admin={admin} onEdit={onEdit} onChanged={onChanged} />
+            <ShareRowActions row={row} admin={admin} compact onEdit={onEdit} onChanged={onChanged} />
           </div>
         ))}
         {admin && <Link to={`/manage/shares?report_id=${reportId}&state=all`}>{t('share.links.manageAll')}</Link>}

@@ -92,7 +92,12 @@ describe('the Share button', () => {
     expect(await screen.findByText('share.state.live')).toBeTruthy()
     expect(screen.getByLabelText('share.locked')).toBeTruthy()
     expect(api.get).toHaveBeenCalledWith('/api/shares?report_id=9')
-    expect(screen.getByRole('button', { name: 'share.revoke' })).toBeTruthy()
+    // In the popover Revoke sits in the menu, so the link keeps to one line in a narrow panel.
+    expect(screen.queryByRole('button', { name: 'share.revoke' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'share.more' }))
+    fireEvent.click(await screen.findByText('share.revoke'))
+    fireEvent.click(await screen.findByRole('button', { name: 'share.revokeAction' }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/shares/1/revoke'))
   })
 
   it('shows an administrator everyone\'s links for the report, with a way into the console', async () => {

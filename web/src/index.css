@@ -3569,10 +3569,11 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 .rp-share-row-actions { display: inline-flex; align-items: center; gap: 4px; }
 .rp-share-history .ant-timeline-item-content { min-width: 0; overflow-wrap: anywhere; }
 .rp-share-dialog { width: 420px; max-width: 100%; }
-.rp-share-link-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 6px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.rp-share-link-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .rp-share-link-line__text { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-/* When the line wraps on a narrow sheet, the actions stay at the end rather than under the state. */
-.rp-share-link-line .rp-share-row-actions { margin-inline-start: auto; }
+/* One line per link: the text wraps inside its column, the actions menu keeps the end. */
+.rp-share-link-line__text { flex: 1 1 auto; }
+.rp-share-link-line .rp-share-row-actions { flex: none; }
 
 /* An account's second factors (administrator's account page): one row per factor, its action beside
    it, wrapping under it when the line is short. */
