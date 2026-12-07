@@ -141,6 +141,30 @@ guessing, not the total: over a long or unlimited lifetime a short passcode that
 eventually be found. That is why the dialog generates one by default, and why a passcode is an
 addition to the token, never a replacement for keeping the link private.
 
+#### Amendment: a passcode can be viewed again (owner-approved schema, step 0028: `shares.passcode_sealed TEXT`, nullable)
+
+A passcode is a convenience gate in front of a link, not a credential: it is shared next to the link, in
+the same message, and the sharer needs it again when they re-send the link. So whoever may manage the
+link, its sharer or an administrator, can read the passcode back later. It is stored sealed
+(`shares.passcode_sealed`, nullable) with the envelope encryption used for other stored secrets
+(`sealSecret`, a data key wrapped by `secret_key`), bound to the row by `"share:<id>"` and `"passcode"` as
+the authenticated context, so a sealed value copied to another link does not open. The visitor's check is
+unchanged and still runs against the bcrypt hash; the sealed value only feeds the display. The link's
+**token stays hash-only and shown once**: nothing here makes a link's address recoverable.
+
+- Written with the hash, in the same statement or transaction, on create, set and replace; cleared with
+  it. If the passcode cannot be sealed (no `secret_key`, a keyring that does not open) the request fails
+  with a 500, as every other `sealSecret` caller does, and nothing is stored: a hash with no readable
+  passcode is the state this amendment ends, and storing one quietly would not say so.
+- Read by `GET /api/shares/{id}/passcode` (the sharer, under the same authorisation as editing the link)
+  and `GET /api/admin/shares/{id}/passcode` (an administrator). Answer `{passcode}` with
+  `Cache-Control: no-store`. A link with no passcode answers 409 `share_no_passcode`; a revoked one 409
+  `share_revoked`; one with a hash but no value that opens (made before step 0028, or sealed under a key
+  that is gone) 409 `passcode_unrecoverable`, and the page tells the sharer to set a new passcode. No list
+  or row carries the passcode or its seal.
+- Every reveal writes a `share.reveal` audit row, `{"by":"owner"|"admin"}`, never the value.
+- Older links are not back-filled: their passcode exists only as a hash and cannot be recovered.
+
 These answers confirm that the token is valid and the link servable. That is acceptable: the caller
 already holds the token, which alone is 256 bits.
 
@@ -366,7 +390,7 @@ is tidiness, not the guard.
 
 ### Audit
 
-Six new actions, target type `share`, target id the share id:
+Seven actions, target type `share`, target id the share id:
 
 | Action | When | Detail |
 |---|---|---|
@@ -376,6 +400,7 @@ Six new actions, target type `share`, target id the share id:
 | `share.delete` | row deleted by an administrator | `{"report_id","created_by","state"}`, so the row can be identified after it is gone |
 | `share.lock` | a link locks after wrong passcodes | `{"report_id"}`, actor empty, `ip` set; at most once per link per day |
 | `share.read` | link served | `{"report_id"}`, actor empty, `ip` from `auditIP` |
+| `share.reveal` | a passcode is read back (amendment above) | `{"by":"owner"\|"admin"}`; never the value |
 
 An edit that changes nothing writes no audit row.
 
@@ -416,6 +441,8 @@ Reader endpoints, cookie session, `requireUserJSON`:
   `live`, `expired`, `revoked`, `withdrawn` (rule 2 to 5 fails now). A `withdrawn` row carries no
   `title`: the caller may no longer be allowed to read that report, and its title is part of it.
 - `POST /api/shares/{id}/revoke` → own links only; another account's id answers 404, never 403.
+- `GET /api/shares/{id}/passcode` → `{passcode}` for own links, under the authorisation of an edit (a
+  caller who may no longer share answers 403 `share_disabled`); see "Passcode" for the 409 codes.
 
 - `PATCH /api/shares/{id}`, same body as the admin edit → own links only, same rules as the admin edit below
   with the caller's resolved `max_days` as the bound, and only while the caller is still allowed to
@@ -434,6 +461,8 @@ Admin endpoints, `requireAdminJSON`; see "Admin console" for their behaviour:
   request: the new `expires_at` is now + `days`, for a live link and for an expired one alike.
   `never` removes the expiry, under the same condition as at create. `passcode` is a string to set
   or replace it and `null` to remove it. A revoked link answers 409 `share_revoked`.
+- `GET /api/admin/shares/{id}/passcode` → `{passcode}`, `Cache-Control: no-store`; 409
+  `share_no_passcode`, `share_revoked` or `passcode_unrecoverable` as described under "Passcode".
 - `POST /api/admin/shares/{id}/revoke`.
 - `DELETE /api/admin/shares/{id}` → ended links only; a live link answers 409 `share_live`.
 - `POST /api/admin/shares/bulk` `{action: "revoke"|"delete", ids: [...]}` → at most 500 ids, one

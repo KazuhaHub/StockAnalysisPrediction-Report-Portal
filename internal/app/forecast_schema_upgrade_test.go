@@ -303,7 +303,7 @@ func backToStep0006(t *testing.T, path string) {
 // Later notification/backend products cannot remain in a step-0006 fixture.
 func rewindNotificationAndBackendStatements() []string {
 	var statements []string
-	for _, step := range []migration{migration0027(), migration0026(), migration0025(), migration0024(), migration0023(), migration0022(), migration0021(), migration0020(), migration0019(), migration0018(), migration0017(), migration0016(), migration0015(), migration0014(), migration0013(), migration0012(), migration0011(), migration0008(), migration0007()} {
+	for _, step := range []migration{migration0028(), migration0027(), migration0026(), migration0025(), migration0024(), migration0023(), migration0022(), migration0021(), migration0020(), migration0019(), migration0018(), migration0017(), migration0016(), migration0015(), migration0014(), migration0013(), migration0012(), migration0011(), migration0008(), migration0007()} {
 		for i := len(step.tables) - 1; i >= 0; i-- {
 			statements = append(statements, "DROP TABLE IF EXISTS "+step.tables[i])
 		}

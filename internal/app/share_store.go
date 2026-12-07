@@ -57,6 +57,11 @@ type NewShare struct {
 	CreatedBy    string
 	ExpiresAt    *time.Time
 	PasscodeHash string
+	// SealPasscode returns the sealed copy of the passcode for the new row (ADR 0049, amendment). The
+	// seal is bound to the row's id, which exists only once the row does, so it is called inside the
+	// insert's transaction with that id: an error rolls the insert back and no link is made. Nil stores
+	// the hash alone, which the API never does.
+	SealPasscode func(id int64) (string, error)
 }
 
 const shareCols = `id,resource_type,resource_id,created_by,created_at,expires_at,revoked_at,passcode_hash,views,last_opened_at`
@@ -119,9 +124,45 @@ func (s *Store) CreateShare(n NewShare, now time.Time) (int64, error) {
 	if n.PasscodeHash != "" {
 		pass = n.PasscodeHash
 	}
-	return s.insertID(`INSERT INTO shares(token_hash,resource_type,resource_id,created_by,created_at,expires_at,passcode_hash)
-		VALUES(?,?,?,?,?,?,?)`, n.TokenHash, string(n.ResourceType), n.ResourceID, n.CreatedBy, shareInstant(now),
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	id, err := s.insertIDTx(tx, s.bind(`INSERT INTO shares(token_hash,resource_type,resource_id,created_by,created_at,expires_at,passcode_hash)
+		VALUES(?,?,?,?,?,?,?)`), n.TokenHash, string(n.ResourceType), n.ResourceID, n.CreatedBy, shareInstant(now),
 		shareInstantPtr(n.ExpiresAt), pass)
+	if err != nil {
+		return 0, err
+	}
+	if n.PasscodeHash != "" && n.SealPasscode != nil {
+		sealed, err := n.SealPasscode(id)
+		if err != nil {
+			return 0, fmt.Errorf("seal the passcode: %w", err)
+		}
+		if _, err := tx.Exec(s.bind(`UPDATE shares SET passcode_sealed=? WHERE id=?`), sealed, id); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+// SharePasscodeSealed reads the sealed passcode of one link. sealed is nil for a link without one: no
+// passcode at all, or a passcode set before step 0028. hasHash says which of the two it is. The sealed
+// value is read on its own, never as part of Share, so no list or row type can carry it by accident.
+func (s *Store) SharePasscodeSealed(id int64) (sealed *string, hasHash bool, err error) {
+	var hash, seal sql.NullString
+	err = s.queryRow(`SELECT passcode_hash,passcode_sealed FROM shares WHERE id=?`, id).Scan(&hash, &seal)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, errShareNotFound
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return nullPtr(seal), hash.Valid, nil
 }
 
 // ShareByTokenHash is the one indexed read an open starts with. A hash that matches no row is
@@ -176,16 +217,17 @@ func (s *Store) SetShareExpiry(id int64, expires *time.Time) (bool, error) {
 }
 
 // SetSharePasscode stores a bcrypt hash. Removing a passcode is ClearSharePasscode, so an empty hash can
-// never be written by accident.
+// never be written by accident. The sealed copy of the old passcode is dropped with it: it would show a
+// passcode that no longer opens the link.
 func (s *Store) SetSharePasscode(id int64, hash string) (bool, error) {
 	if hash == "" {
 		return false, errors.New("an empty passcode hash cannot be stored")
 	}
-	return s.editShare(`UPDATE shares SET passcode_hash=? WHERE id=? AND revoked_at IS NULL`, hash, id)
+	return s.editShare(`UPDATE shares SET passcode_hash=?,passcode_sealed=NULL WHERE id=? AND revoked_at IS NULL`, hash, id)
 }
 
 func (s *Store) ClearSharePasscode(id int64) (bool, error) {
-	return s.editShare(`UPDATE shares SET passcode_hash=NULL WHERE id=? AND revoked_at IS NULL`, id)
+	return s.editShare(`UPDATE shares SET passcode_hash=NULL,passcode_sealed=NULL WHERE id=? AND revoked_at IS NULL`, id)
 }
 
 func (s *Store) editShare(q string, args ...any) (bool, error) {

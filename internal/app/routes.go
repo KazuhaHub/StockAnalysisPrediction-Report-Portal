@@ -687,6 +687,7 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	s.session(mux, "GET /api/shares", s.apiShareList)
 	s.session(mux, "PATCH /api/shares/{id}", s.apiShareEdit)
 	s.session(mux, "POST /api/shares/{id}/revoke", s.apiShareRevoke)
+	s.session(mux, "GET /api/shares/{id}/passcode", s.apiSharePasscode)
 	s.public(mux, "POST /api/share/open", s.apiShareOpen)
 	s.admin(mux, "GET /api/admin/shares", s.apiAdminShareList)
 	s.admin(mux, "POST /api/admin/shares/bulk", s.apiAdminShareBulk)
@@ -699,6 +700,7 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	s.admin(mux, "GET /api/admin/shares/{id}/history", s.apiAdminShareHistory)
 	s.admin(mux, "PATCH /api/admin/shares/{id}", s.apiAdminShareEdit)
 	s.admin(mux, "POST /api/admin/shares/{id}/revoke", s.apiAdminShareRevoke)
+	s.admin(mux, "GET /api/admin/shares/{id}/passcode", s.apiAdminSharePasscode)
 	s.admin(mux, "DELETE /api/admin/shares/{id}", s.apiAdminShareDelete)
 
 	// ---- The portal as an MCP server (docs/adr/0050-mcp-server.md) ----

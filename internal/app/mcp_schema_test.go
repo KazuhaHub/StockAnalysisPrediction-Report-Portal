@@ -15,8 +15,8 @@ func TestMCPStepDeclaresExactlyTheApprovedShape(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	steps := st.migrations()
-	if last := steps[len(steps)-1]; last.id != "0027" {
-		t.Fatalf("the MCP step must be the last in the list, got %s", last.id)
+	if prev := steps[len(steps)-2]; prev.id != "0027" {
+		t.Fatalf("the MCP step must precede the share passcode step in the list, got %s", prev.id)
 	}
 	m := migration0027()
 	if m.id != "0027" || !m.restore.olderDumpOK || m.restore.needsDataUpgrade || m.restore.upgradeOnRestore {
@@ -170,7 +170,8 @@ func TestMCPStepAppliesOnAFreshStore(t *testing.T) {
 func TestMCPBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
-	dump := withoutSections(t, dumpOf(t, src), []string{"account_tokens"}, []string{"0027"})
+	dump := withoutSections(t, dumpOf(t, src), []string{"account_tokens"}, []string{"0027", "0028"})
+	dump = withoutColumn(t, dump, "shares", "passcode_sealed")
 	dump = withoutColumn(t, dump, "user_groups", "mcp_access")
 	dump = withoutColumn(t, dump, "user_groups", "mcp_token_max_days")
 	if bytes.Contains(dump, []byte("mcp_access")) || bytes.Contains(dump, []byte(`"account_tokens"`)) || bytes.Contains(dump, []byte(`"0027"`)) {

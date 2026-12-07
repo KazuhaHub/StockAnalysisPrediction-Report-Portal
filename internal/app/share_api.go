@@ -500,6 +500,10 @@ func (s *Server) apiShareCreate(w http.ResponseWriter, r *http.Request, user str
 		jsonError(w, http.StatusInternalServerError, "could not create the link")
 		return
 	}
+	var seal func(id int64) (string, error)
+	if in.Passcode != nil {
+		seal = func(id int64) (string, error) { return s.sealSharePasscode(id, *in.Passcode) }
+	}
 	// The cap is counted again under a lock that covers the insert, so two requests that each saw room
 	// cannot both take the last place.
 	rt.createMu.Lock()
@@ -507,12 +511,13 @@ func (s *Server) apiShareCreate(w http.ResponseWriter, r *http.Request, user str
 	var id int64
 	if err == nil && !full {
 		id, err = s.st.CreateShare(NewShare{TokenHash: hash, ResourceType: ShareResourceReport, ResourceID: rep.ID,
-			CreatedBy: user, ExpiresAt: exp, PasscodeHash: passHash}, now)
+			CreatedBy: user, ExpiresAt: exp, PasscodeHash: passHash, SealPasscode: seal}, now)
 	}
 	rt.createMu.Unlock()
 	switch {
 	case err != nil:
-		jsonError(w, http.StatusInternalServerError, "database error")
+		log.Printf("share create for %q: %v", user, err)
+		jsonError(w, http.StatusInternalServerError, "could not create the link")
 		return
 	case full:
 		shareRefusal(w, http.StatusTooManyRequests, "share_limit", map[string]any{"limit": s.shareLimit(setShareLiveCap)})
@@ -676,7 +681,11 @@ func (s *Server) applyShareEdit(w http.ResponseWriter, r *http.Request, actor, b
 		if err != nil {
 			return fail(err)
 		}
-		edit.SetPasscode, edit.PasscodeHash = true, hash
+		sealed, err := s.sealSharePasscode(sh.ID, plan.passcode)
+		if err != nil {
+			return fail(err)
+		}
+		edit.SetPasscode, edit.PasscodeHash, edit.PasscodeSealed = true, hash, sealed
 	}
 	now := s.shareNow()
 	if capped && plan.setExpiry && !shareLiveAt(sh, now) {

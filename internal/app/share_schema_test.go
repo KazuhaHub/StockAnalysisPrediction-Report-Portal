@@ -82,6 +82,7 @@ func windBackBeforeShareStep(t *testing.T, st *Store) {
 		`ALTER TABLE user_groups DROP COLUMN share_allowed`,
 		`ALTER TABLE user_groups DROP COLUMN share_max_days`,
 		`DELETE FROM meta WHERE k='` + migrationLedgerKey("0026") + `'`,
+		`DELETE FROM meta WHERE k='` + migrationLedgerKey("0028") + `'`, // the table goes with its sealed column
 	} {
 		mustExec(t, st, q)
 	}
@@ -168,7 +169,7 @@ func TestShareBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
 	// The dump also predates the MCP step (0027), which follows this one in the ledger.
-	dump := withoutSections(t, dumpOf(t, src), []string{"shares", "account_tokens"}, []string{"0026", "0027"})
+	dump := withoutSections(t, dumpOf(t, src), []string{"shares", "account_tokens"}, []string{"0026", "0027", "0028"})
 	dump = withoutColumn(t, dump, "user_groups", "share_allowed")
 	dump = withoutColumn(t, dump, "user_groups", "share_max_days")
 	dump = withoutColumn(t, dump, "user_groups", "mcp_access")
@@ -205,6 +206,7 @@ func TestPostgresShareStepAppliesAndKeepsPolicyUntouched(t *testing.T) {
 		`ALTER TABLE user_groups DROP COLUMN IF EXISTS share_allowed`,
 		`ALTER TABLE user_groups DROP COLUMN IF EXISTS share_max_days`,
 		`DELETE FROM meta WHERE k='` + migrationLedgerKey("0026") + `'`,
+		`DELETE FROM meta WHERE k='` + migrationLedgerKey("0028") + `'`, // the table goes with its sealed column
 	} {
 		mustExec(t, st, q)
 	}

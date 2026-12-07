@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { App, Button, Dropdown } from 'antd'
 import { EllipsisOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
+import SharePasscodeDialog from './SharePasscodeDialog'
 import Confirm, { confirmAction } from './Confirm'
 import { api } from '../api/client'
 import { shareErrText } from '../lib/shareErrors'
@@ -31,6 +33,11 @@ export default function ShareRowActions({ row, admin, canDelete, compact, editDi
   const { t } = useTranslation()
   const { message, modal } = App.useApp()
   const ended = row.state === 'expired' || row.state === 'revoked'
+  const [viewing, setViewing] = useState(false)
+  const viewPasscode = () => {
+    onHold?.(true)
+    setViewing(true)
+  }
   const revoke = async () => {
     try {
       await api.post(admin ? `/api/admin/shares/${row.id}/revoke` : `/api/shares/${row.id}/revoke`)
@@ -71,6 +78,7 @@ export default function ShareRowActions({ row, admin, canDelete, compact, editDi
   const items = [
     ...(!ended ? [{ key: 'edit', label: t('share.edit'), disabled: editDisabled }] : []),
     ...(!ended && compact ? [{ type: 'divider' as const }, { key: 'revoke', label: t('share.revoke'), danger: true }] : []),
+    ...(row.has_passcode && row.state !== 'revoked' ? [{ key: 'passcode', label: t('share.viewPasscode') }] : []),
     ...(row.state === 'expired' ? [{ key: 'extend', label: t('share.extend'), disabled: editDisabled }] : []),
     ...(ended && canDelete ? [{ key: 'delete', label: t('share.delete'), danger: true }] : []),
   ]
@@ -86,11 +94,13 @@ export default function ShareRowActions({ row, admin, canDelete, compact, editDi
           domEvent.stopPropagation()
           if (key === 'delete') remove()
           else if (key === 'revoke') confirmRevoke()
+          else if (key === 'passcode') viewPasscode()
           else onEdit(row)
         } }}>
           <Button size="small" type="text" icon={<EllipsisOutlined aria-hidden="true" />} aria-label={t('share.more')} onClick={(e) => e.stopPropagation()} />
         </Dropdown>
       )}
+      {viewing && <SharePasscodeDialog id={row.id} admin={admin} onClosed={() => { setViewing(false); onHold?.(false) }} />}
     </span>
   )
 }
