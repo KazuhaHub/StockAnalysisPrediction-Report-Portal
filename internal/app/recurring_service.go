@@ -130,9 +130,26 @@ func (s *Server) updateRecurring(user string, existing RecurringTask, in recurri
 	return nil
 }
 
+// scheduleTargetAllowed is whether the workflow is one the account may schedule now: the unit's allow-list
+// for the scheduled-task surface applied, an agent-chat app excluded.
+func (s *Server) scheduleTargetAllowed(user string, targetID int64) bool {
+	for _, t := range s.runTargetsFor(user) {
+		if t.ID == targetID && targetServesSurface(t, SurfaceRecurring) {
+			return true
+		}
+	}
+	return false
+}
+
 // setRecurringEnabled turns a task on or off. changed is false (and nothing is audited) when the task
 // already had that state; a task that no longer exists is a 404 and is not audited.
 func (s *Server) setRecurringEnabled(user string, task RecurringTask, enabled bool, origin runOrigin) (bool, *recurringErr) {
+	// Resuming a task needs its workflow to still be on the caller's allowed list for the scheduled-task
+	// surface (the list can have narrowed since it was made); pausing is always allowed.
+	if enabled && !task.Enabled && !s.isAdmin(user) && !s.scheduleTargetAllowed(user, task.TargetID) {
+		e := refuse(http.StatusForbidden, "", "this workflow is not available to your group")
+		return false, &recurringErr{Status: e.Status, Msg: e.Msg, Refusal: e}
+	}
 	changed, err := s.st.SetRecurringEnabled(task.ID, enabled)
 	if err != nil {
 		if errors.Is(err, errRecurringNotFound) {

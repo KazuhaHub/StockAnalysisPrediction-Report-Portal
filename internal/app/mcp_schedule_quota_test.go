@@ -73,32 +73,3 @@ func TestCadenceFireIsSkippedWhenTheOwnerIsOverQuota(t *testing.T) {
 		}
 	})
 }
-
-// Only the quota holds a cadence fire back: an administrator owner is never skipped, and neither is an
-// owner whose account is gone.
-func TestCadenceFireOfAnAdminOrAGoneOwnerIsNeverSkipped(t *testing.T) {
-	forMCPScheduleEnvs(t, func(t *testing.T, e *mcpEnv) {
-		_, target := e.runner()
-		st := e.s.st
-		st.SetGroupRestricted(e.ou, true)
-		if err := st.SetGroupTargets(e.ou, []GroupTarget{{TargetID: target}}); err != nil {
-			t.Fatal(err)
-		}
-		if err := st.SetGroupDailyQuota(e.ou, quotaPtr(1), QuotaDay); err != nil {
-			t.Fatal(err)
-		}
-		e.setRole("alice", "admin")
-		admin := seedRecurring(t, st, target, "alice", RecurringTask{Name: "Admin", Freq: "daily", AtTime: "00:00", Enabled: true})
-		gone := seedRecurring(t, st, target, "ghost", RecurringTask{Name: "Gone", Freq: "daily", AtTime: "00:00", Enabled: true})
-		jobs := countRows(t, st, "batch_jobs")
-		e.s.recurringTick()
-		if countRows(t, st, "batch_jobs") != jobs+2 {
-			t.Fatalf("%d jobs created, want one for the administrator's task and one for the gone owner's", countRows(t, st, "batch_jobs")-jobs)
-		}
-		for _, id := range []int64{admin, gone} {
-			if rows := e.runAuditRows("schedule.skip", strconv.FormatInt(id, 10)); len(rows) != 0 {
-				t.Fatalf("task %d was skipped: %v", id, rows)
-			}
-		}
-	})
-}

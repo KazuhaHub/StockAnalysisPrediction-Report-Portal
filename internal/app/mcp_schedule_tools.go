@@ -281,17 +281,15 @@ func zoneNameFrom(tz string, tzSet bool, localtimeLink string) string {
 		case tz == "" || tz == "UTC":
 			return "UTC"
 		case strings.HasPrefix(tz, "/"):
-			if name := zoneinfoSuffix(tz); name != "" {
-				if _, err := os.Stat(tz); err == nil {
-					return name
-				}
-				if _, err := time.LoadLocation(name); err == nil {
-					return name
-				}
-			} else if _, err := os.Stat(tz); err == nil {
-				return "" // a zone file outside zoneinfo has no IANA name
+			// Go loads the file; one that is missing or is not zone data leaves the zone UTC.
+			data, err := os.ReadFile(tz)
+			if err != nil {
+				return "UTC"
 			}
-			return "UTC"
+			if _, err := time.LoadLocationFromTZData(tz, data); err != nil {
+				return "UTC"
+			}
+			return zoneinfoSuffix(tz) // "" for a zone file outside zoneinfo: it has no IANA name
 		}
 		if _, err := time.LoadLocation(tz); err == nil && tz != "Local" {
 			return tz

@@ -13,10 +13,35 @@ import (
 // Follow-up review of the scheduled-task work (ADR 0050): the zone Go uses, each refusal of a browser
 // run-now, allow-list drift on edits and resumes, edit plus toggle, and the name-length check.
 
+// writeTestZoneFile writes a minimal valid zone file (one UTC zone) and returns its path.
+func writeTestZoneFile(t *testing.T, path string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b := append([]byte("TZif"), 0)
+	b = append(b, make([]byte, 15)...)
+	for _, n := range []uint32{0, 0, 0, 0, 1, 4} { // isutcnt isstdcnt leapcnt timecnt typecnt charcnt
+		b = append(b, byte(n>>24), byte(n>>16), byte(n>>8), byte(n))
+	}
+	b = append(b, 0, 0, 0, 0, 0, 0) // one ttinfo: offset 0, not dst, abbreviation index 0
+	b = append(b, 'U', 'T', 'C', 0)
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestZoneNameFrom(t *testing.T) {
 	t.Parallel()
-	outside := filepath.Join(t.TempDir(), "custom-zone")
-	if err := os.WriteFile(outside, []byte("not a real zone file"), 0o600); err != nil {
+	dir := t.TempDir()
+	tokyo := writeTestZoneFile(t, filepath.Join(dir, "zoneinfo", "Asia", "Tokyo"))
+	outside := writeTestZoneFile(t, filepath.Join(dir, "custom-zone"))
+	junk := filepath.Join(dir, "zoneinfo", "Europe", "Junk")
+	if err := os.MkdirAll(filepath.Dir(junk), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(junk, []byte("not zone data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -32,10 +57,12 @@ func TestZoneNameFrom(t *testing.T) {
 		{"invalid TZ is UTC, as in Go", "Not/AZone", true, "/usr/share/zoneinfo/Asia/Tokyo", "UTC"},
 		{"empty TZ is UTC, as in Go", "", true, "/usr/share/zoneinfo/Asia/Tokyo", "UTC"},
 		{"TZ=UTC", "UTC", true, "", "UTC"},
-		{"absolute path named by its zoneinfo suffix", "/usr/share/zoneinfo/Asia/Tokyo", true, "", "Asia/Tokyo"},
-		{"colon and absolute path", ":/usr/share/zoneinfo/Asia/Tokyo", true, "/other/zoneinfo/Europe/Paris", "Asia/Tokyo"},
+		{"absolute path named by its zoneinfo suffix", tokyo, true, "", "Asia/Tokyo"},
+		{"colon and absolute path", ":" + tokyo, true, "/other/zoneinfo/Europe/Paris", "Asia/Tokyo"},
 		{"missing file is UTC", "/no/such/zone/file", true, "", "UTC"},
-		{"file outside zoneinfo has no name", outside, true, "", ""},
+		{"missing file under zoneinfo is UTC, as in Go", "/no/such/zoneinfo/Asia/Tokyo", true, "/usr/share/zoneinfo/Asia/Tokyo", "UTC"},
+		{"a file that is not zone data is UTC", junk, true, "", "UTC"},
+		{"zone file outside zoneinfo has no name", outside, true, "", ""},
 		{"unset TZ uses the link", "", false, "/var/db/timezone/zoneinfo/America/New_York", "America/New_York"},
 		{"unset TZ and no link", "", false, "", ""},
 		{"unset TZ and a link outside zoneinfo", "", false, "/etc/somewhere/else", ""},

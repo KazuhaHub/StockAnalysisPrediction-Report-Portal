@@ -374,7 +374,9 @@ A cadence fire queues runs on the owner's behalf, so a schedule must not be a wa
 `recurringTick` therefore checks the owner's run quota (`checkRunQuota`, the check `submitRun` and run-now
 use) with the task's row count before it creates the job, when the owner is a non-administrator whose
 account exists. Only the quota is checked: the run window, the active-run cap and the allow-list stay as they
-were for a cadence fire. When the quota refuses, no job is created, the period is still stamped (the stamp is
+were for a cadence fire. The quota is decided before the period is stamped, and a policy that cannot be read
+is an error, not a refusal: the period stays unstamped, nothing is audited, the error is logged and the next
+tick retries it. When the quota refuses, no job is created, the period is still stamped (the stamp is
 written before the fire, so the task is not retried every tick and the next period fires normally), one
 `schedule.skip` audit row is written (actor `system`, in the owner's OU, detail `reason: quota_exceeded`, the
 quota numbers, the owner and `via: "schedule"`) and one log line. An administrator owner, and an owner whose

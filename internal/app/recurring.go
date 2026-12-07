@@ -41,6 +41,13 @@ func (s *Server) recurringTick() {
 		if !due {
 			continue
 		}
+		// The owner's run quota is decided BEFORE the period is stamped, so a policy that cannot be read
+		// (an error, not a refusal) leaves the period unstamped and the next tick retries it.
+		over, err := s.cadenceQuotaVerdict(task)
+		if err != nil {
+			log.Printf("recurring task %d (%q): run quota not checked, retrying next tick: %v", task.ID, task.Name, err)
+			continue
+		}
 		// Fail closed: last_fired is the SOLE idempotency guard, so only fire once the stamp is
 		// durably recorded. If the write fails (a transient DB error), skip this period rather than
 		// risk an unguarded duplicate paid run — the next tick retries, consistent with no-backfill.
@@ -48,30 +55,35 @@ func (s *Server) recurringTick() {
 			log.Printf("recurring task %d (%q): stamping last_fired failed, not firing: %v", task.ID, task.Name, err)
 			continue
 		}
-		if s.skipCadenceFireForQuota(task) {
+		if over != nil {
+			s.recordCadenceSkip(task, over) // once: the stamp above is what stops a retry
 			continue
 		}
 		s.fireRecurringTask(task)
 	}
 }
 
-// skipCadenceFireForQuota applies the owner's run quota to a cadence fire (ADR 0018 amendment). A fire
-// queues runs on the owner's behalf, so a non-administrator owner out of quota gets no job this period:
-// the period is already stamped (recurringTick stamps before it fires), so the task is not retried every
-// tick and the next period fires normally, and one schedule.skip audit row and one log line record why.
-// Only the quota is checked: the run window, the active-run cap and the allow-list stay as they were for a
-// cadence fire. An administrator owner, and an owner whose account no longer exists, are never skipped
-// (a gone owner fires as before).
-func (s *Server) skipCadenceFireForQuota(task RecurringTask) bool {
-	owner := s.st.GetUser(task.CreatedBy)
-	if owner == nil || s.isAdmin(task.CreatedBy) {
-		return false
+// cadenceQuotaVerdict applies the owner's run quota to a cadence fire (ADR 0018 amendment). A fire queues
+// runs on the owner's behalf, so a non-administrator owner out of quota gets no job this period. It returns
+// the refusal (nil when the fire may go ahead). Only the quota is checked: the run window, the active-run
+// cap and the allow-list stay as they were for a cadence fire. An administrator owner, and an owner whose
+// account no longer exists, are never refused (a gone owner fires as before). A policy that cannot be read
+// is an error, not a refusal.
+func (s *Server) cadenceQuotaVerdict(task RecurringTask) (*runSubmitErr, error) {
+	if s.st.GetUser(task.CreatedBy) == nil || s.isAdmin(task.CreatedBy) {
+		return nil, nil
 	}
+	if _, err := s.st.EffectiveGroupSettingsErr(task.CreatedBy); err != nil {
+		return nil, err
+	}
+	return s.checkRunQuota(task.CreatedBy, len(decodeRecurringRows(task.Rows))), nil
+}
+
+// recordCadenceSkip records a period withheld for the run quota: one schedule.skip audit row and one log
+// line. The caller has already stamped the period, so the task is not retried every tick and the next
+// period fires normally.
+func (s *Server) recordCadenceSkip(task RecurringTask, e *runSubmitErr) {
 	rows := len(decodeRecurringRows(task.Rows))
-	e := s.checkRunQuota(task.CreatedBy, rows)
-	if e == nil {
-		return false
-	}
 	detail := map[string]any{
 		"reason": e.Code, "name": task.Name, "target_id": task.TargetID, "owner": task.CreatedBy,
 		"rows": rows, "freq": task.Freq, "at_time": task.AtTime, "via": "schedule",
@@ -88,7 +100,6 @@ func (s *Server) skipCadenceFireForQuota(task RecurringTask) bool {
 		TargetType: "schedule", TargetID: itoa64(task.ID), Detail: auditJSON(detail),
 	})
 	log.Printf("recurring task %d (%q): skipped this period, owner %q is over the run quota", task.ID, task.Name, task.CreatedBy)
-	return true
 }
 
 // fireRecurringTask creates one batch job from the task's template and records the fire. It is used
