@@ -126,8 +126,8 @@ func (s *Store) CreateAccountTokenCapped(t AccountToken, tokenHash string, now t
 	var id int64
 	err := s.withOUMutation(func(e migExec) error {
 		var n int
-		if err := e.queryRow(`SELECT COUNT(*) FROM account_tokens WHERE username=? AND revoked_at IS NULL AND expires_at>?`,
-			t.Username, mcpInstant(now)).Scan(&n); err != nil {
+		if err := e.queryRow(`SELECT COUNT(*) FROM account_tokens t WHERE t.username=? AND `+liveTokenCond,
+			append([]any{t.Username}, liveTokenArgs(now)...)...).Scan(&n); err != nil {
 			return err
 		}
 		if n >= max {
@@ -197,8 +197,8 @@ func (s *Store) ListAccountTokens(username string) ([]AccountToken, error) {
 // CountLiveAccountTokens counts an account's credentials that are neither revoked nor expired.
 func (s *Store) CountLiveAccountTokens(username string, now time.Time) (int, error) {
 	var n int
-	err := s.queryRow(`SELECT COUNT(*) FROM account_tokens WHERE username=? AND revoked_at IS NULL AND expires_at>?`,
-		username, mcpInstant(now)).Scan(&n)
+	err := s.queryRow(`SELECT COUNT(*) FROM account_tokens t WHERE t.username=? AND `+liveTokenCond,
+		append([]any{username}, liveTokenArgs(now)...)...).Scan(&n)
 	return n, err
 }
 
@@ -260,8 +260,8 @@ func (s *Store) ListAllAccountTokens(f AccountTokenFilter) ([]AccountTokenRow, i
 		args = append(args, f.LastUsedBefore)
 	}
 	if f.ActiveOnly {
-		where = append(where, `t.revoked_at IS NULL AND t.expires_at>?`)
-		args = append(args, mcpInstant(f.Now))
+		where = append(where, liveTokenCond)
+		args = append(args, liveTokenArgs(f.Now)...)
 	}
 	cond := ""
 	if len(where) > 0 {

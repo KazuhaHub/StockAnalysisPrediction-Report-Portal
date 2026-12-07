@@ -226,7 +226,7 @@ func TestOAuthRegistrationValidatesTheClient(t *testing.T) {
 			return w
 		}
 		good := []string{"https://claude.ai/api/mcp/auth_callback", "http://127.0.0.1:33418/cb", "http://localhost/cb", "http://[::1]:8080/cb",
-			"cursor://anysphere.cursor-retrieval/oauth/callback", "cherrystudio://mcp/oauth/callback"}
+			"com.anysphere.cursor://oauth/callback", "io.github.app.client:/callback"}
 		for _, u := range good {
 			w := post(`{"client_name":"App","redirect_uris":["` + u + `"],"token_endpoint_auth_method":"none"}`)
 			if w.Code != http.StatusCreated {
@@ -239,7 +239,10 @@ func TestOAuthRegistrationValidatesTheClient(t *testing.T) {
 			}
 		}
 		bad := []string{"http://client.example.com/cb", "https://client.example.com/cb#frag", "javascript:alert(1)", "data:text/html,x",
-			"file:///etc/passwd", "https://user:pw@client.example.com/cb", "/relative", "https:///nohost", "", "ftp://x.example.com/cb"}
+			"file:///etc/passwd", "https://user:pw@client.example.com/cb", "/relative", "https:///nohost", "", "ftp://x.example.com/cb",
+			// RFC 8252 section 7.1: a private-use scheme is a reverse domain name, so it has a dot.
+			"cursor://anysphere.cursor-retrieval/oauth/callback", "cherrystudio://mcp/oauth/callback", "myapp://cb",
+			"ms-word:ofe|u|http://x", "ms-appx.web://x", "search-ms:query=x", "jnlp:x", "itms-services://?action=x"}
 		for _, u := range bad {
 			w := post(`{"client_name":"App","redirect_uris":[` + jsonString(u) + `]}`)
 			wantOAuthError(t, w, 400, "invalid_redirect_uri")
@@ -364,22 +367,23 @@ func TestOAuthAuthorizeRefusals(t *testing.T) {
 				t.Errorf("%s → %d %q, want our own error page", u, w.Code, loc)
 			}
 		}
-		// Every other fault goes back to the client's redirect with the state.
-		for name, c := range map[string]struct {
-			u    string
-			code string
-		}{
-			"plain":        {authorizeURL(client, oauthTestRedirect, challenge, "s", url.Values{"code_challenge_method": {"plain"}}), "invalid_request"},
-			"no method":    {authorizeURL(client, oauthTestRedirect, challenge, "s", url.Values{"code_challenge_method": {""}}), "invalid_request"},
-			"no challenge": {authorizeURL(client, oauthTestRedirect, "", "s", nil), "invalid_request"},
-			"short":        {authorizeURL(client, oauthTestRedirect, "abc", "s", nil), "invalid_request"},
-			"token":        {authorizeURL(client, oauthTestRedirect, challenge, "s", url.Values{"response_type": {"token"}}), "unsupported_response_type"},
-			"resource":     {authorizeURL(client, oauthTestRedirect, challenge, "s", url.Values{"resource": {"https://other.example.com/mcp"}}), "invalid_target"},
+		// Every other fault is raised before anyone has approved anything, so it is shown on our own page too:
+		// nothing goes back to the client's address until a signed-in person has chosen Allow or Deny.
+		for name, u := range map[string]string{
+			"plain":        authorizeURL(client, oauthTestRedirect, challenge, "s", url.Values{"code_challenge_method": {"plain"}}),
+			"no method":    authorizeURL(client, oauthTestRedirect, challenge, "s", url.Values{"code_challenge_method": {""}}),
+			"no challenge": authorizeURL(client, oauthTestRedirect, "", "s", nil),
+			"short":        authorizeURL(client, oauthTestRedirect, "abc", "s", nil),
+			"token":        authorizeURL(client, oauthTestRedirect, challenge, "s", url.Values{"response_type": {"token"}}),
+			"resource":     authorizeURL(client, oauthTestRedirect, challenge, "s", url.Values{"resource": {"https://other.example.com/mcp"}}),
 		} {
-			w := e.get(c.u)
-			loc, _ := url.Parse(w.Header().Get("Location"))
-			if w.Code != http.StatusFound || loc == nil || loc.Host != "client.example.com" || loc.Query().Get("error") != c.code || loc.Query().Get("state") != "s" {
-				t.Errorf("%s → %d %q, want redirect to the client with error=%s and the state", name, w.Code, w.Header().Get("Location"), c.code)
+			w := e.get(u)
+			loc := w.Header().Get("Location")
+			if w.Code != http.StatusFound || !strings.HasPrefix(loc, "/oauth/consent?error=") {
+				t.Errorf("%s -> %d %q, want our own error page and no redirect to the client", name, w.Code, loc)
+			}
+			if strings.Contains(loc, "client.example.com") {
+				t.Errorf("%s leaked a redirect to the client: %q", name, loc)
 			}
 		}
 		// The portal's own /mcp is the one resource.
@@ -419,8 +423,8 @@ func TestOAuthConsentDecisionIsGuarded(t *testing.T) {
 		// Anonymous: refused.
 		wantCode(t, e.do("", "POST", "/api/oauth/requests/"+req+"/decision", `{"allow":true,"level":"read"}`), 401, "")
 		wantCode(t, e.do("", "GET", "/api/oauth/requests/"+req, ""), 401, "")
-		// Approving asks for the step-up a new credential asks for.
-		w := e.do("alice", "POST", "/api/oauth/requests/"+req+"/decision", `{"allow":true,"level":"read"}`)
+		// Approving asks for the step-up a new credential asks for, unless the person signed in a moment ago.
+		w := e.doAged("alice", "POST", "/api/oauth/requests/"+req+"/decision", `{"allow":true,"level":"read"}`)
 		if w.Code != 403 {
 			t.Fatalf("approval without a step-up: %d %s", w.Code, w.Body.String())
 		}
@@ -566,6 +570,8 @@ func TestOAuthCodeExpiresAfterSixtySeconds(t *testing.T) {
 
 func TestOAuthRefreshRotatesAndReuseRevokesTheChain(t *testing.T) {
 	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		now := time.Now()
+		e.s.oauthClock = func() time.Time { return now }
 		client, first := e.connect("alice", "read")
 		w := e.refresh(client, first.Refresh)
 		wantCode(t, w, 200, "")
@@ -583,7 +589,8 @@ func TestOAuthRefreshRotatesAndReuseRevokesTheChain(t *testing.T) {
 		// Another client cannot use this client's refresh token.
 		other := e.registerClient("Other", oauthTestRedirect)
 		wantOAuthError(t, e.refresh(other, second.Refresh), 400, "invalid_grant")
-		// The old refresh token presented again is a theft signal: the whole chain ends.
+		// The old refresh token presented again, after the grace window, is a theft signal: the whole chain ends.
+		now = now.Add(2 * oauthRefreshGrace)
 		wantOAuthError(t, e.refresh(client, first.Refresh), 400, "invalid_grant")
 		if e.rpc(second.Access, "tools/list", map[string]any{}).Code != 401 {
 			t.Error("reuse detection left the live access token working")

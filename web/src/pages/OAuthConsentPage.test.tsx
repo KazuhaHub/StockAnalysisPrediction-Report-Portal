@@ -80,6 +80,26 @@ describe('OAuthConsentPage', () => {
     await waitFor(() => expect(navMock).toHaveBeenCalledWith('https://claude.ai/api/mcp/auth_callback?code=c1&state=s'))
   })
 
+  it('approves without a password prompt when the person signed in a moment ago', async () => {
+    current = info({ recent_signin: true })
+    apiMock.post.mockResolvedValue({ redirect: 'https://claude.ai/api/mcp/auth_callback?code=c2&state=s' })
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'oauth.consent.allow' }))
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/api/oauth/requests/req123/decision', { allow: true, level: 'read' }))
+    await waitFor(() => expect(navMock).toHaveBeenCalledWith('https://claude.ai/api/mcp/auth_callback?code=c2&state=s'))
+    expect(apiMock.stepUp).not.toHaveBeenCalled()
+    expect(document.querySelector('input[type="password"]')).toBeNull()
+  })
+
+  it('asks for the proof after all when the server finds the sign-in too old', async () => {
+    current = info({ recent_signin: true })
+    apiMock.post.mockRejectedValue(new ApiErrorMock(403, 'confirm with your password or a current code first'))
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'oauth.consent.allow' }))
+    await waitFor(() => expect(document.querySelector('input[type="password"]')).not.toBeNull())
+    expect(navMock).not.toHaveBeenCalled()
+  })
+
   it('offers only the levels the unit allows', async () => {
     current = info({ access: 'read', allowed_levels: ['read'] })
     mount()

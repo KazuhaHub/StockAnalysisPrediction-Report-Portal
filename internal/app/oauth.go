@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -43,11 +44,24 @@ const (
 	// against filling it, together with the cleanup of clients that were never used.
 	oauthRegisterPerHour = 20
 	oauthClientsMax      = 20000
-	// oauthMemMax bounds each in-memory table.
-	oauthMemMax = 5000
+	// oauthMemMax bounds each in-memory table. A pending authorization request is also bounded per client and
+	// per source, so one actor cannot fill the table; when a bound is reached the oldest request goes.
+	oauthMemMax            = 5000
+	oauthRequestsPerClient = 10
+	oauthRequestsPerSource = 20
 
-	oauthUnusedClientRetention = 30 * 24 * time.Hour
+	// A client that was registered and never used is useless after a day: nothing a person approved depends on it.
+	oauthUnusedClientRetention = 24 * time.Hour
 	oauthIdleClientRetention   = 180 * 24 * time.Hour
+
+	// oauthRefreshGrace is how long after a rotation the spent refresh token is still only "already used": a
+	// retry after a lost response, or two processes refreshing at once, is not theft. After it, reuse ends the
+	// grant. A rotated row is kept a day beyond the grace window, then removed.
+	oauthRefreshGrace     = 60 * time.Second
+	oauthRotatedRetention = 24 * time.Hour
+
+	// oauthFreshSignIn is how recent a sign-in must be to stand in for the step-up proof on the consent page.
+	oauthFreshSignIn = 5 * time.Minute
 )
 
 func (s *Server) oauthNow() time.Time {
@@ -111,8 +125,54 @@ func oauthError(w http.ResponseWriter, status int, code, desc string) {
 	oauthJSON(w, status, map[string]any{"error": code, "error_description": desc})
 }
 
+// oauthSource names who a request comes from for limits: the whole address for IPv4, the /64 for IPv6 (one
+// subscriber commonly holds a whole /64, so keying by address would let it pick a fresh source at will).
+func oauthSource(r *http.Request, trusted []*net.IPNet) string {
+	raw := clientIP(r, trusted)
+	ip := net.ParseIP(raw)
+	if ip == nil {
+		return raw
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
+}
+
 func (s *Server) oauthRateOK(r *http.Request, bucket string, limit int, window time.Duration) bool {
-	return s.mcpRate.allow("oauth:"+bucket+":"+clientIP(r, s.trustedNets), limit, window, time.Now())
+	return s.mcpRate.allow("oauth:"+bucket+":"+oauthSource(r, s.trustedNets), limit, window, time.Now())
+}
+
+// oauthSameResource compares an RFC 8707 resource with this portal's /mcp address by host and path, not by
+// scheme: behind a TLS-terminating proxy the portal may see http while the client correctly says https.
+func oauthSameResource(given, want string) bool {
+	g, err := url.Parse(strings.TrimSpace(given))
+	w, err2 := url.Parse(want)
+	if err != nil || err2 != nil || g.Host == "" || (g.Scheme != "https" && g.Scheme != "http") || g.RawQuery != "" || g.Fragment != "" {
+		return false
+	}
+	return strings.EqualFold(g.Host, w.Host) && strings.TrimRight(g.Path, "/") == strings.TrimRight(w.Path, "/")
+}
+
+// recentSignIn reports whether this request's session was created within the last oauthFreshSignIn. A
+// person who has just typed their password does not need to type it again to approve an app in the same
+// minute; an older session (or none) does. Uses the session's own start, so there is nothing new to store.
+func (s *Server) recentSignIn(r *http.Request, user string) bool {
+	id := sessionID(r)
+	if id == "" {
+		return false
+	}
+	now := time.Now().Unix()
+	var created int64
+	err := s.st.queryRow(`SELECT created_at FROM user_sessions WHERE id=? AND username=? AND revoked=0 AND expires_at>?`, id, user, now).Scan(&created)
+	return err == nil && now-created <= int64(oauthFreshSignIn/time.Second) && created <= now+60
+}
+
+func (s *Server) oauthClientsLimit() int {
+	if s.oauthClientsCap > 0 {
+		return s.oauthClientsCap
+	}
+	return oauthClientsMax
 }
 
 // ---------- discovery ----------
@@ -162,6 +222,7 @@ var (
 		"javascript": true, "data": true, "file": true, "vbscript": true, "blob": true, "about": true, "ftp": true,
 		"ws": true, "wss": true, "chrome": true, "chrome-extension": true, "view-source": true, "jar": true,
 		"intent": true, "content": true, "mailto": true, "tel": true, "sms": true, "filesystem": true,
+		"search-ms": true, "jnlp": true, "itms-services": true,
 	}
 )
 
@@ -169,6 +230,18 @@ func oauthLoopbackHost(h string) bool {
 	switch strings.ToLower(h) {
 	case "127.0.0.1", "localhost", "::1":
 		return true
+	}
+	return false
+}
+
+// oauthSchemeDenied is the second layer behind the dotted-scheme rule: schemes the operating system or a
+// browser handles for other purposes, matched on the whole scheme and on its first label.
+func oauthSchemeDenied(scheme string) bool {
+	label, _, _ := strings.Cut(scheme, ".")
+	for _, s := range []string{scheme, label} {
+		if oauthDeniedSchemes[s] || strings.HasPrefix(s, "ms-") {
+			return true
+		}
 	}
 	return false
 }
@@ -190,7 +263,11 @@ func oauthRedirectKind(raw string) (string, bool) {
 		return "web", u.Hostname() != ""
 	case scheme == "http":
 		return "local", oauthLoopbackHost(u.Hostname())
-	case oauthDeniedSchemes[scheme] || !oauthSchemeRE.MatchString(scheme):
+	case !oauthSchemeRE.MatchString(scheme), oauthSchemeDenied(scheme):
+		return "", false
+	// RFC 8252 section 7.1: a private-use scheme is the reverse of a domain name the app's author controls,
+	// so it contains a dot. A bare word (myapp://) can be claimed by anything on the same computer.
+	case !strings.Contains(scheme, "."):
 		return "", false
 	}
 	if u.Host == "" && u.Path == "" && u.Opaque == "" {
@@ -239,7 +316,8 @@ func oauthRegisteredRedirect(registered []string, given string) (string, bool) {
 
 func cleanOAuthName(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		// Controls and format characters (bidi overrides, zero-width joiners) could make a name read as another.
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
@@ -311,7 +389,7 @@ func (s *Server) oauthRegister(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, http.StatusTooManyRequests, "temporarily_unavailable", "too many registrations from this address, try again later")
 		return
 	}
-	if n, err := s.st.CountOAuthClients(); err != nil || n >= oauthClientsMax {
+	if !s.makeRoomForClient() {
 		oauthError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "client registration is unavailable")
 		return
 	}
@@ -338,24 +416,48 @@ func (s *Server) oauthRegister(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// makeRoomForClient keeps the client table under its cap by evicting the oldest clients that were never used
+// and hold no grant, rather than refusing registrations: a flood of throwaway clients then only pushes out its
+// own kind. It reports false when the table is full of clients that matter.
+func (s *Server) makeRoomForClient() bool {
+	limit := s.oauthClientsLimit()
+	n, err := s.st.CountOAuthClients()
+	if err != nil {
+		return false
+	}
+	if n < limit {
+		return true
+	}
+	if _, err := s.st.EvictUnusedOAuthClients(n - limit + 1); err != nil {
+		log.Printf("oauth register: evict: %v", err)
+		return false
+	}
+	n, err = s.st.CountOAuthClients()
+	return err == nil && n < limit
+}
+
 // ---------- the authorization request ----------
 
 // oauthRequest is an authorization request that passed validation and waits for a person's answer.
 type oauthRequest struct {
 	clientID, redirectURI, challenge, state, resource string
 	level                                             string // what the client asked for (scope), a hint for the form
-	expires                                           time.Time
+	redirectGiven                                     bool   // redirect_uri was in the request, so the token request must repeat it
+	source                                            string // who started it, for the per-source bound
+	created, expires                                  time.Time
 }
 
 // oauthCode is an issued authorization code.
 type oauthCode struct {
 	user, clientID, redirectURI, challenge, level, resource string
+	redirectGiven                                           bool
 	expires                                                 time.Time
 	used                                                    bool
 	grantID                                                 int64 // the grant a successful exchange created, so a replay can end it
 }
 
 type oauthMem struct {
+	max      int // the table bound; zero is oauthMemMax (a test sets it lower)
 	mu       sync.Mutex
 	requests map[string]*oauthRequest
 	codes    map[string]*oauthCode
@@ -374,17 +476,57 @@ func (m *oauthMem) sweep(now time.Time) {
 	}
 }
 
+func (m *oauthMem) limit() int {
+	if m.max > 0 {
+		return m.max
+	}
+	return oauthMemMax
+}
+
+// evictOldestRequest drops the oldest request that match accepts; the caller holds the lock.
+func (m *oauthMem) evictOldestRequest(match func(*oauthRequest) bool) {
+	var oldestID string
+	var oldest time.Time
+	for id, q := range m.requests {
+		if match(q) && (oldestID == "" || q.created.Before(oldest)) {
+			oldestID, oldest = id, q.created
+		}
+	}
+	delete(m.requests, oldestID)
+}
+
+func (m *oauthMem) countRequests(match func(*oauthRequest) bool) int {
+	n := 0
+	for _, q := range m.requests {
+		if match(q) {
+			n++
+		}
+	}
+	return n
+}
+
+// putRequest stores a pending request. It never refuses: when the client's, the source's or the whole table's
+// bound is reached the oldest request in that scope is dropped, so a flood from one actor displaces only its
+// own requests and the newest request always survives.
 func (m *oauthMem) putRequest(id string, r *oauthRequest, now time.Time) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.requests == nil {
 		m.requests = map[string]*oauthRequest{}
 	}
-	if len(m.requests) >= oauthMemMax {
-		m.sweep(now)
-		if len(m.requests) >= oauthMemMax {
-			return false
-		}
+	m.sweep(now)
+	r.created = now
+	byClient := func(q *oauthRequest) bool { return q.clientID == r.clientID }
+	bySource := func(q *oauthRequest) bool { return q.source == r.source }
+	all := func(*oauthRequest) bool { return true }
+	for m.countRequests(byClient) >= oauthRequestsPerClient {
+		m.evictOldestRequest(byClient)
+	}
+	for m.countRequests(bySource) >= oauthRequestsPerSource {
+		m.evictOldestRequest(bySource)
+	}
+	for len(m.requests) >= m.limit() {
+		m.evictOldestRequest(all)
 	}
 	m.requests[id] = r
 	return true
@@ -419,9 +561,9 @@ func (m *oauthMem) putCode(code string, c *oauthCode, now time.Time) bool {
 	if m.codes == nil {
 		m.codes = map[string]*oauthCode{}
 	}
-	if len(m.codes) >= oauthMemMax {
+	if len(m.codes) >= m.limit() {
 		m.sweep(now)
-		if len(m.codes) >= oauthMemMax {
+		if len(m.codes) >= m.limit() {
 			return false
 		}
 	}
@@ -475,9 +617,11 @@ func oauthRedirectWith(redirect string, params map[string]string) string {
 
 // GET /oauth/authorize
 //
-// Validates the request and hands the browser to the SPA's consent page with an opaque request id. A fault in
-// the client or the redirect URI is shown on our own page and never redirected (the redirect target cannot be
-// trusted); every other fault goes back to the client's registered redirect with the state.
+// Validates the request and hands the browser to the SPA's consent page with an opaque request id. Every fault,
+// whether in the client, the redirect address, the PKCE parameters or the resource, is shown on our own consent
+// page: nothing is redirected to the client's address until a signed-in person has chosen Allow or Deny (the
+// only redirects there are the answers to that choice). A request that fails validation has proved nothing
+// about the address it names, and an unauthenticated visitor must not be able to bounce the browser anywhere.
 func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	if !s.oauthGate(w, r) {
 		return
@@ -501,32 +645,29 @@ func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		consentError("invalid_client")
 		return
 	}
-	// Nothing below redirects to the client until the address is one it registered: an unknown client or
-	// address renders the consent page's error and never leaves the portal (RFC 6749, section 4.1.2.1).
 	given := q.Get("redirect_uri")
+	redirectGiven := given != ""
 	if given == "" && len(client.RedirectURIs) == 1 {
 		given = client.RedirectURIs[0]
 	}
+	// The address kept from here on is built from a registered one (oauthRegisteredRedirect), never from the
+	// request's own text.
 	redirect, ok := oauthRegisteredRedirect(client.RedirectURIs, given)
 	if !ok {
 		consentError("invalid_redirect")
 		return
 	}
-	state := q.Get("state")
-	fail := func(code, desc string) {
-		http.Redirect(w, r, oauthRedirectWith(redirect, map[string]string{"error": code, "error_description": desc, "state": state}), http.StatusFound)
-	}
 	if q.Get("response_type") != "code" {
-		fail("unsupported_response_type", "only response_type=code is supported")
+		consentError("unsupported_response_type")
 		return
 	}
 	if q.Get("code_challenge_method") != "S256" || !pkceChallengeRE.MatchString(q.Get("code_challenge")) {
-		fail("invalid_request", "PKCE with code_challenge_method=S256 is required")
+		consentError("invalid_request")
 		return
 	}
 	resource := q.Get("resource")
-	if resource != "" && strings.TrimRight(resource, "/") != s.oauthBase(r)+"/mcp" {
-		fail("invalid_target", "the resource must be this portal's /mcp address")
+	if resource != "" && !oauthSameResource(resource, s.oauthBase(r)+"/mcp") {
+		consentError("invalid_target")
 		return
 	}
 	level := mcpLevelRead
@@ -535,15 +676,17 @@ func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := randomOAuthString("", 32)
 	if err != nil {
-		fail("server_error", "could not start the request")
+		consentError("server_error")
 		return
 	}
 	now := s.oauthNow()
-	if !s.oauthRateOK(r, "authorize", 60, time.Minute) || !s.oauth.putRequest(id, &oauthRequest{clientID: client.ID, redirectURI: redirect,
-		challenge: q.Get("code_challenge"), state: state, resource: resource, level: level, expires: now.Add(oauthRequestTTL)}, now) {
-		fail("temporarily_unavailable", "too many requests, try again shortly")
+	if !s.oauthRateOK(r, "authorize", 60, time.Minute) {
+		consentError("temporarily_unavailable")
 		return
 	}
+	s.oauth.putRequest(id, &oauthRequest{clientID: client.ID, redirectURI: redirect, redirectGiven: redirectGiven,
+		challenge: q.Get("code_challenge"), state: q.Get("state"), resource: resource, level: level,
+		source: oauthSource(r, s.trustedNets), expires: now.Add(oauthRequestTTL)}, now)
 	http.Redirect(w, r, "/oauth/consent?request="+url.QueryEscape(id), http.StatusFound)
 }
 
@@ -615,6 +758,7 @@ func (s *Server) apiOAuthRequestInfo(w http.ResponseWriter, r *http.Request, use
 	writeJSON(w, map[string]any{
 		"enabled": s.mcpEnabled(), "access": pol.Access, "allowed_levels": allowed, "default_level": def,
 		"lifetime_days": normalizeMCPTokenMaxDays(pol.MaxDays),
+		"recent_signin": s.recentSignIn(r, user),
 		"client":        map[string]any{"id": client.ID, "name": client.Name},
 		"redirect":      oauthRedirectInfo(req.redirectURI),
 	})
@@ -684,7 +828,9 @@ func (s *Server) apiOAuthDecision(w http.ResponseWriter, r *http.Request, user s
 		mcpRefusal(w, http.StatusForbidden, "mcp_level_over_policy")
 		return
 	}
-	if !s.requireStepUp(w, r, user) {
+	// A sign-in from the last few minutes is proof enough (login, consent and Allow in one go does not ask
+	// twice); a session older than that has to re-prove, as creating a personal token does.
+	if !s.recentSignIn(r, user) && !s.requireStepUp(w, r, user) {
 		return
 	}
 	if s.oauth.takeRequest(id, now) == nil {
@@ -693,7 +839,7 @@ func (s *Server) apiOAuthDecision(w http.ResponseWriter, r *http.Request, user s
 	}
 	code, err := randomOAuthString("", 32)
 	if err != nil || !s.oauth.putCode(code, &oauthCode{user: user, clientID: client.ID, redirectURI: req.redirectURI, challenge: req.challenge,
-		level: in.Level, resource: req.resource, expires: now.Add(oauthCodeTTL)}, now) {
+		level: in.Level, resource: req.resource, redirectGiven: req.redirectGiven, expires: now.Add(oauthCodeTTL)}, now) {
 		jsonError(w, http.StatusServiceUnavailable, "could not issue the approval, try again")
 		return
 	}
@@ -787,14 +933,17 @@ func (s *Server) oauthExchangeCode(w http.ResponseWriter, r *http.Request, clien
 	sum := sha256.Sum256([]byte(verifier))
 	computed := base64.RawURLEncoding.EncodeToString(sum[:])
 	switch {
-	case c.clientID != client.ID, form.Get("redirect_uri") != c.redirectURI:
+	// RFC 6749 section 4.1.3: the redirect_uri is required only when the authorization request carried one;
+	// when present it must always be the same.
+	case c.clientID != client.ID, c.redirectGiven && form.Get("redirect_uri") != c.redirectURI,
+		form.Get("redirect_uri") != "" && form.Get("redirect_uri") != c.redirectURI:
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "the code was not issued for this client and redirect URI")
 		return
 	case !pkceVerifierRE.MatchString(verifier), subtle.ConstantTimeCompare([]byte(computed), []byte(c.challenge)) != 1:
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "the PKCE verifier does not match")
 		return
 	}
-	if res := form.Get("resource"); res != "" && c.resource != "" && strings.TrimRight(res, "/") != strings.TrimRight(c.resource, "/") {
+	if res := form.Get("resource"); res != "" && c.resource != "" && !oauthSameResource(res, c.resource) {
 		oauthError(w, http.StatusBadRequest, "invalid_target", "the resource differs from the one approved")
 		return
 	}
@@ -877,6 +1026,11 @@ func (s *Server) oauthRefreshGrant(w http.ResponseWriter, r *http.Request, clien
 		invalid("the refresh token was already used")
 	}
 	if rt.RotatedAt != "" {
+		// Spent a moment ago: a retry or a concurrent refresh, refused but not theft. Spent longer ago: reuse.
+		if at, perr := time.Parse(time.RFC3339, rt.RotatedAt); perr == nil && now.Sub(at) < oauthRefreshGrace {
+			invalid("the refresh token was already used")
+			return
+		}
 		reuse()
 		return
 	}
@@ -924,7 +1078,8 @@ func (s *Server) oauthRefreshGrant(w http.ResponseWriter, r *http.Request, clien
 		return
 	}
 	if !fresh {
-		reuse()
+		// Another request spent this token between the read and the write: inside the grace window by construction.
+		invalid("the refresh token was already used")
 		return
 	}
 	s.st.TouchOAuthClient(client.ID, now)

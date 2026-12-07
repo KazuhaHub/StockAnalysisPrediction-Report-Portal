@@ -26,7 +26,7 @@ const tok = (over: Record<string, unknown>) => ({
   created_at: '2026-12-01T09:00:00Z', expires_at: '2027-01-01T09:00:00Z', last_used_at: '', last_used_ip: '', revoked_at: '', revoked_by: '',
   ou: 7, ou_name: 'Research', ...over,
 })
-let settings: { enabled: boolean; path: string; public_url?: string }
+let settings: { enabled: boolean; path: string; public_url?: string; issuer?: string; issuer_insecure?: boolean }
 let tokens: Record<string, unknown>[]
 const tokenCalls = () => api.get.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/api/admin/mcp/tokens'))
 
@@ -91,6 +91,19 @@ describe('McpPage', () => {
       mount()
       expect(await screen.findByDisplayValue(`${window.location.origin}/mcp`)).toBeTruthy()
       expect(screen.getByText(/mcp.page.endpointFromOrigin/)).toBeTruthy()
+    })
+
+    it('warns the administrator to set the public URL when apps would be sent to a plain http address', async () => {
+      settings = { enabled: true, path: '/mcp', issuer: 'http://portal.example.com', issuer_insecure: true }
+      mount()
+      expect(await screen.findByText(/mcp.page.insecureIssuer/)).toBeTruthy()
+    })
+
+    it('says nothing when the address apps are sent to is secure', async () => {
+      settings = { enabled: true, path: '/mcp', public_url: 'https://portal.example.com', issuer: 'https://portal.example.com', issuer_insecure: false }
+      mount()
+      expect(await screen.findByDisplayValue('https://portal.example.com/mcp')).toBeTruthy()
+      expect(screen.queryByText(/mcp.page.insecureIssuer/)).toBeNull()
     })
 
     it('keeps the filters and the page in the address, and reads them back from it', async () => {

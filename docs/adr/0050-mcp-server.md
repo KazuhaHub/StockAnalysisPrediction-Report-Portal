@@ -399,13 +399,20 @@ per-source request ceiling of the machine API:
 - `GET /.well-known/oauth-authorization-server`, RFC 8414: S256 only, public clients only
   (`token_endpoint_auth_methods_supported: ["none"]`), `authorization_code` and `refresh_token`.
 - `POST /oauth/register`, Dynamic Client Registration (RFC 7591). Open, because a client has no account
-  yet, so it is bounded instead: 20 registrations per source per hour, 20000 clients in all, a name of at
-  most 100 characters, and a client that never gets a grant is purged after 30 days (an idle one after 180
-  days). A confidential client (`token_endpoint_auth_method` other than `none`) is refused.
+  yet, so it is bounded instead: 20 registrations per source per hour (a source is the whole address for
+  IPv4 and the /64 for IPv6), a name of at most 100 characters with control and format characters removed,
+  and 20000 clients in all. At the cap the oldest clients that were never used and hold no live grant are
+  evicted to make room, so a flood of throwaway clients displaces only its own kind; the registration is
+  refused only when every client is in use. A client that is not used within a day of registering is purged
+  by the daily cleanup (an idle one after 180 days). A confidential client (`token_endpoint_auth_method` other than `none`) is refused.
 - `GET /oauth/authorize` validates the request (registered client, exact redirect match, `code_challenge`
-  with `S256` only, RFC 8707 `resource` equal to this portal's `/mcp`), holds it in memory for ten minutes
-  and sends the browser to the consent page. A request that is wrong in the client or redirect is never
-  redirected back to the client's address; it lands on the consent page with an error code instead.
+  with `S256` only, RFC 8707 `resource` equal to this portal's `/mcp`, compared by host and path so a proxy
+  that hides https does not break it), holds it in memory for ten minutes and sends the browser to the consent
+  page. Every fault, in the client, the redirect, the response type, PKCE or the resource, is shown on the
+  consent page with an error code. Nothing is redirected to the client's address before a signed-in person has
+  chosen: the only redirects there are the answers to Allow and Deny (including `access_denied`), and the
+  address used is the registered value. At most 10 pending requests per client and 20 per source are kept;
+  past either bound, or the table's own bound, the oldest request in that scope is dropped.
 - `/oauth/consent` is a page of the SPA behind the normal sign-in. A person who is not signed in is sent
   to the sign-in page and returned (only `/oauth/` paths are remembered). The page names the app and the
   host it will be sent back to, offers the levels the OU allows, says how long the connection lasts and
@@ -417,15 +424,23 @@ per-source request ceiling of the machine API:
 a web client registers an `https` address, matched exactly; a client running on the same computer
 registers `http://127.0.0.1`, `http://[::1]` or `http://localhost` and may use any port at request time
 (RFC 8252, section 7.3), since it cannot know its port in advance; an installed app registers a custom
-scheme (`cursor://...`, `workbuddy://...`), matched exactly. Custom schemes are accepted except a denylist of schemes a page can run or that are never an app callback
-(`javascript`, `data`, `file`, `vbscript`, `blob`, `about`, `ftp`, `ws`, `wss`, `chrome`, `mailto`, `tel` and the like), and the
-consent page says the browser will open an app on this computer. Plain `http` is accepted only for loopback. A fragment or user information in a redirect is refused.
+scheme, matched exactly. Only reverse-domain private-use schemes are accepted (RFC 8252, section 7.1): the
+scheme must contain a dot (`com.example.app:/callback`), because a bare word such as `myapp://` can be claimed
+by anything on the same computer. A denylist stays as a second layer, matched on the whole scheme and on its
+first label: `javascript`, `data`, `file`, `vbscript`, `blob`, `about`, `ftp`, `ws`, `wss`, `chrome`, `mailto`,
+`tel`, `search-ms`, `jnlp`, `itms-services` and every `ms-*`. The consent page says the browser will open an
+app on this computer. Plain `http` is accepted only for loopback. A fragment or user information in a
+redirect is refused. Claude and ChatGPT register `https` addresses, and Cherry Studio, Codex and Gemini CLI
+register loopback addresses; none of them needs a custom scheme.
 
 **Grants.** A grant is one `account_tokens` row of kind `oauth` plus a chain of refresh tokens. The access
 token lives one hour and the row's id is the grant's stable identity, so the account page lists one
 "connected app" per connection, not one row an hour. A refresh replaces the access token in place and
 issues a new refresh token; presenting a refresh token that was already used ends the whole grant
-(OAuth 2.1 reuse detection) and writes `oauth.refresh_reuse`. A client and a person hold at most one
+(OAuth 2.1 reuse detection) and writes `oauth.refresh_reuse`, except that a refresh token spent within
+the last 60 seconds is only refused with `invalid_grant`: a retry after a lost response, or two processes
+refreshing at once, is not theft. A spent row is kept for the grace window plus a day for that decision,
+then removed on its own clock (its expiry would never come under a no-limit policy). A client and a person hold at most one
 live grant per pair: approving again replaces the earlier one. Authorization codes and pending requests
 are in memory only (60 seconds and ten minutes), so a restart in that window makes the person approve
 again; refresh tokens and clients are in the database.
@@ -435,18 +450,29 @@ with `expires_at = now + the OU's current mcp_token_max_days`, read again at ref
 no-limit setting the grant lasts until it is revoked. Access tokens stay at one hour. Lowering the OU's
 limit takes effect at the next refresh, and a refresh token that has been idle longer than the new limit
 since its last rotation is refused. The grant's status and expiry in the lists come from the live
-refresh token, not from the one-hour access token. The consent page says it in plain words: it stays
+refresh token, not from the one-hour access token, and the same rule decides whether a grant counts as
+live for the per-account cap, the active filter and the per-unit counts: not revoked, with an unrotated and
+unexpired refresh token. The consent page says it in plain words: it stays
 connected while you use it, and after N days unused you are asked again. The window is turned into a
 duration in one place (`mcpGrantWindow`), through `normalizeMCPTokenMaxDays`.
 
 **Consent is a credential change.** Approving a connection asks for the same step-up proof as creating a
-personal token, and the decision endpoint refuses a cross-origin request. The approved level is capped by
+personal token, except that a sign-in completed in the last five minutes counts as the proof, so the flow
+sign in, consent, Allow does not ask twice. The portal already records when each session started
+(`user_sessions.created_at`); the decision endpoint reads it for the request's own session, with no schema
+change, and a session older than five minutes, or none, is asked for the proof as before. The decision endpoint refuses a cross-origin request. The approved level is capped by
 the OU (`read` or `account`) and re-evaluated on every call, like any account token. A grant is refused
 on the next call when the account is disabled, moved to an OU that turns MCP off, or the grant is
 revoked. Password change or reset, SSO unlink and a backup restore end every grant, as they do for
 personal tokens. Audit rows: `oauth.consent` (approval, with client and level), `mcp_token.create` when
 the code is exchanged, `mcp_token.revoke`, and `oauth.refresh_reuse`. Registration is logged, not audited
 (it has no account).
+
+**Public URL and proxies.** The issuer and every address in the metadata come from the Public URL setting
+(a database setting, Manage, General) when it is set; otherwise from the request, believing a forwarded
+scheme only from a trusted proxy. Behind a TLS-terminating proxy that is not trusted the portal sees
+http, and clients refuse an http issuer, so the portal-wide MCP page shows a warning when the issuer it would
+publish is http on a host that is not loopback, telling the administrator to set the Public URL.
 
 **Not built: Client ID Metadata Documents (CIMD).** The authorization specification lets a client use an
 HTTPS URL as its client id and have the server fetch it. That makes the portal fetch an address chosen by

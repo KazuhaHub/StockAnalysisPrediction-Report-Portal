@@ -14,6 +14,8 @@ export interface OAuthRequestInfo {
   default_level: McpTokenLevel | ''
   /** How many idle days end the connection (the unit's longest credential lifetime). */
   lifetime_days: number
+  /** The person signed in a few minutes ago, which stands in for the password prompt on Allow. */
+  recent_signin?: boolean
   client: { id: string; name: string }
   /** Where the app is sent afterwards. kind is web (https), local (loopback) or app (a custom scheme). */
   redirect: { uri: string; kind: 'web' | 'local' | 'app' | ''; host: string }

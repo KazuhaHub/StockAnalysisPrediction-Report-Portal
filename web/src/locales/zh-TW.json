@@ -4986,5 +4986,6 @@
   "oauth.consent.expired": "請回到應用，重新發起連接。",
   "oauth.consent.loadFailed": "無法載入這個請求。",
   "err.oauth_request_expired": "這個請求已過期。請回到應用，重新開始。",
-  "oauth.consent.pageTitle": "連接應用"
+  "oauth.consent.pageTitle": "連接應用",
+  "mcp.page.insecureIssuer": "應用會被告知到 {{issuer}} 登入，這個位址不安全（http）。門戶可能在一個隱藏了 https 的代理之後。請在「管理」的「通用」裡設定公開位址，使它以 https:// 開頭。"
 }

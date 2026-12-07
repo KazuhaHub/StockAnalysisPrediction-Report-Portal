@@ -104,6 +104,10 @@ export interface McpSettings {
   path: string
   /** The portal's trusted public URL, '' when none is set. */
   public_url: string
+  /** The address OAuth clients are told to use: the public URL, else the one this page was reached by. */
+  issuer?: string
+  /** The issuer is plain http on a host that is not this computer: the Public URL setting is missing. */
+  issuer_insecure?: boolean
 }
 
 export const MCP_LEVELS: McpLevel[] = ['off', 'read', 'account']

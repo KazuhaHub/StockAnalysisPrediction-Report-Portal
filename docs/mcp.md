@@ -165,6 +165,11 @@ your unit's token lifetime (90 days by default), you are asked again. Under My a
 Administrators see and disconnect them in the same list as tokens. Nothing is pasted, so there is
 nothing to leak.
 
+If an app reports that it cannot sign in, check the address it was given: the portal publishes https
+addresses in its metadata only when the Public URL is set (Manage, General) or the proxy in front of it is a
+trusted proxy that forwards the scheme. Without either, the portal-wide MCP page shows a warning that the
+address apps would be sent to is plain http.
+
 For the technical side, the portal publishes `/.well-known/oauth-protected-resource` and
 `/.well-known/oauth-authorization-server`, registers clients at `POST /oauth/register`, and supports the
 authorization code flow with PKCE (S256), refresh tokens that rotate on every use, and

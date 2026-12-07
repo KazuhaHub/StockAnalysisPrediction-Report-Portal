@@ -4986,5 +4986,6 @@
   "oauth.consent.expired": "请回到应用，重新发起连接。",
   "oauth.consent.loadFailed": "无法加载这个请求。",
   "err.oauth_request_expired": "这个请求已过期。请回到应用，重新开始。",
-  "oauth.consent.pageTitle": "连接应用"
+  "oauth.consent.pageTitle": "连接应用",
+  "mcp.page.insecureIssuer": "应用会被告知到 {{issuer}} 登录，这个地址不安全（http）。门户可能在一个隐藏了 https 的代理之后。请在“管理”的“通用”里设置公开地址，使它以 https:// 开头。"
 }

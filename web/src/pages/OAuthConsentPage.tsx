@@ -67,23 +67,35 @@ export default function OAuthConsentPage() {
   }, [request, failure])
   useEffect(() => { void load() }, [load, retryKey])
 
-  const decide = useCallback(async (allow: boolean, proof: string, chosen: McpTokenLevel | '') => {
+  // Resolves to 'proof' when a recent sign-in was not enough and the person has to re-prove.
+  const decide = useCallback(async (allow: boolean, proof: string, chosen: McpTokenLevel | '', fresh = false): Promise<'done' | 'proof' | 'failed'> => {
     setBusy(true)
     setActionError('')
     try {
       const url = `/api/oauth/requests/${encodeURIComponent(request)}/decision`
-      const r = allow
+      const r = allow && !fresh
         ? await api.stepUp<OAuthDecisionResult>('POST', url, proof, { allow: true, level: chosen })
-        : await api.post<OAuthDecisionResult>(url, { allow: false })
+        : await api.post<OAuthDecisionResult>(url, allow ? { allow: true, level: chosen } : { allow: false })
       setLeaving(true)
       hardNavigate(r.redirect)
+      return 'done'
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0
+      setBusy(false)
+      // The server judged the sign-in too old: that is the password prompt's cue, not an error to show.
+      if (fresh && status === 403 && e instanceof ApiError && !e.code) return 'proof'
       if (status === 410) setGone(true)
       else setActionError(mcpErrText(e, t))
-      setBusy(false)
+      return 'failed'
     }
   }, [request, t])
+
+  // Allow: a sign-in from the last few minutes is the proof; otherwise ask for it.
+  const allow = async () => {
+    keepLevel(level)
+    if (info?.recent_signin && (await decide(true, '', level, true)) !== 'proof') { takeLevel(); return }
+    setProofOpen(true)
+  }
 
   // The far side of a trip to the identity provider to re-prove: finish the approval that was interrupted.
   const resumed = useRef(false)
@@ -152,7 +164,7 @@ export default function OAuthConsentPage() {
               {leaving && <Typography.Text type="secondary">{t('oauth.consent.returning')}</Typography.Text>}
               <Space wrap>
                 {!blocked && (
-                  <Button type="primary" loading={busy} disabled={!level || busy} onClick={() => { keepLevel(level); setProofOpen(true) }}>
+                  <Button type="primary" loading={busy} disabled={!level || busy} onClick={() => void allow()}>
                     {t('oauth.consent.allow')}
                   </Button>
                 )}

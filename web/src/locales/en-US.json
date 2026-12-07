@@ -4986,5 +4986,6 @@
   "oauth.consent.expired": "Go back to the app and start the connection again.",
   "oauth.consent.loadFailed": "The request could not be loaded.",
   "err.oauth_request_expired": "This request has expired. Go back to the app and start again.",
-  "oauth.consent.pageTitle": "Connect an app"
+  "oauth.consent.pageTitle": "Connect an app",
+  "mcp.page.insecureIssuer": "Apps will be told to sign in at {{issuer}}, which is not secure (http). The portal is probably behind a proxy that hides https. Set the Public URL under Manage, General, so it starts with https://."
 }

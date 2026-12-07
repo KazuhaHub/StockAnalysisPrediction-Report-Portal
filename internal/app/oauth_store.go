@@ -63,6 +63,18 @@ func (s *Store) TouchOAuthClient(id string, now time.Time) {
 	_, _ = s.exec(`UPDATE oauth_clients SET last_used_at=? WHERE id=?`, mcpInstant(now), id)
 }
 
+// liveTokenCond is the one definition of "live" for account credentials, for a query that names the table t:
+// not revoked, and either a personal token before its expiry or an OAuth grant whose refresh token is
+// unrotated and unexpired (the access token's hour says nothing about the connection). It takes two
+// arguments, the instant twice; see liveTokenArgs.
+const liveTokenCond = `(t.revoked_at IS NULL AND ((t.kind<>'oauth' AND t.expires_at>?) OR (t.kind='oauth' AND EXISTS
+	(SELECT 1 FROM oauth_refresh_tokens r WHERE r.account_token_id=t.id AND r.rotated_at IS NULL AND r.expires_at>?))))`
+
+func liveTokenArgs(now time.Time) []any {
+	at := mcpInstant(now)
+	return []any{at, at}
+}
+
 // OAuthGrantExpiries maps each live oauth grant id to the latest moment its refresh token still works. A
 // grant between two access tokens is not "expired": it is listed by this, not by the access token's hour.
 func (s *Store) OAuthGrantExpiries(ids []int64) (map[int64]string, error) {
@@ -106,7 +118,9 @@ func (s *Store) withGrantExpiry(toks []AccountToken) {
 		return
 	}
 	for i := range toks {
-		if e, ok := exp[toks[i].ID]; ok && e > toks[i].ExpiresAt {
+		// The refresh token decides, longer or shorter than the access token's hour: a connection whose
+		// refresh token has ended is over even while its last access token has minutes left.
+		if e, ok := exp[toks[i].ID]; ok {
 			toks[i].ExpiresAt = e
 		}
 	}
@@ -163,8 +177,8 @@ func (s *Store) CreateOAuthGrant(t AccountToken, accessHash, refreshHash, refres
 			}
 		}
 		var n int
-		if err := e.queryRow(`SELECT COUNT(*) FROM account_tokens WHERE username=? AND revoked_at IS NULL AND expires_at>?`,
-			t.Username, mcpInstant(now)).Scan(&n); err != nil {
+		if err := e.queryRow(`SELECT COUNT(*) FROM account_tokens t WHERE t.username=? AND `+liveTokenCond,
+			append([]any{t.Username}, liveTokenArgs(now)...)...).Scan(&n); err != nil {
 			return err
 		}
 		if n >= max {
@@ -288,9 +302,31 @@ func (s *Store) purgeOAuth(now time.Time) error {
 	if _, err := s.exec(`DELETE FROM oauth_refresh_tokens WHERE expires_at<? OR account_token_id NOT IN (SELECT id FROM account_tokens)`, cut); err != nil {
 		return err
 	}
+	// A rotated row only serves reuse detection, and only for the grace window plus a margin; it must go on
+	// its own clock, because under a no-limit policy its expiry would never come.
+	spent := mcpInstant(now.Add(-oauthRefreshGrace - oauthRotatedRetention))
+	if _, err := s.exec(`DELETE FROM oauth_refresh_tokens WHERE rotated_at IS NOT NULL AND rotated_at<?`, spent); err != nil {
+		return err
+	}
 	unusedCut := mcpInstant(now.Add(-oauthUnusedClientRetention))
 	idleCut := mcpInstant(now.Add(-oauthIdleClientRetention))
 	_, err := s.exec(`DELETE FROM oauth_clients WHERE id NOT IN (SELECT client_id FROM account_tokens WHERE client_id IS NOT NULL)
 		AND ((last_used_at IS NULL AND created_at<?) OR (last_used_at IS NOT NULL AND last_used_at<?))`, unusedCut, idleCut)
 	return err
+}
+
+// EvictUnusedOAuthClients removes up to n of the oldest clients that were never used and hold no live grant,
+// and reports how many went. It is how a full table makes room without refusing a registration.
+func (s *Store) EvictUnusedOAuthClients(n int) (int, error) {
+	if n <= 0 {
+		return 0, nil
+	}
+	res, err := s.exec(`DELETE FROM oauth_clients WHERE id IN (SELECT id FROM oauth_clients WHERE last_used_at IS NULL
+		AND id NOT IN (SELECT client_id FROM account_tokens WHERE client_id IS NOT NULL AND revoked_at IS NULL)
+		ORDER BY created_at LIMIT ?)`, n)
+	if err != nil {
+		return 0, err
+	}
+	k, err := res.RowsAffected()
+	return int(k), err
 }
