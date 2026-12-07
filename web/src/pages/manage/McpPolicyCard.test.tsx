@@ -54,6 +54,33 @@ describe('McpPolicyCard', () => {
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/admin/mcp/policy/7', { access: 'read' }))
   })
 
+  it('saves no limit as 0, with a warning that tokens may then never expire', async () => {
+    mount(7)
+    fireEvent.click((await screen.findAllByRole('button', { name: 'ou.override' }))[1])
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'mcp.policy.noLimit' }))
+    expect(screen.getByText('mcp.policy.noLimitWarn')).toBeTruthy()
+    save()
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/admin/mcp/policy/7', { token_max_days: 0 }))
+  })
+
+  it('shows a unit that has no limit as such, and lets a number replace it', async () => {
+    groups[2] = { ...groups[2], token_max_days: res(0, 0, 8) }
+    mount(8)
+    const box = (await screen.findByRole('checkbox', { name: 'mcp.policy.noLimit' })) as HTMLInputElement
+    expect(box.checked).toBe(true)
+    expect(screen.getByText('mcp.policy.noLimitWarn')).toBeTruthy()
+    fireEvent.click(box)
+    save()
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/admin/mcp/policy/8', { token_max_days: 90 }))
+  })
+
+  it('names an inherited no limit in the words, not as zero days', async () => {
+    groups[0] = { ...groups[0], token_max_days: res(0, 0, 1) }
+    groups[1] = { ...groups[1], token_max_days: res(null, 0, 1) }
+    mount(7)
+    expect(await screen.findByText('ou.inheritedAs:{"from":"Default","value":"mcp.policy.noLimit"}')).toBeTruthy()
+  })
+
   it('saves a new longest lifetime', async () => {
     mount(7)
     fireEvent.click((await screen.findAllByRole('button', { name: 'ou.override' }))[1])

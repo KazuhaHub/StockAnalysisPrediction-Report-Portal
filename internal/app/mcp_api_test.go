@@ -425,7 +425,7 @@ func TestMCPAdminOUPolicySaveValidatesAndAudits(t *testing.T) {
 		// Refused values.
 		for body, code := range map[string]string{
 			`{"access":"admin"}`: "mcp_access_value", `{"access":true}`: "mcp_access_value", `{"access":"READ"}`: "mcp_access_value",
-			`{"token_max_days":0}`: "mcp_days_range", `{"token_max_days":366}`: "mcp_days_range", `{"token_max_days":"7"}`: "mcp_days_range",
+			`{"token_max_days":-1}`: "mcp_days_range", `{"token_max_days":366}`: "mcp_days_range", `{"token_max_days":"7"}`: "mcp_days_range",
 			`{"token_max_days":1.5}`: "mcp_days_range", `not json`: "bad_request",
 		} {
 			wantCode(t, put(child, body), 400, code)

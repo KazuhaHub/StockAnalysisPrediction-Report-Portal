@@ -71,6 +71,12 @@ describe('OAuthConsentPage', () => {
     expect(screen.getByText('oauth.consent.revokeHint')).toBeTruthy()
   })
 
+  it('says it stays connected until disconnected when the unit has no limit', async () => {
+    current = info({ lifetime_days: 0 })
+    mount()
+    expect(await screen.findByText('oauth.consent.staysForever')).toBeTruthy()
+  })
+
   it('asks for the proof, then approves at the chosen level and goes back to the app', async () => {
     mount()
     fireEvent.click(await screen.findByLabelText('oauth.consent.level.account'))

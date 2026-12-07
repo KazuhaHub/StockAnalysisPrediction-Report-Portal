@@ -372,7 +372,7 @@ func TestOAuthGrantLivenessFollowsItsRefreshToken(t *testing.T) {
 		now := time.Now()
 		// The access token ended an hour ago but the refresh token lives: still counted and still listed active.
 		mustExec(t, e.s.st, `UPDATE account_tokens SET expires_at=? WHERE id=?`, mcpInstant(now.Add(-time.Hour)), g.ID)
-		if n, err := e.s.st.CountLiveAccountTokens("alice", now); err != nil || n != 1 {
+		if n, err := e.s.st.CountLiveAccountTokens("alice", now, 0); err != nil || n != 1 {
 			t.Fatalf("live count with a living refresh token = %d, %v, want 1", n, err)
 		}
 		rows, total, err := e.s.st.ListAllAccountTokens(AccountTokenFilter{ActiveOnly: true, Now: now, Limit: 50})
@@ -382,7 +382,7 @@ func TestOAuthGrantLivenessFollowsItsRefreshToken(t *testing.T) {
 		// The refresh token ended while the access token still has minutes: no longer live.
 		mustExec(t, e.s.st, `UPDATE account_tokens SET expires_at=? WHERE id=?`, mcpInstant(now.Add(30*time.Minute)), g.ID)
 		mustExec(t, e.s.st, `UPDATE oauth_refresh_tokens SET expires_at=? WHERE account_token_id=?`, mcpInstant(now.Add(-time.Minute)), g.ID)
-		if n, _ := e.s.st.CountLiveAccountTokens("alice", now); n != 0 {
+		if n, _ := e.s.st.CountLiveAccountTokens("alice", now, 0); n != 0 {
 			t.Errorf("a grant with an ended refresh token still counts: %d", n)
 		}
 		if _, total, _ := e.s.st.ListAllAccountTokens(AccountTokenFilter{ActiveOnly: true, Now: now, Limit: 50}); total != 0 {
@@ -505,4 +505,73 @@ func TestCleanOAuthNameStripsFormatCharacters(t *testing.T) {
 	if got != "Claude Desktop" {
 		t.Errorf("name = %q, want bidi controls, zero-width and other format characters removed", got)
 	}
+}
+
+// ---------- the no-limit policy and the personal-token clamp (merged from the onboarding change) ----------
+
+func TestOAuthGrantInANoLimitUnitNeverExpiresWhenIdle(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		e.setUnit(mcpLevelAccount, mcpTokenNoLimit)
+		now := time.Now()
+		e.s.oauthClock = func() time.Time { return now }
+		client, tok := e.connect("alice", "read")
+		if got := scalar[string](t, e.s.st, `SELECT expires_at FROM oauth_refresh_tokens WHERE rotated_at IS NULL`); !isNeverExpires(got) {
+			t.Fatalf("a no-limit grant's refresh token ends at %q, want the permanent sentinel", got)
+		}
+		day := 24 * time.Hour
+		for i := 0; i < 3; i++ {
+			now = now.Add(400 * day) // idle for more than a year each time
+			w := e.refresh(client, tok.Refresh)
+			wantCode(t, w, 200, "")
+			tok.Refresh = decodeMap(t, w)["refresh_token"].(string)
+			if got := scalar[string](t, e.s.st, `SELECT expires_at FROM oauth_refresh_tokens WHERE rotated_at IS NULL`); !isNeverExpires(got) {
+				t.Fatalf("after a refresh the window is %q, want the permanent sentinel", got)
+			}
+		}
+		g := e.s.st.ListAccountTokensOf(t, "alice")[0]
+		if n, err := e.s.st.CountLiveAccountTokens("alice", now, mcpTokenNoLimit); err != nil || n != 1 {
+			t.Errorf("a no-limit grant counts as %d live (%v), want 1", n, err)
+		}
+		listed := []AccountToken{g}
+		e.s.st.withGrantExpiry(listed)
+		if !isNeverExpires(listed[0].ExpiresAt) {
+			t.Errorf("the list shows the grant ending at %q, want never", listed[0].ExpiresAt)
+		}
+		_, challenge := pkcePair("n")
+		req := e.beginAuthorize(client, oauthTestRedirect, challenge)
+		if info := decodeMap(t, e.do("alice", "GET", "/api/oauth/requests/"+req, "")); info["lifetime_days"] != float64(mcpTokenNoLimit) {
+			t.Errorf("lifetime_days = %v, want 0 for no limit", info["lifetime_days"])
+		}
+	})
+}
+
+func TestOAuthGrantIsNotCutOffByThePersonalTokenLifetimeClamp(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		e.setUnit(mcpLevelAccount, 10)
+		now := time.Now()
+		e.s.oauthClock = func() time.Time { return now }
+		client, tok := e.connect("alice", "read")
+		day := 24 * time.Hour
+		// Used every five days for 30 days: three times the unit's 10-day limit since consent.
+		for i := 0; i < 6; i++ {
+			now = now.Add(5 * day)
+			w := e.refresh(client, tok.Refresh)
+			wantCode(t, w, 200, "")
+			tok.Refresh = decodeMap(t, w)["refresh_token"].(string)
+		}
+		g := e.s.st.ListAccountTokensOf(t, "alice")[0]
+		if got := g.EffectiveExpiry(10); got != g.ExpiresAt {
+			t.Errorf("a grant's effective expiry is %q, want its own %q: only personal tokens are clamped", got, g.ExpiresAt)
+		}
+		if n, err := e.s.st.CountLiveAccountTokens("alice", now, 10); err != nil || n != 1 {
+			t.Errorf("a grant refreshed for 30 days counts as %d live (%v), want 1", n, err)
+		}
+		rows, total, err := e.s.st.ListAllAccountTokens(AccountTokenFilter{ActiveOnly: true, Now: now, Limit: 50})
+		if err != nil || total != 1 || len(rows) != 1 {
+			t.Errorf("the active-only list drops a grant in use: %d rows (%v)", total, err)
+		}
+		// Another stretch past the 10-day window without use ends it.
+		now = now.Add(11 * day)
+		wantOAuthError(t, e.refresh(client, tok.Refresh), 400, "invalid_grant")
+	})
 }

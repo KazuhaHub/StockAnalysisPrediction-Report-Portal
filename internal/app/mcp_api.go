@@ -33,8 +33,8 @@ func mcpRefusal(w http.ResponseWriter, status int, code string) {
 
 // mcpTokenJSON is one credential as a response shows it: never the value, never the hash. effective is the
 // level it acts at right now (the lower of its own and its OU's), and is empty once it has ended.
-func mcpTokenJSON(t AccountToken, ouAccess string, now time.Time) map[string]any {
-	status := t.Status(now)
+func mcpTokenJSON(t AccountToken, ouAccess string, maxDays int, now time.Time) map[string]any {
+	status := t.StatusUnder(now, maxDays)
 	effective := ""
 	if status == "active" {
 		effective = minMCPLevel(t.Level, ouAccess)
@@ -42,7 +42,8 @@ func mcpTokenJSON(t AccountToken, ouAccess string, now time.Time) map[string]any
 	return map[string]any{
 		"id": t.ID, "username": t.Username, "name": t.Name, "kind": t.Kind, "prefix": t.Prefix, "level": t.Level,
 		"effective_level": effective, "client_id": t.ClientID, "status": status,
-		"created_at": t.CreatedAt, "expires_at": t.ExpiresAt, "last_used_at": t.LastUsedAt, "last_used_ip": t.LastUsedIP,
+		"created_at": t.CreatedAt, "expires_at": t.ExpiresAt, "effective_expires_at": t.EffectiveExpiry(maxDays),
+		"never_expires": isNeverExpires(t.ExpiresAt), "last_used_at": t.LastUsedAt, "last_used_ip": t.LastUsedIP,
 		"revoked_at": t.RevokedAt, "revoked_by": t.RevokedBy,
 	}
 }
@@ -71,7 +72,7 @@ func (s *Server) apiMCPTokenList(w http.ResponseWriter, _ *http.Request, user st
 	now := time.Now()
 	out := make([]map[string]any, 0, len(toks))
 	for _, t := range toks {
-		out = append(out, mcpTokenJSON(t, pol.Access, now))
+		out = append(out, mcpTokenJSON(t, pol.Access, pol.MaxDays, now))
 	}
 	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "public_url": s.publicBaseURL(), "policy": mcpPolicyJSON(pol), "tokens": out})
 }
@@ -80,6 +81,8 @@ type mcpTokenInput struct {
 	Name  string `json:"name"`
 	Level string `json:"level"`
 	Days  *int   `json:"days"`
+	// Never asks for a permanent credential; only an OU with no lifetime limit allows it.
+	Never bool `json:"never"`
 }
 
 // POST /api/me/mcp/tokens
@@ -124,17 +127,31 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 		mcpRefusal(w, http.StatusForbidden, "mcp_level_over_policy")
 		return
 	}
-	days := min(mcpDefaultTokenDays, pol.MaxDays)
+	noLimit := pol.MaxDays == mcpTokenNoLimit
+	if in.Never && (!noLimit || in.Days != nil) {
+		if !noLimit {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "mcp_never_over_policy", "code": "mcp_never_over_policy", "max_days": pol.MaxDays})
+			return
+		}
+		mcpRefusal(w, http.StatusBadRequest, "bad_request") // never and days together contradict
+		return
+	}
+	days := mcpDefaultTokenDays
+	if !noLimit {
+		days = min(mcpDefaultTokenDays, pol.MaxDays)
+	}
 	if in.Days != nil {
 		days = *in.Days
 	}
-	if days < 1 || days > mcpTokenMaxDaysCeiling {
-		mcpRefusal(w, http.StatusBadRequest, "mcp_days_range")
-		return
-	}
-	if days > pol.MaxDays {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "mcp_days_over_policy", "code": "mcp_days_over_policy", "max_days": pol.MaxDays})
-		return
+	if !in.Never {
+		if days < 1 || days > mcpTokenMaxDaysCeiling {
+			mcpRefusal(w, http.StatusBadRequest, "mcp_days_range")
+			return
+		}
+		if !noLimit && days > pol.MaxDays {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "mcp_days_over_policy", "code": "mcp_days_over_policy", "max_days": pol.MaxDays})
+			return
+		}
 	}
 	now := time.Now()
 	raw, hash, prefix, err := newMCPToken()
@@ -142,9 +159,13 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 		jsonError(w, http.StatusInternalServerError, "could not create token")
 		return
 	}
+	expiresAt := mcpInstant(now.Add(time.Duration(days) * 24 * time.Hour))
+	if in.Never {
+		expiresAt = mcpNeverExpires
+	}
 	tok := AccountToken{Username: user, Name: name, Kind: mcpKindPersonal, Prefix: prefix, Level: level,
-		CreatedAt: mcpInstant(now), ExpiresAt: mcpInstant(now.Add(time.Duration(days) * 24 * time.Hour))}
-	id, err := s.st.CreateAccountTokenCapped(tok, hash, now, mcpLiveTokensMax)
+		CreatedAt: mcpInstant(now), ExpiresAt: expiresAt}
+	id, err := s.st.CreateAccountTokenCapped(tok, hash, now, mcpLiveTokensMax, pol.MaxDays)
 	if errors.Is(err, errMCPTokenCap) {
 		mcpRefusal(w, http.StatusConflict, "mcp_too_many_tokens")
 		return
@@ -156,10 +177,14 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 	}
 	tok.ID = id
 	// The name, level and lifetime: never the value or its hash.
+	auditDays := any(days)
+	if in.Never {
+		auditDays = "never" // a permanent credential is recorded as such, not as a number of days
+	}
 	s.recordChange(r, user, AuditMCPTokenCreate, "mcp_token", itoa64(id),
-		map[string]any{"name": name, "kind": tok.Kind, "level": level, "days": days, "expires_at": tok.ExpiresAt})
+		map[string]any{"name": name, "kind": tok.Kind, "level": level, "days": auditDays, "expires_at": tok.ExpiresAt})
 	w.Header().Set("Cache-Control", "no-store")
-	body := mcpTokenJSON(tok, pol.Access, now)
+	body := mcpTokenJSON(tok, pol.Access, pol.MaxDays, now)
 	body["token"] = raw // shown once; every later read shows the prefix
 	writeJSON(w, map[string]any{"ok": true, "token": raw, "item": body})
 }
@@ -224,7 +249,7 @@ func (s *Server) apiAdminMCPUserTokens(w http.ResponseWriter, r *http.Request, _
 	now := time.Now()
 	out := make([]map[string]any, 0, len(toks))
 	for _, t := range toks {
-		out = append(out, mcpTokenJSON(t, pol.Access, now))
+		out = append(out, mcpTokenJSON(t, pol.Access, pol.MaxDays, now))
 	}
 	writeJSON(w, map[string]any{"username": name, "enabled": s.mcpEnabled(), "policy": mcpPolicyJSON(pol), "tokens": out})
 }
@@ -310,6 +335,7 @@ func (s *Server) apiAdminMCPTokens(w http.ResponseWriter, r *http.Request, _ str
 		f.OUs = sub
 		f.UnassignedToo = ou == snap.graph.defaultID // accounts in no unit sit in the Default OU
 	}
+	f.Policy = &snap
 	rows, total, err := s.st.ListAllAccountTokens(f)
 	if err != nil {
 		log.Printf("admin mcp token list: %v", err)
@@ -320,15 +346,15 @@ func (s *Server) apiAdminMCPTokens(w http.ResponseWriter, r *http.Request, _ str
 	items := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		// The level a credential acts at needs its OU's current value, which differs per row.
-		access := mcpLevelOff
+		access, maxDays := mcpLevelOff, 1
 		leaf := row.OU
 		if leaf == 0 {
 			leaf = snap.graph.defaultID
 		}
 		if p, rerr := snap.resolve(leaf); rerr == nil {
-			access = p.MCPAccess.Effective
+			access, maxDays = p.MCPAccess.Effective, p.MCPTokenMaxDays.Effective
 		}
-		item := mcpTokenJSON(row.AccountToken, access, f.Now)
+		item := mcpTokenJSON(row.AccountToken, access, maxDays, f.Now)
 		item["ou"] = row.OU
 		// An account in no unit sits in the Default unit, and is shown under its name.
 		if node, ok := snap.graph.nodes[leaf]; ok {
@@ -384,9 +410,15 @@ func mcpPolicyEntries(snap ouPolicySnapshot, counts map[int64]int) []mcpPolicyEn
 
 // liveAccountTokenCountsByOU counts credentials that are neither revoked nor expired, by the OU their
 // account is assigned to (0 is no unit).
-func (s *Store) liveAccountTokenCountsByOU(now time.Time) (map[int64]int, error) {
-	rows, err := s.query(`SELECT COALESCE(u.group_id,0),COUNT(*) FROM account_tokens t JOIN users u ON u.username=t.username
-		WHERE `+liveTokenCond+` GROUP BY COALESCE(u.group_id,0)`, liveTokenArgs(now)...)
+func (s *Store) liveAccountTokenCountsByOU(snap ouPolicySnapshot, now time.Time) (map[int64]int, error) {
+	live, args := mcpLiveBase("t.", now)
+	q := `SELECT COALESCE(u.group_id,0),COUNT(*) FROM account_tokens t JOIN users u ON u.username=t.username
+		WHERE ` + live
+	if clamped, cargs := mcpClampedSQL(snap, now); clamped != "" {
+		q += ` AND NOT ` + clamped
+		args = append(args, cargs...)
+	}
+	rows, err := s.query(q+` GROUP BY COALESCE(u.group_id,0)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -410,12 +442,12 @@ func (s *Server) apiAdminMCPPolicy(w http.ResponseWriter, _ *http.Request, _ str
 		jsonError(w, http.StatusInternalServerError, "database error")
 		return
 	}
-	counts, err := s.st.liveAccountTokenCountsByOU(time.Now())
+	counts, err := s.st.liveAccountTokenCountsByOU(snap, time.Now())
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, "database error")
 		return
 	}
-	writeJSON(w, map[string]any{"groups": mcpPolicyEntries(snap, counts), "ceiling_days": mcpTokenMaxDaysCeiling})
+	writeJSON(w, map[string]any{"groups": mcpPolicyEntries(snap, counts), "ceiling_days": mcpTokenMaxDaysCeiling, "no_limit": mcpTokenNoLimit})
 }
 
 type mcpPolicyInput struct {
@@ -454,7 +486,7 @@ func parseMCPPolicyInput(in mcpPolicyInput, isDefault bool) (changes []mcpPolicy
 			changes = append(changes, mcpPolicyChange{"token_max_days", "mcp_token_max_days", nil})
 		} else {
 			var n int
-			if json.Unmarshal(in.TokenMaxDays, &n) != nil || n < 1 || n > mcpTokenMaxDaysCeiling {
+			if json.Unmarshal(in.TokenMaxDays, &n) != nil || n < mcpTokenNoLimit || n > mcpTokenMaxDaysCeiling {
 				return nil, "mcp_days_range"
 			}
 			changes = append(changes, mcpPolicyChange{"token_max_days", "mcp_token_max_days", n})
@@ -576,10 +608,10 @@ func (s *Server) apiAdminMCPPolicySave(w http.ResponseWriter, r *http.Request, u
 		a.detail["descendants_changed"] = mcpChangedDescendants(before, after, ou, a.field)
 		s.recordChange(r, user, AuditGroupChange, "group", itoa64(ou), a.detail)
 	}
-	counts, _ := s.st.liveAccountTokenCountsByOU(time.Now())
+	counts, _ := s.st.liveAccountTokenCountsByOU(after, time.Now())
 	for _, e := range mcpPolicyEntries(after, counts) {
 		if e.ID == ou {
-			writeJSON(w, map[string]any{"group": e, "ceiling_days": mcpTokenMaxDaysCeiling})
+			writeJSON(w, map[string]any{"group": e, "ceiling_days": mcpTokenMaxDaysCeiling, "no_limit": mcpTokenNoLimit})
 			return
 		}
 	}

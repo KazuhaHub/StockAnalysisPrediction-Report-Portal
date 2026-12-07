@@ -24,7 +24,6 @@ import { createCredential, passkeySupported } from '../lib/webauthn'
 import SettingsWorkspace, { SettingsPanel } from './manage/SettingsWorkspace'
 import LoginActivityPanel from '../components/LoginActivityPanel'
 import AccountSessionsPanel from '../components/AccountSessionsPanel'
-import McpTokensPanel from '../components/McpTokensPanel'
 import { notifyError } from '../lib/notify'
 import StatusTag from '../components/StatusTag'
 
@@ -49,11 +48,11 @@ export default function AccountPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const { user, name, federated, totpEnabled, totpAllowed, passkeyCount, passkeyAllowed, mustEnroll, refresh } = useAuth()
-  // The section is in the address (?section=mcp), so a page that is left for the identity provider and
+  // The section is in the address (?section=passkeys), so a page that is left for the identity provider and
   // comes back, a reload and a link all land on the same section.
   const [params, setParams] = useSearchParams()
   const asked = params.get('section') ?? ''
-  const section = asked === 'mcp' || ['password', 'totp', 'passkeys'].includes(asked) ? asked : 'password'
+  const section = ['password', 'totp', 'passkeys'].includes(asked) ? asked : 'password'
   const setSection = (key: string) => setParams((prev) => {
     const next = new URLSearchParams(prev)
     if (key === 'password') next.delete('section'); else next.set('section', key)
@@ -113,11 +112,10 @@ export default function AccountPage() {
             />
           )}
 
-          <SettingsWorkspace active={federated ? (section === 'mcp' ? 'mcp' : 'passkeys') : !totpAllowed && !totpEnabled && section === 'totp' ? 'password' : section} onChange={setSection} sections={[
+          <SettingsWorkspace active={federated ? 'passkeys' : !totpAllowed && !totpEnabled && section === 'totp' ? 'password' : section} onChange={setSection} sections={[
             ...(!federated ? [{key:'password',label:t('account.passwordTab')}] : []),
             ...(!federated && (totpAllowed || totpEnabled) ? [{key:'totp',label:t('account.totpTab')}] : []),
             {key:'passkeys',label:t('account.passkeyTab')},
-            {key:'mcp',label:t('mcp.me.tab')},
           ]}>
           {!federated && <SettingsPanel section="password"><PasswordCard /></SettingsPanel>}
           {/* Shown while the account MAY enrol, and also while it still has a factor to remove: an OU
@@ -136,8 +134,6 @@ export default function AccountPage() {
               refresh()
             }}
           /></SettingsPanel>
-          {/* Mounted only while shown: it reads the token list, which most visits to this page never need. */}
-          <SettingsPanel section="mcp">{section === 'mcp' && <McpTokensPanel />}</SettingsPanel>
           </SettingsWorkspace>
         </div>
       )}

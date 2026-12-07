@@ -122,7 +122,7 @@ Creating, changing, pausing, resuming, running now and deleting a task are all r
 1. An administrator turns the portal-wide switch on (`PUT /api/admin/mcp/settings`). It is off by
    default, and while it is off `/mcp` answers 404.
 2. An administrator sets the access level of each organizational unit (`PUT /api/admin/mcp/policy/{ou}`):
-   `off`, `read` or `account`, and the longest token lifetime in days (1 to 365). A unit that sets
+   `off`, `read` or `account`, and the longest token lifetime in days (1 to 365, or 0 for no limit). A unit that sets
    nothing inherits from its parent; the Default unit starts at `off` and 90 days. `GET
    /api/admin/mcp/policy` shows the resolved values and where each comes from.
 
@@ -151,6 +151,13 @@ A token is checked again on every call. It stops working when it is revoked or e
 account is disabled or expired, or when the account's unit no longer allows MCP. The level in force is
 the lower of the token's level and the unit's current level. Machine API tokens are not accepted.
 
+### Tokens that never expire
+
+In a unit whose lifetime limit is "no limit" (`0`), the token request may carry `"never": true` instead of
+`days`; the token then has no end date and is shown as "Never". Lowering the unit's limit later still applies
+to it: a token is only honored until its creation time plus the unit's current limit. The same page in the
+portal, `/connect`, walks through connecting each assistant and creates, lists and revokes tokens.
+
 ## Connect by address only (OAuth)
 
 Clients that only ask for an address (Claude, Claude Desktop, ChatGPT, WorkBuddy, Cherry Studio and
@@ -160,7 +167,7 @@ unit allows (`read` or `account`). Approving asks for your password or a second-
 creating a token.
 
 The connection stays alive while it is used: each use renews it, and if it is not used for as long as
-your unit's token lifetime (90 days by default), you are asked again. Under My account, Security,
+your unit's token lifetime (90 days by default), you are asked again. A unit with no limit never asks again: the connection lasts until it is disconnected. Under My account, Security,
 "Connected apps" lists each one with its level and last use, and Disconnect ends it at once.
 Administrators see and disconnect them in the same list as tokens. Nothing is pasted, so there is
 nothing to leak.

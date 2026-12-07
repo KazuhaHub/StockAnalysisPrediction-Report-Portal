@@ -63,16 +63,20 @@ func (s *Store) TouchOAuthClient(id string, now time.Time) {
 	_, _ = s.exec(`UPDATE oauth_clients SET last_used_at=? WHERE id=?`, mcpInstant(now), id)
 }
 
-// liveTokenCond is the one definition of "live" for account credentials, for a query that names the table t:
-// not revoked, and either a personal token before its expiry or an OAuth grant whose refresh token is
-// unrotated and unexpired (the access token's hour says nothing about the connection). It takes two
-// arguments, the instant twice; see liveTokenArgs.
-const liveTokenCond = `(t.revoked_at IS NULL AND ((t.kind<>'oauth' AND t.expires_at>?) OR (t.kind='oauth' AND EXISTS
-	(SELECT 1 FROM oauth_refresh_tokens r WHERE r.account_token_id=t.id AND r.rotated_at IS NULL AND r.expires_at>?))))`
-
-func liveTokenArgs(now time.Time) []any {
+// mcpLiveBase is the unexpired-and-unrevoked half of "live" for account credentials: not revoked, and either
+// a credential before its own expires_at or an OAuth grant whose refresh token is unrotated and unexpired
+// (the access token's hour says nothing about the connection). prefix is the table alias with its dot, or
+// empty for the bare table. It takes the instant twice. The personal-token lifetime clamp is added by the
+// callers (mcpLiveSQL, mcpClampedSQL) and never touches an OAuth grant, whose window slides with its use.
+func mcpLiveBase(prefix string, now time.Time) (string, []any) {
+	idRef := prefix + "id"
+	if prefix == "" {
+		idRef = "account_tokens.id"
+	}
+	q := prefix + `revoked_at IS NULL AND ((` + prefix + `kind<>'oauth' AND ` + prefix + `expires_at>?) OR (` + prefix + `kind='oauth' AND EXISTS
+		(SELECT 1 FROM oauth_refresh_tokens r WHERE r.account_token_id=` + idRef + ` AND r.rotated_at IS NULL AND r.expires_at>?)))`
 	at := mcpInstant(now)
-	return []any{at, at}
+	return q, []any{at, at}
 }
 
 // OAuthGrantExpiries maps each live oauth grant id to the latest moment its refresh token still works. A
@@ -145,7 +149,7 @@ var errOAuthGrantEnded = errors.New("oauth: the grant has ended")
 // same client is revoked (a new approval replaces the old one), the live-credential cap is enforced, and
 // the access row and its first refresh token are inserted together. It returns the new grant's id and the
 // ids it replaced.
-func (s *Store) CreateOAuthGrant(t AccountToken, accessHash, refreshHash, refreshExpires string, now time.Time, max int) (int64, []int64, error) {
+func (s *Store) CreateOAuthGrant(t AccountToken, accessHash, refreshHash, refreshExpires string, now time.Time, max, maxDays int) (int64, []int64, error) {
 	if !validShareTokenHash(accessHash) || !validShareTokenHash(refreshHash) {
 		return 0, nil, errors.New("oauth grant: the hashes must be hex SHA-256")
 	}
@@ -177,8 +181,9 @@ func (s *Store) CreateOAuthGrant(t AccountToken, accessHash, refreshHash, refres
 			}
 		}
 		var n int
-		if err := e.queryRow(`SELECT COUNT(*) FROM account_tokens t WHERE t.username=? AND `+liveTokenCond,
-			append([]any{t.Username}, liveTokenArgs(now)...)...).Scan(&n); err != nil {
+		live, liveArgs := mcpLiveSQL("", now, maxDays)
+		if err := e.queryRow(`SELECT COUNT(*) FROM account_tokens WHERE username=? AND `+live,
+			append([]any{t.Username}, liveArgs...)...).Scan(&n); err != nil {
 			return err
 		}
 		if n >= max {

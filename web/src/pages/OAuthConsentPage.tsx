@@ -156,7 +156,7 @@ export default function OAuthConsentPage() {
                       </Space>
                     </Radio.Group>
                   </div>
-                  <Typography.Text type="secondary">{t('oauth.consent.stays', { count: days })}</Typography.Text>
+                  <Typography.Text type="secondary">{days === 0 ? t('oauth.consent.staysForever') : t('oauth.consent.stays', { count: days })}</Typography.Text>
                   <Typography.Text type="secondary">{t('oauth.consent.revokeHint')}</Typography.Text>
                 </>
               )}

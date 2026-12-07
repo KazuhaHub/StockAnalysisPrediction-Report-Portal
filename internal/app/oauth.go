@@ -719,8 +719,25 @@ func allowedOAuthLevels(access string) []string {
 
 // mcpGrantWindow is how long a refresh token issued now stays usable: the unit's longest credential lifetime,
 // read at the time of issue. It is the one place that turns that policy into a duration for OAuth grants.
+//
+// A unit with no limit (0, mcpTokenNoLimit) has no idle expiry: the window is the far-future sentinel instant
+// and the grant lasts until it is revoked. The caller turns the returned window into an instant with
+// mcpGrantEnds, never by adding it to now, so the sentinel stays the exact value isNeverExpires reads.
 func mcpGrantWindow(maxDays int) time.Duration {
-	return time.Duration(normalizeMCPTokenMaxDays(maxDays)) * 24 * time.Hour
+	days := normalizeMCPTokenMaxDays(maxDays)
+	if days == mcpTokenNoLimit {
+		return 0
+	}
+	return time.Duration(days) * 24 * time.Hour
+}
+
+// mcpGrantEnds is the instant a refresh token issued at now stops working under maxDays.
+func mcpGrantEnds(now time.Time, maxDays int) string {
+	w := mcpGrantWindow(maxDays)
+	if w == 0 {
+		return mcpNeverExpires
+	}
+	return mcpInstant(now.Add(w))
 }
 
 // GET /api/oauth/requests/{id}
@@ -968,8 +985,8 @@ func (s *Server) oauthExchangeCode(w http.ResponseWriter, r *http.Request, clien
 	}
 	tok := AccountToken{Username: c.user, Name: client.Name, Kind: mcpKindOAuth, Prefix: i.accessPrefix, Level: c.level, ClientID: client.ID,
 		CreatedAt: mcpInstant(now), ExpiresAt: mcpInstant(now.Add(oauthAccessTTL))}
-	refreshEnds := mcpInstant(now.Add(mcpGrantWindow(pol.MaxDays)))
-	id, replaced, err := s.st.CreateOAuthGrant(tok, i.accessHash, i.refreshHash, refreshEnds, now, mcpLiveTokensMax)
+	refreshEnds := mcpGrantEnds(now, pol.MaxDays)
+	id, replaced, err := s.st.CreateOAuthGrant(tok, i.accessHash, i.refreshHash, refreshEnds, now, mcpLiveTokensMax, pol.MaxDays)
 	if errors.Is(err, errMCPTokenCap) {
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "this account holds too many access tokens; revoke one first")
 		return
@@ -1056,7 +1073,7 @@ func (s *Server) oauthRefreshGrant(w http.ResponseWriter, r *http.Request, clien
 	// refused even if its stored expiry is later, so lowering the limit applies at the next refresh. The
 	// last use of the chain is the moment its current access token was issued, an hour before it expires.
 	window := mcpGrantWindow(pol.MaxDays)
-	if last, perr := time.Parse(time.RFC3339, grant.ExpiresAt); perr == nil && !last.Add(-oauthAccessTTL).Add(window).After(now) {
+	if last, perr := time.Parse(time.RFC3339, grant.ExpiresAt); perr == nil && window > 0 && !last.Add(-oauthAccessTTL).Add(window).After(now) {
 		invalid("the connection was idle for longer than this account's limit")
 		return
 	}
@@ -1065,7 +1082,7 @@ func (s *Server) oauthRefreshGrant(w http.ResponseWriter, r *http.Request, clien
 		oauthError(w, http.StatusInternalServerError, "server_error", "could not issue the tokens")
 		return
 	}
-	fresh, err := s.st.RotateOAuthGrant(rt, i.accessHash, i.accessPrefix, mcpInstant(now.Add(oauthAccessTTL)), i.refreshHash, mcpInstant(now.Add(window)), now)
+	fresh, err := s.st.RotateOAuthGrant(rt, i.accessHash, i.accessPrefix, mcpInstant(now.Add(oauthAccessTTL)), i.refreshHash, mcpGrantEnds(now, pol.MaxDays), now)
 	if errors.Is(err, errOAuthGrantEnded) {
 		invalid("the refresh token has been revoked")
 		return
