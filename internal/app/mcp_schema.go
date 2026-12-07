@@ -255,7 +255,7 @@ func verifyAccountTokensShape(e migExec) error {
 }
 
 // EnsureDefaultMCPPolicy gives the Default OU, the root of inheritance, a concrete value for each MCP
-// policy column (off / 90). It fills NULLs only and never overwrites an administrator's decision. Like the
+// policy column (off / 90 / both). It fills NULLs only and never overwrites an administrator's decision. Like the
 // export and share policies it runs at boot and at the end of a restore rather than in step 0027, so an
 // older dump can still be restored.
 func (s *Store) EnsureDefaultMCPPolicy() error {
@@ -265,8 +265,9 @@ func (s *Store) EnsureDefaultMCPPolicy() error {
 func ensureDefaultMCPPolicy(e migExec) error {
 	_, err := e.exec(`UPDATE user_groups SET
 		mcp_access=COALESCE(mcp_access,?),
-		mcp_token_max_days=COALESCE(mcp_token_max_days,?)
-		WHERE is_default=1 AND (mcp_access IS NULL OR mcp_token_max_days IS NULL)`,
-		mcpLevelOff, defaultMCPTokenMaxDays)
+		mcp_token_max_days=COALESCE(mcp_token_max_days,?),
+		mcp_auth_methods=COALESCE(mcp_auth_methods,?)
+		WHERE is_default=1 AND (mcp_access IS NULL OR mcp_token_max_days IS NULL OR mcp_auth_methods IS NULL)`,
+		mcpLevelOff, defaultMCPTokenMaxDays, mcpAuthBoth)
 	return err
 }

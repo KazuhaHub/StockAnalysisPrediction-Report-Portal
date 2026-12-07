@@ -97,6 +97,16 @@ func (t AccountToken) EffectiveExpiry(maxDays int) string {
 	return effectiveMCPTokenExpiry(t.CreatedAt, t.ExpiresAt, maxDays)
 }
 
+// StatusFor is StatusUnder with the unit's sign-in methods applied too: a live credential whose method the unit
+// has switched off reads "suspended". It is still there and works again when the method is switched back on.
+func (t AccountToken) StatusFor(now time.Time, pol mcpPolicy) string {
+	status := t.StatusUnder(now, pol.MaxDays)
+	if status == "active" && !pol.allows(t.Kind) {
+		return "suspended"
+	}
+	return status
+}
+
 // StatusUnder is Status with the OU's current longest lifetime applied: a credential older than the bound
 // allows reads as expired even though its own expires_at is later. Only personal tokens are clamped.
 func (t AccountToken) StatusUnder(now time.Time, maxDays int) string {
@@ -145,7 +155,7 @@ const insertAccountTokenSQL = `INSERT INTO account_tokens(username,name,kind,tok
 // CreateAccountTokenCapped is CreateAccountToken that refuses, in the same transaction that writes the
 // row, once the account holds max live credentials. Counting and inserting under the membership writer
 // lock is what keeps concurrent creations from both passing the count and overshooting the cap.
-func (s *Store) CreateAccountTokenCapped(t AccountToken, tokenHash string, now time.Time, max, maxDays int) (int64, error) {
+func (s *Store) CreateAccountTokenCapped(t AccountToken, tokenHash string, now time.Time, max, maxDays int, methods string) (int64, error) {
 	if !validShareTokenHash(tokenHash) {
 		return 0, fmt.Errorf("account token: the hash must be a hex SHA-256")
 	}
@@ -159,7 +169,7 @@ func (s *Store) CreateAccountTokenCapped(t AccountToken, tokenHash string, now t
 	var id int64
 	err := s.withOUMutation(func(e migExec) error {
 		var n int
-		live, liveArgs := mcpLiveSQL("", now, maxDays)
+		live, liveArgs := mcpLiveSQL("", now, maxDays, methods)
 		if err := e.queryRow(`SELECT COUNT(*) FROM account_tokens WHERE username=? AND `+live,
 			append([]any{t.Username}, liveArgs...)...).Scan(&n); err != nil {
 			return err
@@ -229,10 +239,11 @@ func (s *Store) ListAccountTokens(username string) ([]AccountToken, error) {
 }
 
 // CountLiveAccountTokens counts an account's credentials that are neither revoked nor expired, under the
-// account's current OU lifetime bound (maxDays, 0 for no limit).
-func (s *Store) CountLiveAccountTokens(username string, now time.Time, maxDays int) (int, error) {
+// account's current OU lifetime bound (maxDays, 0 for no limit) and sign-in methods: a credential whose method
+// the unit has switched off is suspended, not live.
+func (s *Store) CountLiveAccountTokens(username string, now time.Time, maxDays int, methods string) (int, error) {
 	var n int
-	live, liveArgs := mcpLiveSQL("", now, maxDays)
+	live, liveArgs := mcpLiveSQL("", now, maxDays, methods)
 	err := s.queryRow(`SELECT COUNT(*) FROM account_tokens WHERE username=? AND `+live,
 		append([]any{username}, liveArgs...)...).Scan(&n)
 	return n, err
@@ -240,9 +251,16 @@ func (s *Store) CountLiveAccountTokens(username string, now time.Time, maxDays i
 
 // mcpLiveSQL is the one SQL statement of "live" for a single account: not revoked, not past expires_at,
 // and, for a personal token, created after now minus the bound, which is effectiveMCPTokenExpiry rewritten
-// as a comparison the database can make. prefix is the table alias with its dot, or empty.
-func mcpLiveSQL(prefix string, now time.Time, maxDays int) (string, []any) {
+// as a comparison the database can make, and of a kind the unit's sign-in methods still allow. prefix is the
+// table alias with its dot, or empty.
+func mcpLiveSQL(prefix string, now time.Time, maxDays int, methods string) (string, []any) {
 	q, args := mcpLiveBase(prefix, now)
+	if !mcpMethodAllowed(methods, mcpKindPersonal) {
+		q += ` AND ` + prefix + `kind<>'personal'`
+	}
+	if !mcpMethodAllowed(methods, mcpKindOAuth) {
+		q += ` AND ` + prefix + `kind<>'oauth'`
+	}
 	if maxDays > mcpTokenNoLimit {
 		q += ` AND (` + prefix + `kind<>'personal' OR ` + prefix + `created_at>?)`
 		args = append(args, mcpInstant(now.Add(-time.Duration(maxDays)*24*time.Hour)))
@@ -338,6 +356,54 @@ func mcpClampedSQL(snap ouPolicySnapshot, now time.Time) (string, []any) {
 	return `((t.kind='personal' AND (` + strings.Join(personal, " OR ") + `)) OR (t.kind='oauth' AND (` + strings.Join(oauth, " OR ") + `)))`, args
 }
 
+// mcpSuspendedSQL is the same rule across accounts in different units for the sign-in methods: a condition
+// over aliases t (account_tokens) and u (users) that is true for a credential whose unit has switched its
+// method off. Unlike mcpClampedSQL it never ends a credential, so it filters the active lists and counts but is
+// never a reason to purge. A unit whose policy cannot be resolved allows nothing, as the endpoint does.
+func mcpSuspendedSQL(snap ouPolicySnapshot) (string, []any) {
+	var personalOff, oauthOff []int64
+	for id := range snap.graph.nodes {
+		methods := mcpAuthNone
+		if p, err := snap.resolve(id); err == nil {
+			methods = p.MCPAuthMethods.Effective
+		}
+		ids := []int64{id}
+		if id == snap.graph.defaultID {
+			ids = append(ids, 0) // accounts in no unit sit in the Default OU
+		}
+		if !mcpMethodAllowed(methods, mcpKindPersonal) {
+			personalOff = append(personalOff, ids...)
+		}
+		if !mcpMethodAllowed(methods, mcpKindOAuth) {
+			oauthOff = append(oauthOff, ids...)
+		}
+	}
+	slices.Sort(personalOff)
+	slices.Sort(oauthOff)
+	var args []any
+	part := func(kind string, ids []int64) string {
+		if len(ids) == 0 {
+			return ""
+		}
+		ph := make([]string, len(ids))
+		for i, id := range ids {
+			ph[i] = "?"
+			args = append(args, id)
+		}
+		return `(t.kind='` + kind + `' AND COALESCE(u.group_id,0) IN (` + strings.Join(ph, ",") + `))`
+	}
+	var parts []string
+	for _, p := range []string{part(mcpKindPersonal, personalOff), part(mcpKindOAuth, oauthOff)} {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	if len(parts) == 0 {
+		return "", nil
+	}
+	return "(" + strings.Join(parts, " OR ") + ")", args
+}
+
 // AccountTokenFilter narrows the portal-wide list. Zero fields do not filter.
 type AccountTokenFilter struct {
 	Account string // substring of the account name
@@ -350,7 +416,8 @@ type AccountTokenFilter struct {
 	NeverUsed      bool
 	// ActiveOnly drops revoked and expired credentials.
 	ActiveOnly bool
-	// Policy, when set, makes ActiveOnly apply each unit's current lifetime bound (mcpClampedSQL).
+	// Policy, when set, makes ActiveOnly apply each unit's current lifetime bound (mcpClampedSQL) and sign-in
+	// methods (mcpSuspendedSQL).
 	Policy *ouPolicySnapshot
 	Now    time.Time
 	Limit  int
@@ -405,6 +472,10 @@ func (s *Store) ListAllAccountTokens(f AccountTokenFilter) ([]AccountTokenRow, i
 			if clamped, cargs := mcpClampedSQL(*f.Policy, f.Now); clamped != "" {
 				where = append(where, `NOT `+clamped)
 				args = append(args, cargs...)
+			}
+			if suspended, sargs := mcpSuspendedSQL(*f.Policy); suspended != "" {
+				where = append(where, `NOT `+suspended)
+				args = append(args, sargs...)
 			}
 		}
 	}

@@ -87,7 +87,7 @@ func TestOAuthLoweredIdleWindowEndsAnIdleGrantEverywhere(t *testing.T) {
 			return n
 		}
 		cnt := func(at time.Time) int {
-			n, err := e.s.st.CountLiveAccountTokens("alice", at, 30)
+			n, err := e.s.st.CountLiveAccountTokens("alice", at, 30, mcpAuthBoth)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -149,7 +149,7 @@ func TestOAuthNoLimitGrantStaysLiveAndUnpurgedWhileIdle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n, _ := e.s.st.CountLiveAccountTokens("alice", far, mcpTokenNoLimit); n != 1 {
+		if n, _ := e.s.st.CountLiveAccountTokens("alice", far, mcpTokenNoLimit, mcpAuthBoth); n != 1 {
 			t.Errorf("a no-limit grant counts as %d, want 1", n)
 		}
 		if _, total, _ := e.s.st.ListAllAccountTokens(AccountTokenFilter{ActiveOnly: true, Now: far, Policy: &snap, Limit: 50}); total != 1 {

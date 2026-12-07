@@ -51,7 +51,7 @@ func newMCPEnvOn(t *testing.T, st *Store) *mcpEnv {
 		t.Fatal(err)
 	}
 	// A shared Postgres database keeps the previous test's settings and Default OU values.
-	mustExec(t, st, `UPDATE user_groups SET mcp_access='off',mcp_token_max_days=90 WHERE is_default=1`)
+	mustExec(t, st, `UPDATE user_groups SET mcp_access='off',mcp_token_max_days=90,mcp_auth_methods='both' WHERE is_default=1`)
 	if err := st.SetSetting(setMCPEnabled, "true"); err != nil {
 		t.Fatal(err)
 	}
