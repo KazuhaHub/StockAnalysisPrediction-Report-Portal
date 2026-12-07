@@ -240,14 +240,16 @@ type mcpScheduleListOut struct {
 }
 
 // mcpPanelTimezone names the panel time zone for a model: the IANA name when the portal has one set,
-// otherwise the server's own zone by name, and the UTC offset only when the host has no name for it.
+// otherwise the zone the server process actually uses (see zoneNameFrom), and the UTC offset only when
+// the host has no name for it.
 func (s *Server) mcpPanelTimezone() string {
 	loc := s.panelLocation()
 	if name := loc.String(); name != "" && name != "Local" {
 		return name
 	}
+	tz, tzSet := os.LookupEnv("TZ")
 	link, _ := os.Readlink("/etc/localtime")
-	if name := zoneNameFrom(os.Getenv("TZ"), link); name != "" {
+	if name := zoneNameFrom(tz, tzSet, link); name != "" {
 		return name
 	}
 	_, off := time.Now().In(loc).Zone()
@@ -258,20 +260,47 @@ func (s *Server) mcpPanelTimezone() string {
 	return fmt.Sprintf("UTC%s%02d:%02d", sign, off/3600, off%3600/60)
 }
 
-// zoneNameFrom is the IANA name of the host's zone: the TZ variable when it names a loadable zone, else the
-// zone the /etc/localtime link points at ("" when neither gives one).
-func zoneNameFrom(tzEnv, localtimeLink string) string {
-	tzEnv = strings.TrimPrefix(tzEnv, ":")
-	if tzEnv != "" && tzEnv != "Local" {
-		if _, err := time.LoadLocation(tzEnv); err == nil {
-			return tzEnv
+// zoneNameFrom is the IANA name of the zone Go uses as time.Local. When TZ is set it alone decides, as in
+// Go: a valid zone name is that name; ":name" is the same; an absolute path (with or without the colon) is
+// loaded from the file and named by the part of the path after "zoneinfo/" ("" when it has none); and an
+// empty or unusable value is UTC. Only when TZ is unset is the /etc/localtime link consulted ("" when it
+// names nothing usable).
+func zoneNameFrom(tz string, tzSet bool, localtimeLink string) string {
+	if tzSet {
+		tz = strings.TrimPrefix(tz, ":")
+		switch {
+		case tz == "" || tz == "UTC":
+			return "UTC"
+		case strings.HasPrefix(tz, "/"):
+			if name := zoneinfoSuffix(tz); name != "" {
+				if _, err := os.Stat(tz); err == nil {
+					return name
+				}
+				if _, err := time.LoadLocation(name); err == nil {
+					return name
+				}
+			} else if _, err := os.Stat(tz); err == nil {
+				return "" // a zone file outside zoneinfo has no IANA name
+			}
+			return "UTC"
 		}
+		if _, err := time.LoadLocation(tz); err == nil && tz != "Local" {
+			return tz
+		}
+		return "UTC"
 	}
-	if i := strings.Index(localtimeLink, "zoneinfo/"); i >= 0 {
-		name := localtimeLink[i+len("zoneinfo/"):]
+	if name := zoneinfoSuffix(localtimeLink); name != "" {
 		if _, err := time.LoadLocation(name); err == nil && name != "Local" {
 			return name
 		}
+	}
+	return ""
+}
+
+// zoneinfoSuffix is the part of a path after "zoneinfo/", or "".
+func zoneinfoSuffix(path string) string {
+	if i := strings.Index(path, "zoneinfo/"); i >= 0 {
+		return path[i+len("zoneinfo/"):]
 	}
 	return ""
 }
@@ -359,6 +388,11 @@ func mcpCheckScheduleShape(name string, rows []map[string]string) error {
 	if len(name) > mcpScheduleNameMax {
 		return fmt.Errorf("the name is longer than %d bytes", mcpScheduleNameMax)
 	}
+	return mcpCheckScheduleRows(rows)
+}
+
+// mcpCheckScheduleRows is the row limits of a call that carries rows.
+func mcpCheckScheduleRows(rows []map[string]string) error {
 	if len(rows) > mcpRunMaxRows {
 		return fmt.Errorf("give between 1 and %d rows", mcpRunMaxRows)
 	}
@@ -495,12 +529,18 @@ func (s *Server) mcpUpdateSchedule(c *mcpCaller) mcp.ToolHandlerFor[mcpScheduleU
 		// Only what changed is checked against the MCP's limits: a template made in the browser (more rows
 		// than a call may carry) must stay renamable. The workflow is checked when it or the rows change.
 		if in.Rows != nil {
-			if err := mcpCheckScheduleShape(rin.Name, in.Rows); err != nil {
+			if err := mcpCheckScheduleRows(in.Rows); err != nil {
 				return nil, mcpScheduleResult{}, err
 			}
 		}
 		if (in.TargetID != 0 && in.TargetID != existing.TargetID) || in.Rows != nil {
 			if err := s.mcpScheduleCheck(c.user, rin.TargetID, rin.Rows); err != nil {
+				return nil, mcpScheduleResult{}, err
+			}
+		} else if !s.isAdmin(c.user) {
+			// Any other change still needs the workflow to be one the caller may schedule now: the
+			// allow-list can have narrowed since the schedule was made. The stored rows are not re-checked.
+			if _, err := s.mcpScheduleTarget(c.user, rin.TargetID); err != nil {
 				return nil, mcpScheduleResult{}, err
 			}
 		}
@@ -522,6 +562,12 @@ func (s *Server) mcpSetScheduleEnabled(c *mcpCaller) mcp.ToolHandlerFor[mcpSched
 		task, ok := s.recurringFor(c.user, in.ID)
 		if !ok {
 			return nil, mcpScheduleResult{}, errMCPNotFound
+		}
+		// Pausing is always allowed; resuming needs the workflow to still be one the caller may schedule.
+		if in.Enabled && !s.isAdmin(c.user) {
+			if _, err := s.mcpScheduleTarget(c.user, task.TargetID); err != nil {
+				return nil, mcpScheduleResult{}, err
+			}
 		}
 		changed, rerr := s.setRecurringEnabled(c.user, task, in.Enabled, s.mcpOrigin(c))
 		if rerr != nil {

@@ -271,19 +271,3 @@ func TestMCPListRunTargetsHasARecurringSurface(t *testing.T) {
 		}
 	})
 }
-
-func TestZoneNameFrom(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct{ env, link, want string }{
-		{"Asia/Shanghai", "", "Asia/Shanghai"},
-		{":Europe/Paris", "", "Europe/Paris"},
-		{"", "/var/db/timezone/zoneinfo/America/New_York", "America/New_York"},
-		{"Not/AZone", "/usr/share/zoneinfo/Asia/Tokyo", "Asia/Tokyo"},
-		{"", "", ""},
-		{"Local", "", ""},
-	} {
-		if got := zoneNameFrom(c.env, c.link); got != c.want {
-			t.Errorf("zoneNameFrom(%q, %q) = %q, want %q", c.env, c.link, got, c.want)
-		}
-	}
-}

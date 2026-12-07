@@ -112,6 +112,14 @@ func (s *Server) updateRecurring(user string, existing RecurringTask, in recurri
 		task.Priority = existing.Priority
 	}
 	task.Enabled = existing.Enabled
+	// The toggle goes first: if it fails the caller gets that error and nothing has been saved, and a
+	// failure is never reported after the fields were saved.
+	if in.Enabled != existing.Enabled {
+		if _, rerr := s.setRecurringEnabled(user, task, in.Enabled, origin); rerr != nil {
+			return rerr
+		}
+		task.Enabled = in.Enabled
+	}
 	if err := s.st.UpdateRecurringFields(task); err != nil {
 		if errors.Is(err, errRecurringNotFound) {
 			return recurringFail(http.StatusNotFound, "task not found")
@@ -119,11 +127,6 @@ func (s *Server) updateRecurring(user string, existing RecurringTask, in recurri
 		return recurringFail(http.StatusInternalServerError, err.Error())
 	}
 	s.auditSchedule(user, AuditScheduleUpdate, task, origin, nil)
-	if in.Enabled != existing.Enabled {
-		if _, rerr := s.setRecurringEnabled(user, task, in.Enabled, origin); rerr != nil {
-			return rerr
-		}
-	}
 	return nil
 }
 
