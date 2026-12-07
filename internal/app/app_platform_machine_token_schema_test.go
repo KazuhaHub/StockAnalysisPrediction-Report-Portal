@@ -149,7 +149,7 @@ func TestMigration0023UpgradePostgres(t *testing.T) { t.Parallel(); testMigratio
 func TestMigration0023AnOlderDumpRestoresWithAnEmptyTable(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
-	dump := withoutSections(t, dumpOf(t, src), migration0023().tables, []string{"0023", "0024", "0025", "0026", "0027", "0028"})
+	dump := withoutSections(t, dumpOf(t, src), migration0023().tables, []string{"0023", "0024", "0025", "0026", "0027", "0028", "0029"})
 	if bytes.Contains(dump, []byte("app_platform_machine_tokens")) || bytes.Contains(dump, []byte(`"0023"`)) {
 		t.Fatal("fixture still describes 0023")
 	}

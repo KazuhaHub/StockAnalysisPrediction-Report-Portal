@@ -307,6 +307,13 @@ func (s *Store) RevokeAccountToken(id int64, by string, now time.Time) (bool, er
 		return false, err
 	}
 	n, _ := res.RowsAffected()
+	if n > 0 {
+		// An OAuth grant's refresh tokens end with it. A refresh also checks the grant, so a failure here
+		// cannot leave a working chain; it is logged and not returned.
+		if _, err := s.exec(`UPDATE oauth_refresh_tokens SET rotated_at=COALESCE(rotated_at,?) WHERE account_token_id=?`, mcpInstant(now), id); err != nil {
+			log.Printf("mcp: retire refresh tokens of %d: %v", id, err)
+		}
+	}
 	return n > 0, nil
 }
 
@@ -441,11 +448,18 @@ func (s *Store) TouchAccountTokenAt(id int64, now time.Time, ip string) {
 // PurgeEndedAccountTokens removes credentials that were revoked or expired more than the retention ago.
 func (s *Store) PurgeEndedAccountTokens(now time.Time) (int64, error) {
 	cut := mcpInstant(now.Add(-mcpEndedRetention))
-	res, err := s.exec(`DELETE FROM account_tokens WHERE (revoked_at IS NOT NULL AND revoked_at<?) OR expires_at<?`, cut, cut)
+	// An OAuth grant whose refresh token still works is not ended by its access token's hour.
+	res, err := s.exec(`DELETE FROM account_tokens WHERE (revoked_at IS NOT NULL AND revoked_at<?)
+		OR (expires_at<? AND NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens r
+			WHERE r.account_token_id=account_tokens.id AND r.rotated_at IS NULL AND r.expires_at>=?))`, cut, cut, cut)
 	if err != nil {
 		return 0, err
 	}
-	return res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return n, s.purgeOAuth(now)
 }
 
 // mcpRetentionTick purges ended credentials at most once a day, stamping the cadence only after a sweep

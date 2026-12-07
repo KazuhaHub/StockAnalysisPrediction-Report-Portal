@@ -76,7 +76,7 @@ export default function McpSettingsCard() {
           <SettingsField label={t('mcp.page.enabled')} hint={t('mcp.page.enabledHint')}>
             <Switch checked={enabled} onChange={setEnabled} />
           </SettingsField>
-          <SettingsField label={t('mcp.page.endpoint')} hint={`${t('mcp.page.endpointHint')} ${t(fromPublicUrl ? 'mcp.page.endpointFromPublicUrl' : 'mcp.page.endpointFromOrigin')}`}>
+          <SettingsField label={t('mcp.page.endpoint')} hint={`${t('mcp.page.endpointHint')} ${t(fromPublicUrl ? 'mcp.page.endpointFromPublicUrl' : 'mcp.page.endpointFromOrigin')} ${t('mcp.page.urlHint')}`}>
             <Input
               readOnly
               value={url}

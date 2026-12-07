@@ -246,6 +246,13 @@ const (
 	// in the detail; the token value and its hash are never written.
 	AuditMCPTokenCreate = "mcp_token.create"
 	AuditMCPTokenRevoke = "mcp_token.revoke"
+
+	// OAuth for the MCP endpoint (ADR 0050, phase 3). oauth.consent is a person approving a client (target type
+	// "oauth_client", the client id; the detail names the client, its redirect host and the level); the
+	// credential it leads to is audited as mcp_token.create when the client collects it. oauth.refresh_reuse is
+	// the system ending a grant because a spent refresh token was presented again (target type "mcp_token").
+	AuditOAuthConsent      = "oauth.consent"
+	AuditOAuthRefreshReuse = "oauth.refresh_reuse"
 )
 
 // WriteAudit records one action. Deliberately best-effort and never returns an error to its caller:
@@ -565,7 +572,7 @@ var auditCategories = []auditCategory{
 	{"apps", []string{
 		AuditAppInstall, AuditAppDelete, AuditAppOrder, AuditAppAccess, AuditAppBackendChange, AuditAppBackendDelete,
 		AuditTokenCreate, AuditTokenDelete, AuditWebhookCreate, AuditWebhookDelete,
-		AuditMCPTokenCreate, AuditMCPTokenRevoke,
+		AuditMCPTokenCreate, AuditMCPTokenRevoke, AuditOAuthConsent, AuditOAuthRefreshReuse,
 	}},
 	{"notifications", []string{
 		AuditNotificationChange, AuditNotificationPublish, AuditNotificationDispatch,

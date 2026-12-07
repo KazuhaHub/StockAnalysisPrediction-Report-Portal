@@ -151,6 +151,25 @@ A token is checked again on every call. It stops working when it is revoked or e
 account is disabled or expired, or when the account's unit no longer allows MCP. The level in force is
 the lower of the token's level and the unit's current level. Machine API tokens are not accepted.
 
+## Connect by address only (OAuth)
+
+Clients that only ask for an address (Claude, Claude Desktop, ChatGPT, WorkBuddy, Cherry Studio and
+others) need no token. Paste `https://<portal-host>/mcp`. The client finds the rest by itself, opens
+the portal in the browser, you sign in and choose Allow, and the client is connected at the level your
+unit allows (`read` or `account`). Approving asks for your password or a second-factor code, like
+creating a token.
+
+The connection stays alive while it is used: each use renews it, and if it is not used for as long as
+your unit's token lifetime (90 days by default), you are asked again. Under My account, Security,
+"Connected apps" lists each one with its level and last use, and Disconnect ends it at once.
+Administrators see and disconnect them in the same list as tokens. Nothing is pasted, so there is
+nothing to leak.
+
+For the technical side, the portal publishes `/.well-known/oauth-protected-resource` and
+`/.well-known/oauth-authorization-server`, registers clients at `POST /oauth/register`, and supports the
+authorization code flow with PKCE (S256), refresh tokens that rotate on every use, and
+`POST /oauth/revoke`. All of it answers 404 while the portal-wide switch is off.
+
 ## Configure a client
 
 The URL is `https://<portal-host>/mcp` and the credential goes in an `Authorization` header.

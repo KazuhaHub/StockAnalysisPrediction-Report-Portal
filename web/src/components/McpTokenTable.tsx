@@ -26,6 +26,7 @@ export default function McpTokenTable({
   pagination,
   filtered,
   onClearFilters,
+  apps,
 }: {
   tokens: McpToken[]
   loading?: boolean
@@ -37,6 +38,8 @@ export default function McpTokenTable({
   pagination?: false | TablePaginationConfig
   filtered?: boolean
   onClearFilters?: () => void
+  /** The list is the account's connected apps: it keeps its own saved column view. */
+  apps?: boolean
 }) {
   const { t } = useTranslation()
   const stamp = (value: string) => (value ? auditTime(value, '').text : '')
@@ -50,8 +53,8 @@ export default function McpTokenTable({
         <div>
           <Typography.Text strong>{token.name}</Typography.Text>
           <div>
-            <Typography.Text type="secondary" className="rp-mono">{token.prefix}…</Typography.Text>
-            {' '}
+            {/* An app's token is replaced every hour, so its prefix would be a different one each time: not shown. */}
+            {token.kind !== 'oauth' && <Typography.Text type="secondary" className="rp-mono">{token.prefix}… </Typography.Text>}
             <Typography.Text type="secondary">{t(`mcp.kind.${token.kind}`)}</Typography.Text>
           </div>
         </div>
@@ -106,18 +109,20 @@ export default function McpTokenTable({
       align: 'right',
       render: (_: unknown, token) => token.status === 'revoked' ? null : (
         <Confirm
-          title={t('mcp.revokeConfirm', { name: token.name })}
-          okText={t('mcp.revokeAction')}
+          title={t(token.kind === 'oauth' ? 'mcp.apps.revokeConfirm' : 'mcp.revokeConfirm', { name: token.name })}
+          okText={t(token.kind === 'oauth' ? 'mcp.apps.revokeAction' : 'mcp.revokeAction')}
           onConfirm={() => onRevoke(token)}
           disabled={busy}
         >
-          <Button size="small" danger disabled={busy} aria-label={`${t('mcp.revoke')} ${token.name}`}>{t('mcp.revoke')}</Button>
+          <Button size="small" danger disabled={busy} aria-label={`${t(token.kind === 'oauth' ? 'mcp.apps.revoke' : 'mcp.revoke')} ${token.name}`}>
+            {t(token.kind === 'oauth' ? 'mcp.apps.revoke' : 'mcp.revoke')}
+          </Button>
         </Confirm>
       ),
     },
   ]
   // One saved view per list: the portal-wide list has two more columns than an account's own.
-  const view = useTableView<McpToken>(portal ? 'mcp-tokens-portal' : 'mcp-tokens', columns, ['name', 'actions'], {}, ['address'])
+  const view = useTableView<McpToken>(portal ? 'mcp-tokens-portal' : apps ? 'mcp-apps' : 'mcp-tokens', columns, ['name', 'actions'], {}, ['address'])
   return (
     <CardTable<McpToken>
       rowKey="id"

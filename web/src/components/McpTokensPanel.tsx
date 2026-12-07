@@ -73,6 +73,8 @@ export default function McpTokensPanel() {
   }, [failure])
   useEffect(() => { void load() }, [load, retryKey])
 
+  const personal = (data?.tokens ?? []).filter((x) => x.kind !== 'oauth')
+  const apps = (data?.tokens ?? []).filter((x) => x.kind === 'oauth')
   const portalOff = data ? !data.enabled : false
   const access = data?.policy.access ?? 'off'
   const unitOff = data ? mcpRank(access) === 0 : false
@@ -83,7 +85,7 @@ export default function McpTokensPanel() {
     setBusy(true)
     try {
       await api.del(`/api/me/mcp/tokens/${token.id}`)
-      message.success(t('mcp.revoked'))
+      message.success(t(token.kind === 'oauth' ? 'mcp.apps.revoked' : 'mcp.revoked'))
       await load({ quiet: true })
     } catch (e) { notifyError(mcpErrText(e, t)) } finally { setBusy(false) }
   }
@@ -156,7 +158,17 @@ export default function McpTokensPanel() {
           <div>
             <Button type="primary" icon={<PlusOutlined />} disabled={!canCreate} onClick={openCreate}>{t('mcp.me.create')}</Button>
           </div>
-          <McpTokenTable tokens={data?.tokens ?? []} busy={busy} onRevoke={revoke} />
+          <McpTokenTable tokens={personal} busy={busy} onRevoke={revoke} />
+          {canCreate && (
+            <Typography.Text type="secondary">{t('mcp.me.urlHint', { url: mcpEndpoint(data?.public_url) })}</Typography.Text>
+          )}
+          {apps.length > 0 && (
+            <>
+              <Typography.Text strong>{t('mcp.apps.title')}</Typography.Text>
+              <Typography.Text type="secondary">{t('mcp.apps.hint')}</Typography.Text>
+              <McpTokenTable tokens={apps} apps busy={busy} onRevoke={revoke} />
+            </>
+          )}
         </Space>
       </LoadGate>
 

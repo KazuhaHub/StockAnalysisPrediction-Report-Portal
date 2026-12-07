@@ -9,6 +9,7 @@ import { usePrefs } from '../prefs'
 import { api, ApiError, errText } from '../api/client'
 import { passkeySupported } from '../lib/webauthn'
 import { hardNavigate } from '../lib/hardNavigate'
+import { nextFromSearch, nextQuery } from '../lib/returnTo'
 import CaptchaField, { type CaptchaValue } from '../components/CaptchaField'
 import SSOIcon from '../components/SSOIcon'
 import { SiteLogo, useSite } from '../site'
@@ -35,6 +36,9 @@ export default function LoginPage() {
   const { mode, setMode, lang, setLang, langs } = usePrefs()
   const { token } = theme.useToken()
   const navigate = useNavigate()
+  // A page that needed a session sent the visitor here with where to go back to (the OAuth consent page).
+  const landing = nextFromSearch(window.location.search) || '/'
+  const carry = nextQuery(window.location.search)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   // Second-factor step: the password leg hands back a single-use token and issues no session.
@@ -105,7 +109,7 @@ export default function LoginPage() {
         // below once both are known.
         setRedirectTo(
           r.login_mode === 'sso_redirect' && !bypass && list.length === 1
-            ? { url: `/api/auth/${list[0].kind}/${encodeURIComponent(list[0].slug)}/start`, slug: list[0].slug }
+            ? { url: `/api/auth/${list[0].kind}/${encodeURIComponent(list[0].slug)}/start${nextQuery(window.location.search)}`, slug: list[0].slug }
             : { url: '', slug: '' },
         )
       })
@@ -141,7 +145,7 @@ export default function LoginPage() {
     return () => window.removeEventListener('pageshow', onShow)
   }, [])
 
-  if (!loading && user) return <Navigate to="/" replace />
+  if (!loading && user) return <Navigate to={landing} replace />
 
 
   const submitTOTP = async () => {
@@ -149,7 +153,7 @@ export default function LoginPage() {
     setBusy(true)
     try {
       await loginTOTP(totpToken, totpCode.trim())
-      navigate('/')
+      navigate(landing)
     } catch (e) {
       // The pending token is single-use, so a wrong code means starting over rather than
       // retrying against the same challenge.
@@ -175,7 +179,7 @@ export default function LoginPage() {
     setBusy(true)
     try {
       await loginPasskey(totpToken)
-      navigate('/')
+      navigate(landing)
     } catch (e) {
       // A dismissed browser prompt is a change of mind, not a failure worth an error banner — and
       // it must not clear the pending token, or the user would have to type their password again.
@@ -195,7 +199,7 @@ export default function LoginPage() {
         setTotpToken(pending)
         return
       }
-      navigate('/')
+      navigate(landing)
     } catch (e) {
       setErr(errText(e, t))
       // A challenge is consumed on use, so any refusal must re-arm the field — and a portal in
@@ -339,7 +343,7 @@ export default function LoginPage() {
                     // browser's top-level context.
                     onClick={() => {
                       setLeavingTo(p.slug)
-                      hardNavigate(`/api/auth/${p.kind}/${encodeURIComponent(p.slug)}/start`)
+                      hardNavigate(`/api/auth/${p.kind}/${encodeURIComponent(p.slug)}/start${carry}`)
                     }}
                   >
                     <Space size={8}>

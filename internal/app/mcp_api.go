@@ -66,6 +66,7 @@ func (s *Server) apiMCPTokenList(w http.ResponseWriter, _ *http.Request, user st
 		jsonError(w, http.StatusInternalServerError, "database error")
 		return
 	}
+	s.st.withGrantExpiry(toks)
 	now := time.Now()
 	out := make([]map[string]any, 0, len(toks))
 	for _, t := range toks {
@@ -218,6 +219,7 @@ func (s *Server) apiAdminMCPUserTokens(w http.ResponseWriter, r *http.Request, _
 		jsonError(w, http.StatusInternalServerError, "database error")
 		return
 	}
+	s.st.withGrantExpiry(toks)
 	now := time.Now()
 	out := make([]map[string]any, 0, len(toks))
 	for _, t := range toks {
@@ -313,6 +315,7 @@ func (s *Server) apiAdminMCPTokens(w http.ResponseWriter, r *http.Request, _ str
 		jsonError(w, http.StatusInternalServerError, "database error")
 		return
 	}
+	s.st.withGrantExpiryRows(rows)
 	items := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		// The level a credential acts at needs its OU's current value, which differs per row.

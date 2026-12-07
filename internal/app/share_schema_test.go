@@ -170,7 +170,7 @@ func TestShareBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
 	// The dump also predates the MCP step (0027), which follows this one in the ledger.
-	dump := withoutSections(t, dumpOf(t, src), []string{"shares", "account_tokens"}, []string{"0026", "0027", "0028"})
+	dump := withoutSections(t, dumpOf(t, src), []string{"shares", "account_tokens"}, []string{"0026", "0027", "0028", "0029"})
 	dump = withoutColumn(t, dump, "user_groups", "share_allowed")
 	dump = withoutColumn(t, dump, "user_groups", "share_max_days")
 	dump = withoutColumn(t, dump, "user_groups", "mcp_access")

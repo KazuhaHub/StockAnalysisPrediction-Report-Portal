@@ -1,0 +1,130 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { App, ConfigProvider } from 'antd'
+import { MemoryRouter } from 'react-router'
+import OAuthConsentPage from './OAuthConsentPage'
+
+const { apiMock, authMock, ApiErrorMock, navMock } = vi.hoisted(() => {
+  class ApiErrorMock extends Error {
+    status: number
+    code?: string
+    data?: unknown
+    constructor(status: number, message: string, code?: string, data?: unknown) { super(message); this.status = status; this.code = code; this.data = data }
+  }
+  return {
+    apiMock: { get: vi.fn(), post: vi.fn(), del: vi.fn(), stepUp: vi.fn() },
+    authMock: { user: 'alice', totpEnabled: false },
+    navMock: vi.fn(),
+    ApiErrorMock,
+  }
+})
+vi.mock('../api/client', () => ({
+  api: apiMock,
+  ApiError: ApiErrorMock,
+  errText: (e: unknown) => (e instanceof Error ? e.message : 'Request failed'),
+}))
+vi.mock('../auth', () => ({ useAuth: () => authMock }))
+vi.mock('../lib/hardNavigate', () => ({ hardNavigate: (u: string) => navMock(u) }))
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string, o?: Record<string, unknown>) => (o ? `${k}:${JSON.stringify(o)}` : k) }) }))
+
+const info = (over: Record<string, unknown> = {}) => ({
+  enabled: true, access: 'account', allowed_levels: ['read', 'account'], default_level: 'read', lifetime_days: 90,
+  client: { id: 'rpc_x', name: 'Claude' }, redirect: { uri: 'https://claude.ai/api/mcp/auth_callback', kind: 'web', host: 'claude.ai' },
+  ...over,
+})
+let current: Record<string, unknown>
+const mount = (search = '?request=req123') => render(
+  <MemoryRouter initialEntries={[`/oauth/consent${search}`]}>
+    <ConfigProvider theme={{ token: { motion: false } }}><App><OAuthConsentPage /></App></ConfigProvider>
+  </MemoryRouter>,
+)
+
+describe('OAuthConsentPage', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    current = info()
+    navMock.mockReset()
+    apiMock.get.mockReset().mockImplementation((url: string) =>
+      Promise.resolve(url === '/api/account/stepup/policy' ? { password: true, sso: false } : current))
+    apiMock.post.mockReset().mockResolvedValue({ redirect: 'https://claude.ai/api/mcp/auth_callback?error=access_denied&state=s' })
+    apiMock.stepUp.mockReset().mockResolvedValue({ redirect: 'https://claude.ai/api/mcp/auth_callback?code=c1&state=s' })
+  })
+  afterEach(() => cleanup())
+
+  it('names the app and where it is sent back to, so a made-up name can be checked against its address', async () => {
+    mount()
+    expect(await screen.findByText('oauth.consent.title:{"name":"Claude"}')).toBeTruthy()
+    expect(screen.getByText('oauth.consent.sendBack.web:{"host":"claude.ai"}')).toBeTruthy()
+    expect(screen.getByText('oauth.consent.unverified')).toBeTruthy()
+    expect(apiMock.get).toHaveBeenCalledWith('/api/oauth/requests/req123')
+  })
+
+  it('says how long it stays connected and how to disconnect, in plain words', async () => {
+    mount()
+    expect(await screen.findByText('oauth.consent.stays:{"count":90}')).toBeTruthy()
+    expect(screen.getByText('oauth.consent.revokeHint')).toBeTruthy()
+  })
+
+  it('asks for the proof, then approves at the chosen level and goes back to the app', async () => {
+    mount()
+    fireEvent.click(await screen.findByLabelText('oauth.consent.level.account'))
+    fireEvent.click(screen.getByRole('button', { name: 'oauth.consent.allow' }))
+    const field = await waitFor(() => {
+      const el = document.querySelector('input[type="password"]')
+      if (!el) throw new Error('no proof field')
+      return el as HTMLInputElement
+    })
+    fireEvent.change(field, { target: { value: 'my-password' } })
+    fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+    await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalledWith('POST', '/api/oauth/requests/req123/decision', 'my-password', { allow: true, level: 'account' }))
+    await waitFor(() => expect(navMock).toHaveBeenCalledWith('https://claude.ai/api/mcp/auth_callback?code=c1&state=s'))
+  })
+
+  it('offers only the levels the unit allows', async () => {
+    current = info({ access: 'read', allowed_levels: ['read'] })
+    mount()
+    expect(await screen.findByLabelText('oauth.consent.level.read')).toBeTruthy()
+    expect(screen.queryByLabelText('oauth.consent.level.account')).toBeNull()
+  })
+
+  it('denies without asking for a proof', async () => {
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'oauth.consent.deny' }))
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/api/oauth/requests/req123/decision', { allow: false }))
+    await waitFor(() => expect(navMock).toHaveBeenCalledWith('https://claude.ai/api/mcp/auth_callback?error=access_denied&state=s'))
+    expect(apiMock.stepUp).not.toHaveBeenCalled()
+  })
+
+  it('explains, with no Allow button, when the whole portal has MCP off', async () => {
+    current = info({ enabled: false, allowed_levels: [], default_level: '' })
+    mount()
+    expect(await screen.findByText('oauth.consent.offPortal')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'oauth.consent.allow' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'oauth.consent.deny' })).toBeTruthy()
+  })
+
+  it('explains, with no Allow button, when the unit has MCP off', async () => {
+    current = info({ access: 'off', allowed_levels: [], default_level: '' })
+    mount()
+    expect(await screen.findByText('oauth.consent.offOU')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'oauth.consent.allow' })).toBeNull()
+  })
+
+  it('shows an expired request as expired, not as a failure to load', async () => {
+    apiMock.get.mockReset().mockRejectedValue(new ApiErrorMock(410, 'gone', 'oauth_request_expired'))
+    mount()
+    expect(await screen.findByText('oauth.consent.expiredTitle')).toBeTruthy()
+  })
+
+  it('explains a request the server refused to start, naming no button that could approve it', async () => {
+    mount('?error=invalid_client')
+    expect(await screen.findByText('oauth.consent.err.invalid_client')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'oauth.consent.allow' })).toBeNull()
+    expect(apiMock.get).not.toHaveBeenCalled()
+  })
+
+  it('says there is no request when opened with nothing', async () => {
+    mount('')
+    expect(await screen.findByText('oauth.consent.noRequest')).toBeTruthy()
+  })
+})

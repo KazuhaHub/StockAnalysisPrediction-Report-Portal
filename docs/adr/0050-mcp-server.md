@@ -385,6 +385,75 @@ owner is not notified in the portal: the notification subsystem is an event pipe
 revisions and source cycles built around job completion, and a new event type would be a subsystem change,
 not a reuse; the audit row is the record.
 
+## Phase 3 as built: OAuth 2.1 (2026-12-07)
+
+A person adds the portal to claude.ai, Claude Desktop, ChatGPT, WorkBuddy, Cherry Studio or a similar
+client by pasting only `https://<portal>/mcp`, then signs in and approves in the browser. Step `0029`
+adds the two tables approved above and nothing else.
+
+Endpoints, all public routes, all answering 404 while the portal-wide MCP switch is off, all with the
+per-source request ceiling of the machine API:
+
+- `GET /.well-known/oauth-protected-resource` (and the `/mcp` path variant), RFC 9728. The 401 from `/mcp`
+  carries `resource_metadata="<base>/.well-known/oauth-protected-resource"`.
+- `GET /.well-known/oauth-authorization-server`, RFC 8414: S256 only, public clients only
+  (`token_endpoint_auth_methods_supported: ["none"]`), `authorization_code` and `refresh_token`.
+- `POST /oauth/register`, Dynamic Client Registration (RFC 7591). Open, because a client has no account
+  yet, so it is bounded instead: 20 registrations per source per hour, 20000 clients in all, a name of at
+  most 100 characters, and a client that never gets a grant is purged after 30 days (an idle one after 180
+  days). A confidential client (`token_endpoint_auth_method` other than `none`) is refused.
+- `GET /oauth/authorize` validates the request (registered client, exact redirect match, `code_challenge`
+  with `S256` only, RFC 8707 `resource` equal to this portal's `/mcp`), holds it in memory for ten minutes
+  and sends the browser to the consent page. A request that is wrong in the client or redirect is never
+  redirected back to the client's address; it lands on the consent page with an error code instead.
+- `/oauth/consent` is a page of the SPA behind the normal sign-in. A person who is not signed in is sent
+  to the sign-in page and returned (only `/oauth/` paths are remembered). The page names the app and the
+  host it will be sent back to, offers the levels the OU allows, says how long the connection lasts and
+  how to disconnect, and offers Allow and Deny.
+- `POST /oauth/token`: `authorization_code` (PKCE verified, single use, bound to its request and redirect;
+  a replayed code ends the grant it created) and `refresh_token`. `POST /oauth/revoke` (RFC 7009).
+
+**Redirect addresses.** A client registers its redirect URIs, and each is checked exactly. Three kinds:
+a web client registers an `https` address, matched exactly; a client running on the same computer
+registers `http://127.0.0.1`, `http://[::1]` or `http://localhost` and may use any port at request time
+(RFC 8252, section 7.3), since it cannot know its port in advance; an installed app registers a custom
+scheme (`cursor://...`, `workbuddy://...`), matched exactly. Custom schemes are accepted except a denylist of schemes a page can run or that are never an app callback
+(`javascript`, `data`, `file`, `vbscript`, `blob`, `about`, `ftp`, `ws`, `wss`, `chrome`, `mailto`, `tel` and the like), and the
+consent page says the browser will open an app on this computer. Plain `http` is accepted only for loopback. A fragment or user information in a redirect is refused.
+
+**Grants.** A grant is one `account_tokens` row of kind `oauth` plus a chain of refresh tokens. The access
+token lives one hour and the row's id is the grant's stable identity, so the account page lists one
+"connected app" per connection, not one row an hour. A refresh replaces the access token in place and
+issues a new refresh token; presenting a refresh token that was already used ends the whole grant
+(OAuth 2.1 reuse detection) and writes `oauth.refresh_reuse`. A client and a person hold at most one
+live grant per pair: approving again replaces the earlier one. Authorization codes and pending requests
+are in memory only (60 seconds and ten minutes), so a restart in that window makes the person approve
+again; refresh tokens and clients are in the database.
+
+**Lifetime (owner decision 2026-12-07): sliding idle expiry.** Each refresh issues a new refresh token
+with `expires_at = now + the OU's current mcp_token_max_days`, read again at refresh time. With the
+no-limit setting the grant lasts until it is revoked. Access tokens stay at one hour. Lowering the OU's
+limit takes effect at the next refresh, and a refresh token that has been idle longer than the new limit
+since its last rotation is refused. The grant's status and expiry in the lists come from the live
+refresh token, not from the one-hour access token. The consent page says it in plain words: it stays
+connected while you use it, and after N days unused you are asked again. The window is turned into a
+duration in one place (`mcpGrantWindow`), through `normalizeMCPTokenMaxDays`.
+
+**Consent is a credential change.** Approving a connection asks for the same step-up proof as creating a
+personal token, and the decision endpoint refuses a cross-origin request. The approved level is capped by
+the OU (`read` or `account`) and re-evaluated on every call, like any account token. A grant is refused
+on the next call when the account is disabled, moved to an OU that turns MCP off, or the grant is
+revoked. Password change or reset, SSO unlink and a backup restore end every grant, as they do for
+personal tokens. Audit rows: `oauth.consent` (approval, with client and level), `mcp_token.create` when
+the code is exchanged, `mcp_token.revoke`, and `oauth.refresh_reuse`. Registration is logged, not audited
+(it has no account).
+
+**Not built: Client ID Metadata Documents (CIMD).** The authorization specification lets a client use an
+HTTPS URL as its client id and have the server fetch it. That makes the portal fetch an address chosen by
+a stranger, which needs an SSRF guard (private ranges, redirects, DNS rebinding, size and time limits) that
+this repository does not have for unauthenticated callers. Dynamic Client Registration covers every client
+named above, so CIMD stays out until a client needs it.
+
 ## Data model (approved 2026-12-06, owner delegated the layout)
 
 Migration step `0027`, shaped like step `0013` (ADR 0046) and step `0026` (ADR 0049): nullable
@@ -424,9 +493,8 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
 
 ## Tests (each must fail before the code exists)
 
-1. Without credentials `POST /mcp` answers 401 with a `WWW-Authenticate: Bearer` challenge (the
-   `resource_metadata` parameter of the authorization specification arrives with phase 3, which is what
-   publishes the metadata it points at), never the SPA; `GET /mcp` answers 405; with the portal-wide switch off both answer 404. Fails open if any of
+1. Without credentials `POST /mcp` answers 401 with a `WWW-Authenticate: Bearer` challenge
+   carrying the `resource_metadata` parameter that points at the published protected-resource metadata, never the SPA; `GET /mcp` answers 405; with the portal-wide switch off both answer 404. Fails open if any of
    these answers 200.
 2. `tools/list` for a `read` credential returns exactly the five read tools, each with a strict input
    schema; a write tool appearing for a `read` credential fails the test (fails closed when write

@@ -14,6 +14,7 @@ import { CrumbTailProvider } from './lib/crumbTail'
 import ErrorBoundary from './components/ErrorBoundary'
 import ConnectionBoundary, { ConnectionContent, ConnectionNotice } from './components/ConnectionBoundary'
 import LoginPage from './pages/LoginPage'
+import { loginPathFor } from './lib/returnTo'
 import ResetPasswordPage from './pages/ResetPasswordPage'
 import RegisterPage from './pages/RegisterPage'
 import ForgotPage from './pages/ForgotPage'
@@ -34,6 +35,7 @@ const ReaderExportPage = lazyRetry(() => import('./pages/ReaderExportPage'))
 const MySharesPage = lazyRetry(() => import('./pages/MySharesPage'))
 const SharesPage = lazyRetry(() => import('./pages/manage/SharesPage'))
 const McpPage = lazyRetry(() => import('./pages/manage/McpPage'))
+const OAuthConsentPage = lazyRetry(() => import('./pages/OAuthConsentPage'))
 const ReportEditorPage = lazyRetry(() => import('./pages/ReportEditorPage'))
 const ManageLayout = lazyRetry(() => import('./pages/manage/ManageLayout'))
 const AdminDraftBoundary = lazyRetry(() => import('./pages/manage/AdminDraftBoundary'))
@@ -87,7 +89,7 @@ function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading, mustEnroll } = useAuth()
   const loc = useLocation()
   if (loading) return <FullSpin />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <Navigate to={loginPathFor(loc.pathname, loc.search)} replace />
   // The enrolment wall. The server refuses everything else, so the alternative to sending them here
   // is a portal where every page answers 403 — which reads as broken rather than as "do this one
   // thing". The account page says why, and what to do about it.
@@ -144,6 +146,7 @@ function AppRoutes() {
       >
         <Route path="/" element={<HomePage />} />
         <Route path="/account" element={<AccountPage />} />
+        <Route path="/oauth/consent" element={<OAuthConsentPage />} />
         <Route path="/account/security" element={<AccountPage />} />
         <Route path="/account/login-activity" element={<AccountPage />} />
         <Route path="/stock/:symbol" element={<StockPage />} />

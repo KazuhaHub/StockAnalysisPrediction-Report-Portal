@@ -113,11 +113,11 @@ func (s *Server) mcpEndpoint() http.HandlerFunc {
 	}
 }
 
-// mcpChallenge answers 401 or 403 with the WWW-Authenticate challenge a client can act on. The
-// resource_metadata parameter the authorization specification describes arrives with the OAuth phase,
-// which is what publishes the metadata it would point at.
-func mcpChallenge(w http.ResponseWriter, status int, code, errParam, msg string) {
-	h := `Bearer realm="report-portal"`
+// mcpChallenge answers 401 or 403 with the WWW-Authenticate challenge a client can act on. Its
+// resource_metadata parameter (the MCP authorization specification) points an OAuth-capable client at the
+// protected-resource metadata, which is how a client given only the /mcp address finds how to sign in.
+func (s *Server) mcpChallenge(w http.ResponseWriter, r *http.Request, status int, code, errParam, msg string) {
+	h := `Bearer realm="report-portal", resource_metadata="` + s.oauthBase(r) + `/.well-known/oauth-protected-resource"`
 	if errParam != "" {
 		h += `, error="` + errParam + `"`
 	}
@@ -133,14 +133,14 @@ func (s *Server) mcpAuthenticate(w http.ResponseWriter, r *http.Request) (*mcpCa
 		raw = strings.TrimSpace(h[7:])
 	}
 	if raw == "" {
-		mcpChallenge(w, http.StatusUnauthorized, "unauthorized", "", "an account access token is required")
+		s.mcpChallenge(w, r, http.StatusUnauthorized, "unauthorized", "", "an account access token is required")
 		return nil, false
 	}
 	// Only a personal or OAuth access token is an account credential. A machine token never reaches the
 	// lookup, whatever its scope: the machine API and webhooks are a system's way in, and a second
 	// entrance for the same credential would double the surface for no new capability.
 	if !strings.HasPrefix(raw, mcpTokenPrefix) {
-		mcpChallenge(w, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
+		s.mcpChallenge(w, r, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
 		return nil, false
 	}
 	tok, err := s.st.AccountTokenByHash(tokenDigest(raw))
@@ -151,7 +151,7 @@ func (s *Server) mcpAuthenticate(w http.ResponseWriter, r *http.Request) (*mcpCa
 	}
 	now := time.Now()
 	if tok == nil || tok.Status(now) != "active" {
-		mcpChallenge(w, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
+		s.mcpChallenge(w, r, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
 		return nil, false
 	}
 	// The credential's own ceiling, after the credential is known to be a live one: a flood of unknown tokens
@@ -167,7 +167,7 @@ func (s *Server) mcpAuthenticate(w http.ResponseWriter, r *http.Request) (*mcpCa
 	}
 	u := s.st.GetUser(tok.Username)
 	if u == nil || !u.Active || s.accountExpired(u) {
-		mcpChallenge(w, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
+		s.mcpChallenge(w, r, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
 		return nil, false
 	}
 	holds, err := s.mustEnrollFor(r.Context(), u.Username)
@@ -188,7 +188,7 @@ func (s *Server) mcpAuthenticate(w http.ResponseWriter, r *http.Request) (*mcpCa
 	}
 	level := minMCPLevel(tok.Level, pol.Access)
 	if mcpLevelRank(level) == 0 {
-		mcpChallenge(w, http.StatusForbidden, "mcp_off", "insufficient_scope", "MCP access is not enabled for this account")
+		s.mcpChallenge(w, r, http.StatusForbidden, "mcp_off", "insufficient_scope", "MCP access is not enabled for this account")
 		return nil, false
 	}
 	s.mcpTouch(tok, now, s.auditIP(r))
