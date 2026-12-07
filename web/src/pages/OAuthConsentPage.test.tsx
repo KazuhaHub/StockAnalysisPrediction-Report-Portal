@@ -178,8 +178,11 @@ describe('OAuthConsentPage', () => {
     expect(screen.queryByRole('button', { name: 'oauth.consent.allow' })).toBeNull()
   })
 
-  it('shows the same message for the error page the authorize step redirects a signed-in person to', async () => {
-    mount('?error=oauth_not_allowed')
-    expect(await screen.findByText('oauth.consent.err.oauth_not_allowed')).toBeTruthy()
+  it('offers a button that sends the refusal back to the app', async () => {
+    apiMock.get.mockReset().mockRejectedValue(new ApiErrorMock(403, 'no', 'mcp_oauth_method_off'))
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'oauth.consent.backToApp' }))
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/api/oauth/requests/req123/decision', { allow: false }))
+    await waitFor(() => expect(navMock).toHaveBeenCalledWith('https://claude.ai/api/mcp/auth_callback?error=access_denied&state=s'))
   })
 })

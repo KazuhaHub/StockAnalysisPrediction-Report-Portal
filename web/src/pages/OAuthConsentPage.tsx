@@ -111,7 +111,7 @@ export default function OAuthConsentPage() {
   }, [info, decide])
 
   if (!request) {
-    const known = errorCode === 'invalid_client' || errorCode === 'invalid_redirect' || errorCode === 'oauth_not_allowed'
+    const known = errorCode === 'invalid_client' || errorCode === 'invalid_redirect'
     return (
       <Shell>
         <Result status="warning" title={t(errorCode ? 'oauth.consent.errTitle' : 'oauth.consent.noRequest')}
@@ -120,7 +120,13 @@ export default function OAuthConsentPage() {
     )
   }
   if (methodOff) {
-    return <Shell><Result status="warning" title={t('oauth.consent.errTitle')} subTitle={t('oauth.consent.err.oauth_not_allowed')} /></Shell>
+    // The app is still waiting for an answer: the button sends it the refusal, as Deny does.
+    return (
+      <Shell>
+        <Result status="warning" title={t('oauth.consent.errTitle')} subTitle={t('oauth.consent.err.oauth_not_allowed')}
+          extra={<Button type="primary" loading={busy || leaving} onClick={() => void decide(false, '', '')}>{t('oauth.consent.backToApp')}</Button>} />
+      </Shell>
+    )
   }
   if (gone) {
     return <Shell><Result status="warning" title={t('oauth.consent.expiredTitle')} subTitle={t('oauth.consent.expired')} /></Shell>

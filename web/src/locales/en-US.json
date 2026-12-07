@@ -5068,10 +5068,10 @@
   "mcp.authMethods.token": "Personal tokens only",
   "mcp.authMethods.oauth": "Sign-in through the portal (OAuth) only",
   "mcp.authMethods.both": "Personal tokens and OAuth",
-  "mcp.authMethods.none": "None",
+  "mcp.authMethods.none": "Unreadable value, nothing allowed",
   "mcp.policy.authMethods": "Sign-in methods",
-  "mcp.policy.authMethodsHint": "How assistants may connect: with a personal token, by signing in on a portal page (OAuth), or either. A method that is turned off stops working at once for everyone in the unit; nothing is deleted, and it works again when the method is turned back on.",
-  "mcp.policy.methodsNarrowing": "Tokens or connected apps that use the method being turned off are suspended on their next call, and work again if it is turned back on.",
+  "mcp.policy.authMethodsHint": "How assistants may connect: with a personal token, by signing in on a portal page (OAuth), or either. A method that is turned off stops working at once for everyone in the unit. Nothing is deleted: credentials of that method resume when it is turned back on, unless they expired or sat idle past their window in the meantime.",
+  "mcp.policy.methodsNarrowing": "Tokens or connected apps that use the method being turned off are suspended on their next call. They resume if it is turned back on, unless they have expired or gone idle meanwhile.",
   "mcp.me.tokenOff": "Your organizational unit does not allow personal tokens, so new ones cannot be created and the ones you have are suspended. Connect an assistant by signing in through the portal instead.",
   "mcp.me.oauthOff": "Your organizational unit does not allow signing in through the portal for assistants, so the apps below are suspended. Use a personal token instead.",
   "err.mcp_token_method_off": "Your unit does not allow personal tokens.",
@@ -5081,5 +5081,8 @@
   "connect.unavailable.oauthOff": "This assistant needs to sign in through the portal, which your unit does not allow.",
   "connect.unavailable.none": "Your unit does not allow assistants to connect.",
   "connect.oauthOff": "Your unit does not allow signing in through a portal page, so {{name}} uses a personal token.",
-  "oauth.consent.err.oauth_not_allowed": "Your organizational unit does not allow apps to connect by signing in. Ask an administrator, or use a personal token if your unit allows one."
+  "oauth.consent.err.oauth_not_allowed": "Your organizational unit does not allow apps to connect by signing in. Ask an administrator, or use a personal token if your unit allows one.",
+  "mcp.policy.authMethodsUnreadable": "Unreadable value, choose one",
+  "mcp.policy.authMethodsUnreadableWarn": "The stored value for sign-in methods could not be read, so no method is allowed for this unit right now. Choose a value and save to fix it.",
+  "oauth.consent.backToApp": "Return to the app"
 }

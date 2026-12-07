@@ -145,6 +145,28 @@ describe('McpPolicyCard', () => {
     expect(screen.queryByText('mcp.policy.methodsNarrowing')).toBeNull()
   })
 
+  it('shows an unreadable stored value as such, and changing only the access level does not send the methods', async () => {
+    groups[1] = { ...groups[1], auth_methods: res('none', 'none', 7) }
+    mount(7)
+    expect(await screen.findByText('mcp.policy.authMethodsUnreadable')).toBeTruthy()
+    // The selector shows no value rather than a widest choice the admin never made.
+    expect(document.querySelector('.ant-select-content-has-value[title^="mcp.authMethods"]')).toBeNull()
+    fireEvent.click((await screen.findAllByRole('button', { name: 'ou.override' }))[0])
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'mcp.policy.access' }))
+    fireEvent.click(await screen.findByTitle('mcp.level.read'))
+    save()
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/admin/mcp/policy/7', { access: 'read' }))
+  })
+
+  it('saves the methods once the admin picks a value for an unreadable one', async () => {
+    groups[1] = { ...groups[1], auth_methods: res('none', 'none', 7) }
+    mount(7)
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'mcp.policy.authMethods' }))
+    fireEvent.click(await screen.findByTitle('mcp.authMethods.token'))
+    save()
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/admin/mcp/policy/7', { auth_methods: 'token' }))
+  })
+
   it('has nothing to inherit on the Default unit', async () => {
     mount(1)
     expect(await screen.findByRole('combobox', { name: 'mcp.policy.access' })).toBeTruthy()
@@ -222,6 +244,11 @@ describe('mcpPolicyPatch', () => {
   const entry = { id: 7, name: 'R', parent_id: 1, is_default: false, access: res<'off' | 'read' | 'account'>('read', 'read', 7), token_max_days: res<number>(null, 90, 1), auth_methods: res<'token' | 'oauth' | 'both' | 'none'>(null, 'both', 1), live_tokens: 0 }
   it('is empty when the draft equals what is stored', () => {
     expect(mcpPolicyPatch(entry, { accessInherit: false, access: 'read', daysInherit: true, days: 30, methodsInherit: true, methods: 'both' })).toEqual({})
+  })
+  it('never names the methods while they are unreadable and unchosen', () => {
+    const bad = { ...entry, auth_methods: res<'token' | 'oauth' | 'both' | 'none'>('none', 'none', 7) }
+    expect(mcpPolicyPatch(bad, { accessInherit: false, access: 'read', daysInherit: true, days: 30, methodsInherit: false, methods: '' })).toEqual({})
+    expect(mcpPolicyPatch(bad, { accessInherit: false, access: 'read', daysInherit: true, days: 30, methodsInherit: true, methods: '' })).toEqual({ auth_methods: null })
   })
   it('names only the fields that changed, null meaning inherit', () => {
     expect(mcpPolicyPatch(entry, { accessInherit: true, access: 'read', daysInherit: false, days: 20, methodsInherit: false, methods: 'oauth' })).toEqual({ access: null, token_max_days: 20, auth_methods: 'oauth' })

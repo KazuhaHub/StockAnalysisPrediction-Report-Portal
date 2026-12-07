@@ -23,11 +23,12 @@ interface Draft {
   daysInherit: boolean
   days: number
   methodsInherit: boolean
-  methods: McpAuthMethodsChoice
+  /** '' is an unreadable stored value the admin has not replaced: nothing is sent for it. */
+  methods: McpAuthMethodsChoice | ''
 }
 
-/** A stored value that is not one of the three choices (the server reads it as none) is shown as the widest choice only once edited. */
-const choiceOf = (m: McpAuthMethods): McpAuthMethodsChoice => (m === 'none' ? 'both' : m)
+/** A stored value that is not one of the three choices (the server reads it as none) stays unchosen until the admin picks one. */
+const choiceOf = (m: McpAuthMethods): McpAuthMethodsChoice | '' => (m === 'none' ? '' : m)
 
 const draftOf = (e: McpPolicyEntry): Draft => ({
   // The Default unit is the root of inheritance: whatever the server sent, it has nothing to inherit from.
@@ -46,8 +47,9 @@ export function mcpPolicyPatch(e: McpPolicyEntry, d: Draft): McpPolicyPatch {
   if (access !== e.access.own) patch.access = access
   const days = d.daysInherit ? null : d.days
   if (days !== e.token_max_days.own) patch.token_max_days = days
+  // Only a field the admin changed is sent: an unreadable value left alone is not replaced by a choice they never made.
   const methods = d.methodsInherit ? null : d.methods
-  if (methods !== e.auth_methods.own) patch.auth_methods = methods
+  if (methods !== '' && methods !== e.auth_methods.own) patch.auth_methods = methods
   return patch
 }
 
@@ -107,7 +109,7 @@ function Editor({ entry, entries, ceiling, onSaved }: {
   const inAccess = inheritedOf(entry.access, parent?.access)
   const inDays = inheritedOf(entry.token_max_days, parent?.token_max_days)
   const inMethods = inheritedOf(entry.auth_methods, parent?.auth_methods)
-  const effectiveMethods: McpAuthMethods = draft.methodsInherit ? inMethods.value : draft.methods
+  const effectiveMethods: McpAuthMethods = draft.methodsInherit ? inMethods.value : (draft.methods || entry.auth_methods.effective)
   // A method this save turns off suspends the credentials that use it, which is worth saying while some are live.
   const methodDropped = (['token', 'oauth'] as const).some((w) => methodAllows(entry.auth_methods.effective, w) && !methodAllows(effectiveMethods, w))
   const effectiveAccess = draft.accessInherit ? inAccess.value : draft.access
@@ -179,11 +181,13 @@ function Editor({ entry, entries, ceiling, onSaved }: {
         <Select
           aria-label={t('mcp.policy.authMethods')}
           style={{ minWidth: 200 }}
-          value={draft.methods}
+          value={draft.methods || undefined}
+          placeholder={t('mcp.policy.authMethodsUnreadable')}
           onChange={(v: McpAuthMethodsChoice) => setDraft((d) => ({ ...d, methods: v }))}
           options={MCP_AUTH_METHODS.map((m) => ({ value: m, label: t(`mcp.authMethods.${m}`) }))}
         />
       </InheritField>
+      {entry.auth_methods.effective === 'none' && <Alert type="warning" showIcon title={t('mcp.policy.authMethodsUnreadableWarn')} />}
       {effectiveDays === MCP_NO_LIMIT && <Alert type="warning" showIcon title={t('mcp.policy.noLimitWarn')} />}
       {narrowing && <Alert type="info" showIcon title={t('mcp.policy.narrowing')} />}
       {methodDropped && entry.live_tokens > 0 && <Alert type="info" showIcon title={t('mcp.policy.methodsNarrowing')} />}

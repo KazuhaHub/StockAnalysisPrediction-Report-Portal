@@ -5068,10 +5068,10 @@
   "mcp.authMethods.token": "僅個人令牌",
   "mcp.authMethods.oauth": "僅透過門戶登入（OAuth）",
   "mcp.authMethods.both": "個人令牌和 OAuth",
-  "mcp.authMethods.none": "無",
+  "mcp.authMethods.none": "值無法讀取，不允許任何方式",
   "mcp.policy.authMethods": "連接方式",
-  "mcp.policy.authMethodsHint": "助手可以怎樣連接：使用個人令牌、在門戶頁面登入授權（OAuth），或兩者皆可。關閉的方式會立即對該單元內所有人失效；不會刪除任何內容，重新開啟後即可恢復使用。",
-  "mcp.policy.methodsNarrowing": "使用即將關閉的方式的令牌或已連接應用，會在下次呼叫時暫停，重新開啟後即可恢復。",
+  "mcp.policy.authMethodsHint": "助手可以怎樣連接：使用個人令牌、在門戶頁面登入授權（OAuth），或兩者皆可。關閉的方式會立即對該單元內所有人失效。不會刪除任何內容：重新開啟後該方式的憑據可繼續使用，除非期間已過期或閒置超過期限。",
+  "mcp.policy.methodsNarrowing": "使用即將關閉的方式的令牌或已連接應用，會在下次呼叫時暫停。重新開啟後可繼續使用，除非期間已過期或閒置逾時。",
   "mcp.me.tokenOff": "你所在的組織單元不允許使用個人令牌，因此無法建立新令牌，已有的令牌也已暫停。請改為透過門戶登入來連接助手。",
   "mcp.me.oauthOff": "你所在的組織單元不允許助手透過門戶登入連接，因此下面的應用已暫停。請改用個人令牌。",
   "err.mcp_token_method_off": "你所在的單元不允許使用個人令牌。",
@@ -5081,5 +5081,8 @@
   "connect.unavailable.oauthOff": "這個助手需要透過門戶登入，而你所在的單元不允許。",
   "connect.unavailable.none": "你所在的單元不允許助手連接。",
   "connect.oauthOff": "你所在的單元不允許透過門戶頁面登入，因此 {{name}} 使用個人令牌。",
-  "oauth.consent.err.oauth_not_allowed": "你所在的組織單元不允許應用透過登入來連接。請聯絡管理員；如果你的單元允許個人令牌，也可以改用個人令牌。"
+  "oauth.consent.err.oauth_not_allowed": "你所在的組織單元不允許應用透過登入來連接。請聯絡管理員；如果你的單元允許個人令牌，也可以改用個人令牌。",
+  "mcp.policy.authMethodsUnreadable": "值無法讀取，請選擇",
+  "mcp.policy.authMethodsUnreadableWarn": "連接方式的已存值無法讀取，因此該單元目前不允許任何方式。請選擇一個值並儲存來修復。",
+  "oauth.consent.backToApp": "返回應用"
 }
