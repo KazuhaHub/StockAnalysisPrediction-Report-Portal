@@ -131,7 +131,8 @@ Creating, changing, pausing, resuming, running now and deleting a task are all r
    "Sign-in methods" field of a unit's MCP policy.
 
    Turning a method off deletes nothing. Credentials of that method stop working at once and are listed as
-   *suspended*; they work again if the method is turned back on. An account in a unit that does not allow
+   *suspended*; they work again if the method is turned back on, unless they expired or sat idle past their
+   window in the meantime (suspension does not pause those clocks). An account in a unit that does not allow
    tokens cannot create one (`mcp_token_method_off`), and in a unit that does not allow OAuth the consent
    page says so and the token endpoint answers `invalid_grant`. Suspended credentials do not count toward
    the 20-credential limit or the administrator's active list.

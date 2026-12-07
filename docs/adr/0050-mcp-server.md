@@ -606,23 +606,33 @@ An organizational unit chooses which ways in its members' assistants may use: a 
   with `both` at boot and on restore by `ensureDefaultMCPPolicy`, so applying the step changes nobody's access
   and an older dump restores as is. The setting resolves through `ou_policy.go` like `mcp_access`: the nearest
   explicit value, not sticky (a sub-unit may allow a method its parent does not).
-- **Turning a method off deletes nothing.** Existing credentials of that method are refused at use time,
-  judged by the account's current unit, and work again if the method is turned back on. The `/mcp` endpoint
+- **Turning a method off deletes nothing, and pauses no clock.** Existing credentials of that method are
+  refused at use time, judged by the account's current unit, and work again if the method is turned back on,
+  provided they have not expired or gone idle meanwhile: a personal token keeps ageing toward its expiry, and
+  an OAuth grant's idle window keeps running, so a grant left suspended past that window is refused at the next
+  refresh and removed by the retention sweep like any idle grant. This matches mainstream practice and keeps
+  one rule for time. The `/mcp` endpoint
   answers a refused credential with the same 401 `invalid_token` as an unknown token and says nothing about
   why. The policy is the one already resolved per request, so the check costs nothing extra.
 - **Creation.** `POST /api/me/mcp/tokens` answers 403 `mcp_token_method_off` when the unit does not allow
   personal tokens (after `mcp_off`, so a unit with MCP off still reports that). For OAuth, `GET /oauth/authorize`
   sends a signed-in person whose unit does not allow it to the consent page's own error
-  (`/oauth/consent?error=oauth_not_allowed`); an anonymous caller is not told anything about any unit's policy,
-  and the request carries on to the sign-in-gated page, whose request and decision endpoints answer 403
-  `mcp_oauth_method_off`. The token endpoint refuses both the code exchange and a refresh with
-  `invalid_grant`; a refused refresh does not rotate or spend the refresh token, so re-enabling restores the
-  chain.
+  (the client's own validated redirect address with `error=access_denied`, an `error_description` and the original
+  `state` (RFC 6749 section 4.1.2.1), so the assistant is not left waiting); an anonymous caller is not told
+  anything about any unit's policy, and the request carries on to the sign-in-gated page, whose request
+  endpoint answers 403 `mcp_oauth_method_off`. That page explains and offers a "Return to the app" button,
+  which sends the same `access_denied` back to the client through the ordinary Deny decision. The token endpoint refuses both the code exchange and a refresh with
+  `invalid_grant`; a refused refresh does not rotate or spend the refresh token, so re-enabling resumes the
+  chain while it is still inside its idle window.
 - **Status and counts.** A credential whose method is off still exists and is listed, with the status
   `suspended` (`StatusFor`). It is not live: the 20-credential cap (`mcpLiveSQL`), the per-unit live count and
   the administrator's active filter (`mcpSuspendedSQL`, the cross-unit twin) leave it out. Suspension is not
   retention: it is never a reason to purge, and it is separate from the lifetime clamp (`mcpClampedSQL`),
-  which the cleanup loop does use.
+  which the cleanup loop does use. An account whose unit the policy snapshot does not know is treated as
+  suspended too, as the endpoint refuses it. Because suspended credentials are not live, toggling the methods
+  token, then oauth, then both can leave an account with more than 20 live credentials (up to 40); this is the
+  same effect as raising a lifetime limit, which also makes ended-looking credentials live again, and is
+  accepted.
 - **Admin API and audit.** The policy JSON (`/api/me/mcp/tokens`, the administrator's per-account view, the
   per-unit entries) carries `auth_methods`. `PUT /api/admin/mcp/policy/{ou}` accepts `auth_methods` as
   `"token"`, `"oauth"`, `"both"` or null for inherit (refused for the Default OU with
