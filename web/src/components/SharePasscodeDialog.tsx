@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
-import { Alert, App, Button, Input, Modal } from 'antd'
-import { CopyOutlined } from '@ant-design/icons'
+import { useEffect, useRef, useState } from 'react'
+import { Alert, App, Button, Modal } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { ABOVE_POPOVER_Z } from './EditShareModal'
 import { LoadingPlaceholder } from './LoadGate'
+import ShareValueField from './ShareValueField'
 import { api } from '../api/client'
 import { shareErrCode, shareErrText } from '../lib/shareErrors'
 
@@ -33,16 +33,21 @@ export default function SharePasscodeDialog({ id, admin, onClosed }: {
   const [shown, setShown] = useState<Shown>({ kind: 'loading' })
   const onClose = () => setOpen(false)
 
+  // One opening is one reveal, and every reveal is an audit row: the fetch runs once per mount, not
+  // again when the language changes (a new t) or StrictMode runs the effect twice.
+  const fetched = useRef(false)
   useEffect(() => {
-    let live = true
+    if (fetched.current) return
+    fetched.current = true
     api.get<{ passcode: string }>(admin ? `/api/admin/shares/${id}/passcode` : `/api/shares/${id}/passcode`)
-      .then((r) => { if (live) setShown({ kind: 'value', passcode: r.passcode }) })
+      .then((r) => { setShown({ kind: 'value', passcode: r.passcode }) })
       .catch((e) => {
-        if (!live) return
         setShown(shareErrCode(e) === 'passcode_unrecoverable' ? { kind: 'unrecoverable' } : { kind: 'error', text: shareErrText(e, t) })
       })
-    return () => { live = false }
-  }, [admin, id, t])
+    // The cleanup is deliberately absent: under StrictMode it would run between the two passes and drop
+    // the one response this mount will ever get.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetched once per mount, by design
+  }, [])
 
   // The clipboard needs a secure context; the field selects itself on focus, so the value stays
   // recoverable by hand.
@@ -68,13 +73,8 @@ export default function SharePasscodeDialog({ id, admin, onClosed }: {
     >
       {shown.kind === 'loading' && <LoadingPlaceholder minHeight={64} />}
       {shown.kind === 'value' && (
-        <Input
-          readOnly
-          aria-label={t('share.passcode')}
-          value={shown.passcode}
-          onFocus={(e) => e.currentTarget.select()}
-          addonAfter={<Button size="small" type="link" icon={<CopyOutlined />} aria-label={t('share.copyPasscode')} onClick={() => copy(shown.passcode)}>{t('common.copy')}</Button>}
-        />
+        <ShareValueField label={t('share.passcode')} value={shown.passcode} copyLabel={t('share.copyPasscode')}
+          onCopy={() => copy(shown.passcode)} />
       )}
       {shown.kind === 'unrecoverable' && <Alert type="info" showIcon title={t('share.passcodeUnrecoverable')} />}
       {shown.kind === 'error' && <Alert type="error" showIcon title={shown.text} />}

@@ -500,9 +500,19 @@ func (s *Server) apiShareCreate(w http.ResponseWriter, r *http.Request, user str
 		jsonError(w, http.StatusInternalServerError, "could not create the link")
 		return
 	}
+	// The data key is obtained here, before the cap lock and before CreateShare opens its transaction:
+	// reading or creating the keyring inside that transaction deadlocks a single-connection pool.
 	var seal func(id int64) (string, error)
 	if in.Passcode != nil {
-		seal = func(id int64) (string, error) { return s.sealSharePasscode(id, *in.Passcode) }
+		dek, err := s.dek()
+		if err != nil {
+			log.Printf("share create for %q: data key: %v", user, err)
+			jsonError(w, http.StatusInternalServerError, "could not seal the passcode")
+			return
+		}
+		seal = func(id int64) (string, error) {
+			return sealWithDEK(dek, sharePasscodeSlug(id), sharePasscodePurpose, *in.Passcode)
+		}
 	}
 	// The cap is counted again under a lock that covers the insert, so two requests that each saw room
 	// cannot both take the last place.
@@ -683,7 +693,9 @@ func (s *Server) applyShareEdit(w http.ResponseWriter, r *http.Request, actor, b
 		}
 		sealed, err := s.sealSharePasscode(sh.ID, plan.passcode)
 		if err != nil {
-			return fail(err)
+			log.Printf("share %d edit: seal the passcode: %v", sh.ID, err)
+			jsonError(w, http.StatusInternalServerError, "could not seal the passcode")
+			return false
 		}
 		edit.SetPasscode, edit.PasscodeHash, edit.PasscodeSealed = true, hash, sealed
 	}

@@ -1,13 +1,14 @@
 import type { EditableShare } from './EditShareModal'
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, App, Button, Input, Radio, Select, Space, Typography } from 'antd'
-import { CheckCircleFilled, CopyOutlined, ShareAltOutlined } from '@ant-design/icons'
+import { Alert, App, Button, Radio, Select, Space, Typography } from 'antd'
+import { CheckCircleFilled, ShareAltOutlined } from '@ant-design/icons'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import PopoverOrSheet from './PopoverOrSheet'
 import ActionTrigger from './ActionTrigger'
 import ShareStateTag from './ShareStateTag'
 import ShareRowActions from './ShareRowActions'
+import ShareValueField from './ShareValueField'
 import { PasscodeField, lifetimeOptions, useShareEditor } from './EditShareModal'
 import { LoadingPlaceholder } from './LoadGate'
 import { api } from '../api/client'
@@ -126,22 +127,11 @@ function ShareDialog({ reportId, policy, admin, reload, onEdit, onChanged, onHol
           <Typography.Text strong className="rp-share-created__title">
             <CheckCircleFilled className="rp-share-created__icon" aria-hidden="true" />{t('share.created.title')}
           </Typography.Text>
-          <div className="rp-share-created__field">
-            <div className="rp-share-created__head">
-              <Typography.Text type="secondary">{t('share.created.url')}</Typography.Text>
-              <Button size="small" type="link" icon={<CopyOutlined />} aria-label={t('share.copyLink')} onClick={() => copy(created.url, 'share.copied')}>{t('common.copy')}</Button>
-            </div>
-            <Input.TextArea readOnly aria-label={t('share.created.url')} value={created.url} autoSize={{ minRows: 1, maxRows: 4 }}
-              className="rp-share-created__value" onFocus={(e) => e.currentTarget.select()} />
-          </div>
+          <ShareValueField multiline label={t('share.created.url')} value={created.url} copyLabel={t('share.copyLink')}
+            onCopy={() => copy(created.url, 'share.copied')} />
           {created.passcode && (
-            <div className="rp-share-created__field">
-              <div className="rp-share-created__head">
-                <Typography.Text type="secondary">{t('share.created.passcode')}</Typography.Text>
-                <Button size="small" type="link" icon={<CopyOutlined />} aria-label={t('share.copyPasscode')} onClick={() => copy(created.passcode ?? '', 'share.copiedPasscode')}>{t('common.copy')}</Button>
-              </div>
-              <Input readOnly aria-label={t('share.passcode')} value={created.passcode} className="rp-share-created__value" onFocus={(e) => e.currentTarget.select()} />
-            </div>
+            <ShareValueField label={t('share.created.passcode')} value={created.passcode} copyLabel={t('share.copyPasscode')}
+              onCopy={() => copy(created.passcode ?? '', 'share.copiedPasscode')} />
           )}
           <Alert type="warning" showIcon title={t('share.created.once')} className="rp-share-created__once" />
           <div className="rp-share-created__actions">

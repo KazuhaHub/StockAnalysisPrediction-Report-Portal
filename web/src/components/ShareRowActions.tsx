@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { App, Button, Dropdown } from 'antd'
 import { EllipsisOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
@@ -34,6 +34,13 @@ export default function ShareRowActions({ row, admin, canDelete, compact, editDi
   const { message, modal } = App.useApp()
   const ended = row.state === 'expired' || row.state === 'revoked'
   const [viewing, setViewing] = useState(false)
+  // If the row goes away while the dialog is up (a refresh, a revoke), its onClosed never fires: let go
+  // of the popover here so it does not stay held open.
+  const holdRef = useRef(onHold)
+  holdRef.current = onHold
+  const viewingRef = useRef(false)
+  viewingRef.current = viewing
+  useEffect(() => () => { if (viewingRef.current) holdRef.current?.(false) }, [])
   const viewPasscode = () => {
     onHold?.(true)
     setViewing(true)
@@ -78,7 +85,7 @@ export default function ShareRowActions({ row, admin, canDelete, compact, editDi
   const items = [
     ...(!ended ? [{ key: 'edit', label: t('share.edit'), disabled: editDisabled }] : []),
     ...(!ended && compact ? [{ type: 'divider' as const }, { key: 'revoke', label: t('share.revoke'), danger: true }] : []),
-    ...(row.has_passcode && row.state !== 'revoked' ? [{ key: 'passcode', label: t('share.viewPasscode') }] : []),
+    ...(row.has_passcode && row.state !== 'revoked' && row.state !== 'withdrawn' ? [{ key: 'passcode', label: t('share.viewPasscode') }] : []),
     ...(row.state === 'expired' ? [{ key: 'extend', label: t('share.extend'), disabled: editDisabled }] : []),
     ...(ended && canDelete ? [{ key: 'delete', label: t('share.delete'), danger: true }] : []),
   ]

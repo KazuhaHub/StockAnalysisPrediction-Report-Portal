@@ -150,12 +150,14 @@ func (s *Store) CreateShare(n NewShare, now time.Time) (int64, error) {
 	return id, nil
 }
 
-// SharePasscodeSealed reads the sealed passcode of one link. sealed is nil for a link without one: no
+// SharePasscodeSealed reads the sealed passcode of one live link. A revoked link answers errShareNotFound
+// in the same statement, so a revoke that lands between the caller's check and this read cannot leak the
+// value. sealed is nil for a link without one: no
 // passcode at all, or a passcode set before step 0028. hasHash says which of the two it is. The sealed
 // value is read on its own, never as part of Share, so no list or row type can carry it by accident.
 func (s *Store) SharePasscodeSealed(id int64) (sealed *string, hasHash bool, err error) {
 	var hash, seal sql.NullString
-	err = s.queryRow(`SELECT passcode_hash,passcode_sealed FROM shares WHERE id=?`, id).Scan(&hash, &seal)
+	err = s.queryRow(`SELECT passcode_hash,passcode_sealed FROM shares WHERE id=? AND revoked_at IS NULL`, id).Scan(&hash, &seal)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, errShareNotFound
 	}
@@ -242,7 +244,7 @@ func (s *Store) editShare(q string, args ...any) (bool, error) {
 // RevokeShare sets revoked_at, and only while it is NULL: a second revoke changes nothing and reports
 // false, and the first instant stays. It revokes an expired link as well, which could still be extended.
 func (s *Store) RevokeShare(id int64, now time.Time) (bool, error) {
-	return s.editShare(`UPDATE shares SET revoked_at=? WHERE id=? AND revoked_at IS NULL`, shareInstant(now), id)
+	return s.editShare(`UPDATE shares SET revoked_at=?,passcode_sealed=NULL WHERE id=? AND revoked_at IS NULL`, shareInstant(now), id)
 }
 
 // shareLiveAt is the Go form of the live rule; shareLiveSQL is the same rule in SQL, and the two must
@@ -306,7 +308,7 @@ func (s *Store) RevokeShares(ids []int64, now time.Time) (changed []int64, skipp
 			skipped++
 			continue
 		}
-		res, err := tx.Exec(s.bind(`UPDATE shares SET revoked_at=? WHERE id=? AND revoked_at IS NULL`), shareInstant(now), id)
+		res, err := tx.Exec(s.bind(`UPDATE shares SET revoked_at=?,passcode_sealed=NULL WHERE id=? AND revoked_at IS NULL`), shareInstant(now), id)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -421,7 +423,7 @@ func revokeSharesOnRestore(e migExec) error {
 	// audited even if another connection commits a link while the restore runs.
 	now := shareInstant(time.Now())
 	for _, id := range ids {
-		if _, err := e.exec(`UPDATE shares SET revoked_at=? WHERE id=? AND revoked_at IS NULL`, now, id); err != nil {
+		if _, err := e.exec(`UPDATE shares SET revoked_at=?,passcode_sealed=NULL WHERE id=? AND revoked_at IS NULL`, now, id); err != nil {
 			return fmt.Errorf("revoke the restored share link %d: %w", id, err)
 		}
 		if _, err := e.exec(`INSERT INTO audit_log(at,actor,actor_ou,action,target_type,target_id,detail,ip)

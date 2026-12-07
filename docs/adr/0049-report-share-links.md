@@ -164,6 +164,13 @@ unchanged and still runs against the bcrypt hash; the sealed value only feeds th
   or row carries the passcode or its seal.
 - Every reveal writes a `share.reveal` audit row, `{"by":"owner"|"admin"}`, never the value.
 - Older links are not back-filled: their passcode exists only as a hash and cannot be recovered.
+- Revoking a link clears `passcode_sealed` in the same statement that sets `revoked_at` (single revoke,
+  bulk revoke, the policy sweep and the restore sweep). A revoked link's passcode can never be revealed,
+  so the sealed value would only linger in the database and in its backups. The reveal read also filters
+  on `revoked_at IS NULL`, so a revoke that lands mid-request answers `share_revoked`.
+- The data key is obtained before any transaction opens (`Server.dek` may read or create the keyring,
+  and a single-connection SQLite pool would deadlock behind an open transaction); create seals inside
+  its transaction with that key already in hand (`sealWithDEK`, pure crypto).
 
 These answers confirm that the token is valid and the link servable. That is acceptable: the caller
 already holds the token, which alone is 256 bits.

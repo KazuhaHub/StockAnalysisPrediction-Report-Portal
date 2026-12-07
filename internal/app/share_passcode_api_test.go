@@ -2,7 +2,9 @@ package app
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -238,4 +240,108 @@ func TestShareStoreCreateRollsBackWhenTheSealFails(t *testing.T) {
 	if n := scalar[int](t, e.s.st, `SELECT COUNT(*) FROM shares`); n != 0 {
 		t.Fatalf("%d rows after a failed seal", n)
 	}
+}
+
+// Creating a link with a passcode on a server whose data key has never been loaded must not touch the
+// keyring from inside the insert's transaction: on a single-connection pool that deadlocks, and every
+// later caller of dek then blocks behind the once. The request is guarded by a timeout so a regression
+// fails the test instead of hanging the suite.
+func TestShareCreateWithAColdKeyCacheDoesNotDeadlock(t *testing.T) {
+	t.Parallel()
+	e := newShareEnv(t) // builds no key: nothing has sealed yet
+	e.s.st.db.SetMaxOpenConns(1)
+	rid := e.report("cold", "")
+	body := fmt.Sprintf(`{"report_id":%d,"days":3,"passcode":"cold-cache-pass"}`, rid)
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- e.do("alice", "POST", "/api/shares", body) }()
+	select {
+	case w := <-done:
+		wantStatus(t, w, 201, "")
+		id := int64(decodeBody(t, w)["id"].(float64))
+		if got := e.revealed("alice", fmt.Sprintf("/api/shares/%d/passcode", id)); got != "cold-cache-pass" {
+			t.Errorf("revealed %q", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("create with a passcode hung on a cold key cache")
+	}
+}
+
+func TestShareRevealOfAnExpiredLinkIsAllowedForOwnerAndAdmin(t *testing.T) {
+	t.Parallel()
+	e := newShareEnv(t)
+	made := e.create("alice", e.report("expired", ""), 1, "still-readable")
+	e.advance(48 * time.Hour)
+	if shareLiveAt(e.share(made.ID), e.now()) {
+		t.Fatal("the link is still live")
+	}
+	// Extending an expired link is still possible, so its passcode is still the manager's to read.
+	if got := e.revealed("alice", fmt.Sprintf("/api/shares/%d/passcode", made.ID)); got != "still-readable" {
+		t.Errorf("owner reads %q", got)
+	}
+	if got := e.revealed("admin", fmt.Sprintf("/api/admin/shares/%d/passcode", made.ID)); got != "still-readable" {
+		t.Errorf("admin reads %q", got)
+	}
+}
+
+func TestShareRevealOfAWithdrawnLinkIsNotFoundForTheOwner(t *testing.T) {
+	t.Parallel()
+	e := newShareEnv(t)
+	hidden := e.report("hidden", "internal")
+	e.s.st.SaveVersion(ReportVersion{Name: "internal", Label: "internal", Visibility: VisibilityAll})
+	e.s.st.SetVersionGrants("internal", []string{userPrincipal("alice")})
+	made := e.create("alice", hidden, 7, "withdrawn-pass")
+	e.s.st.SetVersionGrants("internal", nil) // alice may no longer read the report
+	wantStatus(t, e.do("alice", "GET", fmt.Sprintf("/api/shares/%d/passcode", made.ID), ""), 404, "not_found")
+}
+
+func TestShareRevokeClearsTheSealedPasscode(t *testing.T) {
+	t.Parallel()
+	e := newShareEnv(t)
+	rid := e.report("revoke-seal", "")
+	one := e.create("alice", rid, 7, "one-passcode")
+	two := e.create("alice", rid, 7, "two-passcode")
+	three := e.create("alice", rid, 7, "three-passcode")
+	for _, id := range []int64{one.ID, two.ID, three.ID} {
+		if e.sealedOf(id) == nil {
+			t.Fatalf("link %d was not sealed", id)
+		}
+	}
+	wantStatus(t, e.do("alice", "POST", fmt.Sprintf("/api/shares/%d/revoke", one.ID), ""), 200, "")
+	if e.sealedOf(one.ID) != nil {
+		t.Error("RevokeShare left the sealed passcode")
+	}
+	if _, _, err := e.s.st.RevokeShares([]int64{two.ID}, e.now()); err != nil {
+		t.Fatal(err)
+	}
+	if e.sealedOf(two.ID) != nil {
+		t.Error("RevokeShares left the sealed passcode")
+	}
+	if e.sealedOf(three.ID) == nil {
+		t.Error("a link that was not revoked lost its sealed passcode")
+	}
+	// The hash stays: the visitor's refusal is unchanged, and the link is simply final.
+	if e.share(one.ID).PasscodeHash == nil {
+		t.Error("revoke dropped the hash")
+	}
+	wantStatus(t, e.do("alice", "GET", fmt.Sprintf("/api/shares/%d/passcode", one.ID), ""), 409, "share_revoked")
+	// The store read filters on revoked_at itself.
+	if _, _, err := e.s.st.SharePasscodeSealed(one.ID); !errors.Is(err, errShareNotFound) {
+		t.Errorf("SharePasscodeSealed on a revoked link = %v, want errShareNotFound", err)
+	}
+}
+
+func TestShareCreateWithASealWorksOnBothDrivers(t *testing.T) {
+	forShareEnvs(t, func(t *testing.T, e *shareEnv) {
+		made := e.create("alice", e.report("drivers", ""), 7, "driver-passcode")
+		if e.sealedOf(made.ID) == nil {
+			t.Fatal("the passcode was not sealed")
+		}
+		if got := e.revealed("alice", fmt.Sprintf("/api/shares/%d/passcode", made.ID)); got != "driver-passcode" {
+			t.Errorf("revealed %q", got)
+		}
+		wantStatus(t, e.do("alice", "POST", fmt.Sprintf("/api/shares/%d/revoke", made.ID), ""), 200, "")
+		if e.sealedOf(made.ID) != nil {
+			t.Error("revoke left the seal")
+		}
+	})
 }

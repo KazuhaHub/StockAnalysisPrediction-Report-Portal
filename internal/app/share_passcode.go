@@ -18,9 +18,14 @@ func sharePasscodeSlug(id int64) string { return "share:" + itoa64(id) }
 
 // sealSharePasscode seals a passcode for the link id. A failure (no secret_key, an unopenable keyring) is
 // the caller's to turn into a failed request: like every other caller of sealSecret, a write that cannot
-// be sealed is refused, never stored as a hash alone.
+// be sealed is refused, never stored as a hash alone. It reads the keyring, so it must not be called
+// inside a store transaction; a transaction seals with sealWithDEK and a key obtained beforehand.
 func (s *Server) sealSharePasscode(id int64, passcode string) (string, error) {
-	return s.sealSecret(sharePasscodeSlug(id), sharePasscodePurpose, passcode)
+	dek, err := s.dek()
+	if err != nil {
+		return "", err
+	}
+	return sealWithDEK(dek, sharePasscodeSlug(id), sharePasscodePurpose, passcode)
 }
 
 // revealSharePasscode answers one link's passcode to actor, who the caller has already authorised. A link
@@ -32,7 +37,8 @@ func (s *Server) revealSharePasscode(w http.ResponseWriter, r *http.Request, act
 	sealed, hasHash, err := s.st.SharePasscodeSealed(id)
 	switch {
 	case errors.Is(err, errShareNotFound):
-		shareNotFound(w)
+		// The link was revoked after the caller's check, or removed: the read filters on revoked_at.
+		shareRefusal(w, http.StatusConflict, "share_revoked", nil)
 		return
 	case err != nil:
 		log.Printf("share %d passcode: %v", id, err)

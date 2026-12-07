@@ -25,7 +25,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 const row = (over: Partial<Pick<ShareRow, 'id' | 'state' | 'has_passcode'>> = {}) => ({ id: 7, state: 'live' as const, has_passcode: true, ...over })
 
 function mount(props: { admin?: boolean; compact?: boolean; row?: ReturnType<typeof row>; onHold?: (h: boolean) => void } = {}) {
-  render(
+  return render(
     <ConfigProvider theme={{ token: { motion: false } }}>
       <App><ShareRowActions row={props.row ?? row()} admin={props.admin ?? false} compact={props.compact} onHold={props.onHold} onEdit={vi.fn()} onChanged={vi.fn()} /></App>
     </ConfigProvider>,
@@ -94,5 +94,51 @@ describe('viewing a link passcode', () => {
     expect(getComputedStyle(wrap!.querySelector('.ant-modal-wrap') as HTMLElement).zIndex).toBe(String(ABOVE_POPOVER_Z))
     fireEvent.click(screen.getAllByRole('button', { name: 'common.close' })[0])
     await waitFor(() => expect(onHold).toHaveBeenLastCalledWith(false))
+  })
+
+  it('is not offered for a withdrawn link', async () => {
+    mount({ row: row({ state: 'withdrawn' }) })
+    openMenu()
+    await screen.findByText('share.edit')
+    expect(screen.queryByText('share.viewPasscode')).toBeNull()
+  })
+
+  it('lays the value out as a labelled row with Copy, without the deprecated input addon', async () => {
+    api.get.mockResolvedValue({ passcode: 'sesame-seed' })
+    mount({ compact: true })
+    openMenu()
+    fireEvent.click(await screen.findByText('share.viewPasscode'))
+    await screen.findByLabelText('share.passcode')
+    expect(document.querySelector('.rp-share-passcode-modal .rp-share-created__head')).toBeTruthy()
+    expect(document.querySelector('.rp-share-passcode-modal .rp-share-created__value')).toBeTruthy()
+    expect(document.querySelector('.rp-share-passcode-modal .ant-input-group-addon')).toBeNull()
+  })
+
+  it('fetches once for one opening, however often it re-renders', async () => {
+    api.get.mockResolvedValue({ passcode: 'sesame-seed' })
+    const { rerender } = mount({ compact: true })
+    openMenu()
+    fireEvent.click(await screen.findByText('share.viewPasscode'))
+    await screen.findByLabelText('share.passcode')
+    // The mocked translation hook returns a new t on every render, as a language switch does.
+    rerender(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <App><ShareRowActions row={row()} admin={false} compact onEdit={vi.fn()} onChanged={vi.fn()} /></App>
+      </ConfigProvider>,
+    )
+    await screen.findByLabelText('share.passcode')
+    expect(api.get).toHaveBeenCalledTimes(1)
+  })
+
+  it('lets go of the popover when the row unmounts while the dialog is open', async () => {
+    api.get.mockResolvedValue({ passcode: 'sesame-seed' })
+    const onHold = vi.fn()
+    const { unmount } = mount({ compact: true, onHold })
+    openMenu()
+    fireEvent.click(await screen.findByText('share.viewPasscode'))
+    await screen.findByLabelText('share.passcode')
+    expect(onHold).toHaveBeenLastCalledWith(true)
+    unmount()
+    expect(onHold).toHaveBeenLastCalledWith(false)
   })
 })
