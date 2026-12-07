@@ -27,6 +27,8 @@ type recurringIn struct {
 	Weekday     int                 `json:"weekday"`
 	Monthday    int                 `json:"monthday"`
 	Enabled     bool                `json:"enabled"`
+	// KeepPriority (never on the wire) leaves the stored priority untouched on an update.
+	KeepPriority bool `json:"-"`
 }
 
 // validateRecurring turns a request body into a stored task, returning a non-empty error message on
@@ -100,9 +102,9 @@ func (s *Server) validateRecurring(in recurringIn, admin bool) (RecurringTask, s
 
 // recurringAuthorized fetches a task and confirms the caller may touch it (owner or admin).
 func (s *Server) recurringAuthorized(w http.ResponseWriter, r *http.Request, user string) (RecurringTask, bool) {
-	task, ok := s.st.GetRecurringTask(pathID(r, "id"))
 	// Someone else's task answers 404, the same as an unknown id, so ids do not leak existence.
-	if !ok || (!s.isAdmin(user) && task.CreatedBy != user) {
+	task, ok := s.recurringFor(user, pathID(r, "id"))
+	if !ok {
 		jsonError(w, http.StatusNotFound, "task not found")
 		return RecurringTask{}, false
 	}
@@ -112,8 +114,7 @@ func (s *Server) recurringAuthorized(w http.ResponseWriter, r *http.Request, use
 // recurringJSON renders a task for the wire, adding the target's current name, the template row
 // count, and the computed next fire time (panel tz).
 func (s *Server) recurringJSON(t RecurringTask, targetName string) map[string]any {
-	var rows []map[string]string
-	json.Unmarshal([]byte(t.Rows), &rows)
+	rows := decodeRecurringRows(t.Rows)
 	m := map[string]any{
 		"id": t.ID, "name": t.Name, "target_id": t.TargetID, "target_name": targetName,
 		"concurrency": t.Concurrency, "priority": t.Priority, "max_retries": t.MaxRetries,
@@ -159,15 +160,9 @@ func (s *Server) apiRecurringCreate(w http.ResponseWriter, r *http.Request, user
 		jsonError(w, http.StatusBadRequest, "bad json")
 		return
 	}
-	task, errMsg := s.validateRecurring(in, s.isAdmin(user))
-	if errMsg != "" {
-		jsonError(w, http.StatusBadRequest, errMsg)
-		return
-	}
-	task.CreatedBy = user
-	id, err := s.st.CreateRecurringTask(task)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, err.Error())
+	id, rerr := s.createRecurring(user, in, runOrigin{IP: s.auditIP(r)})
+	if rerr != nil {
+		jsonError(w, rerr.Status, rerr.Msg)
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "id": id})
@@ -180,9 +175,7 @@ func (s *Server) apiRecurringDetail(w http.ResponseWriter, r *http.Request, user
 	}
 	names := s.targetNames()
 	m := s.recurringJSON(task, names[task.TargetID])
-	var rows []map[string]string
-	json.Unmarshal([]byte(task.Rows), &rows)
-	m["rows"] = rows // the full template, for the edit form to prefill
+	m["rows"] = decodeRecurringRows(task.Rows) // the full template, for the edit form to prefill
 	m["history"] = s.st.ListRecurringRuns(task.ID, 0)
 	writeJSON(w, m)
 }
@@ -197,14 +190,8 @@ func (s *Server) apiRecurringUpdate(w http.ResponseWriter, r *http.Request, user
 		jsonError(w, http.StatusBadRequest, "bad json")
 		return
 	}
-	task, errMsg := s.validateRecurring(in, s.isAdmin(user))
-	if errMsg != "" {
-		jsonError(w, http.StatusBadRequest, errMsg)
-		return
-	}
-	task.ID = existing.ID
-	if err := s.st.UpdateRecurringTask(task); err != nil {
-		jsonError(w, http.StatusInternalServerError, err.Error())
+	if rerr := s.updateRecurring(user, existing, in, runOrigin{IP: s.auditIP(r)}); rerr != nil {
+		jsonError(w, rerr.Status, rerr.Msg)
 		return
 	}
 	writeJSON(w, okJSON)
@@ -222,8 +209,8 @@ func (s *Server) apiRecurringEnable(w http.ResponseWriter, r *http.Request, user
 		jsonError(w, http.StatusBadRequest, "bad json")
 		return
 	}
-	if err := s.st.SetRecurringEnabled(task.ID, in.Enabled); err != nil {
-		jsonError(w, http.StatusInternalServerError, err.Error())
+	if _, rerr := s.setRecurringEnabled(user, task, in.Enabled, runOrigin{IP: s.auditIP(r)}); rerr != nil {
+		jsonError(w, rerr.Status, rerr.Msg)
 		return
 	}
 	writeJSON(w, okJSON)
@@ -237,13 +224,13 @@ func (s *Server) apiRecurringRunNow(w http.ResponseWriter, r *http.Request, user
 	if !ok {
 		return
 	}
-	jobID, err := s.fireRecurringTask(task)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if jobID == 0 {
-		jsonError(w, http.StatusBadRequest, "nothing to run (missing target or empty template)")
+	jobID, rerr := s.runRecurringNow(user, task, runOrigin{IP: s.auditIP(r)})
+	if rerr != nil {
+		if rerr.Refusal != nil {
+			rerr.Refusal.write(w)
+			return
+		}
+		jsonError(w, rerr.Status, rerr.Msg)
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "job_id": jobID})
@@ -254,8 +241,8 @@ func (s *Server) apiRecurringDelete(w http.ResponseWriter, r *http.Request, user
 	if !ok {
 		return
 	}
-	if err := s.st.DeleteRecurringTask(task.ID); err != nil {
-		jsonError(w, http.StatusInternalServerError, err.Error())
+	if rerr := s.deleteRecurring(user, task, runOrigin{IP: s.auditIP(r)}); rerr != nil {
+		jsonError(w, rerr.Status, rerr.Msg)
 		return
 	}
 	writeJSON(w, okJSON)

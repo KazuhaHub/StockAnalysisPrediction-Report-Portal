@@ -59,10 +59,7 @@ func (s *Server) mcpRunnableTargets(user string) []BatchTarget {
 }
 
 func (s *Server) mcpRunTools() []mcpTool {
-	write := func(destructive bool) *mcp.ToolAnnotations {
-		closed, d := false, destructive
-		return &mcp.ToolAnnotations{DestructiveHint: &d, OpenWorldHint: &closed}
-	}
+	write := mcpWrite
 	return []mcpTool{
 		{name: "list_run_targets", minLevel: mcpLevelAccount, needsRun: true, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "list_run_targets", Title: "List the analyses you can run",
@@ -106,7 +103,9 @@ func (s *Server) mcpRunTools() []mcpTool {
 
 // ---------- input schemas ----------
 
-type mcpListTargetsIn struct{}
+type mcpListTargetsIn struct {
+	Surface string `json:"surface,omitempty" jsonschema:"run (default): workflows for start_run; recurring: workflows create_schedule and update_schedule accept"`
+}
 
 type mcpStartRunIn struct {
 	TargetID    int64               `json:"target_id" jsonschema:"the workflow id from list_run_targets"`
@@ -126,7 +125,11 @@ type mcpListRunsIn struct {
 	Offset int `json:"offset,omitempty" jsonschema:"how many runs to skip, for the next page"`
 }
 
-var mcpListTargetsSchema = sync.OnceValue(func() *jsonschema.Schema { return mcpSchemaOf[mcpListTargetsIn](nil) })
+var mcpListTargetsSchema = sync.OnceValue(func() *jsonschema.Schema {
+	return mcpSchemaOf[mcpListTargetsIn](func(p map[string]*jsonschema.Schema) {
+		p["surface"].Enum = []any{"run", "recurring"}
+	})
+})
 
 var mcpStartRunSchema = sync.OnceValue(func() *jsonschema.Schema {
 	return mcpSchemaOf[mcpStartRunIn](func(p map[string]*jsonschema.Schema) {
@@ -188,13 +191,24 @@ type mcpListTargetsOut struct {
 }
 
 func (s *Server) mcpListRunTargets(c *mcpCaller) mcp.ToolHandlerFor[mcpListTargetsIn, mcpListTargetsOut] {
-	return func(_ context.Context, _ *mcp.CallToolRequest, _ mcpListTargetsIn) (*mcp.CallToolResult, mcpListTargetsOut, error) {
+	return func(_ context.Context, _ *mcp.CallToolRequest, in mcpListTargetsIn) (*mcp.CallToolResult, mcpListTargetsOut, error) {
 		out := mcpListTargetsOut{Targets: []mcpRunTarget{}, MaxRowsPerRun: mcpRunMaxRows}
-		for _, t := range s.mcpRunnableTargets(c.user) {
+		targets, surfaces := s.mcpRunnableTargets(c.user), mcpRunSurfaces
+		if in.Surface == SurfaceRecurring {
+			// The scheduled-task surface: what create_schedule and update_schedule accept.
+			targets = nil
+			for _, t := range s.runTargetsFor(c.user) {
+				if targetServesSurface(t, SurfaceRecurring) {
+					targets = append(targets, t)
+				}
+			}
+			surfaces = func(BatchTarget) []string { return []string{SurfaceRecurring} }
+		}
+		for _, t := range targets {
 			m := s.targetJSON(t) // the run dialog's own rendering: never carries the target's config or key
 			mode, _ := m["mode"].(string)
 			out.Targets = append(out.Targets, mcpRunTarget{ID: t.ID, Name: t.Name, Mode: mode,
-				Surfaces: mcpRunSurfaces(t), Inputs: m["inputs"]})
+				Surfaces: surfaces(t), Inputs: m["inputs"]})
 		}
 		// The two balances the dialog shows beside its submit button.
 		if limit, used, _ := s.runQuotaCheck(c.user, 0); limit > 0 {
@@ -440,15 +454,8 @@ func (s *Server) mcpStartRun(c *mcpCaller) mcp.ToolHandlerFor[mcpStartRunIn, mcp
 		if len(in.Rows) == 0 || len(in.Rows) > mcpRunMaxRows {
 			return nil, mcpStartRunOut{}, fmt.Errorf("give between 1 and %d rows", mcpRunMaxRows)
 		}
-		for _, row := range in.Rows {
-			if len(row) > mcpRunMaxInputKeys {
-				return nil, mcpStartRunOut{}, errors.New("a row has too many inputs")
-			}
-			for _, v := range row {
-				if len(v) > mcpRunValueMaxBytes {
-					return nil, mcpStartRunOut{}, fmt.Errorf("an input value is longer than %d bytes", mcpRunValueMaxBytes)
-				}
-			}
+		if err := mcpCheckRowCaps(in.Rows); err != nil {
+			return nil, mcpStartRunOut{}, err
 		}
 		// The workflow must be one the run dialog would list for this account, on the surface the call uses
 		// (one row is the single-run dialog, several rows the batch console).
@@ -502,6 +509,21 @@ func (s *Server) mcpStartRun(c *mcpCaller) mcp.ToolHandlerFor[mcpStartRunIn, mcp
 		}
 		return nil, res, nil
 	}
+}
+
+// mcpCheckRowCaps is the size limits on the rows a call carries: keys per row and bytes per value.
+func mcpCheckRowCaps(rows []map[string]string) error {
+	for _, row := range rows {
+		if len(row) > mcpRunMaxInputKeys {
+			return errors.New("a row has too many inputs")
+		}
+		for _, v := range row {
+			if len(v) > mcpRunValueMaxBytes {
+				return fmt.Errorf("an input value is longer than %d bytes", mcpRunValueMaxBytes)
+			}
+		}
+	}
+	return nil
 }
 
 // mcpSubmitError words a refused submission for a model: the portal's own sentence, and for a quota refusal

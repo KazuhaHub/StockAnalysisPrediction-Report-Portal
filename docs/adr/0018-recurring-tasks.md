@@ -144,6 +144,16 @@ inventing a second, half-built bridge path while batch still uses cookies.
   per-fire template variables, and email-on-finish for a scheduled run — each a clean later addition
   that needs no rework of this shape. The bridge migration is tracked jointly with batch (ADR 0009).
 
+## Amendment (2026-12-06): cadence fires respect the owner's run quota
+
+A fire queues runs for the task's owner, so it is now held to that owner's run quota. When the owner is a
+non-administrator with an existing account and the quota (rows of the template against the quota period)
+would be exceeded, `recurringTick` creates no job, still stamps the period, writes a `schedule.skip` audit row
+and logs one line; the next period fires normally. An administrator owner, or one whose account is gone, fires as
+before. Only the quota is checked; the run window, active-run cap and allow-list still do not apply to a
+cadence fire. The statement above that a fire adds no gate beyond the run queue is amended accordingly. See
+ADR 0050, "Cadence fires and the run quota".
+
 ## Rollout
 
 1. This ADR + failing tests: `cadenceDue`/`nextCadence` table tests; `recurring_store` round-trip;

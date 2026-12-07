@@ -87,6 +87,54 @@ func (e *runSubmitErr) write(w http.ResponseWriter) {
 	jsonError(w, e.Status, e.Msg)
 }
 
+// checkRunGovernance is the per-group governance a non-admin's run meets before it is queued (group
+// model B): the run window, the active-run cap and the per-OU workflow allow-list for the surface. The run
+// window is checked against the effective run time (runAt's hour when scheduled, else now), so a run
+// cannot be scheduled to slip outside the window. Callers skip it for an administrator. It is shared by
+// submitRun and by the manual run-now of a scheduled task, so the rules exist once.
+func (s *Server) checkRunGovernance(user string, targetID int64, surface, runAt string) *runSubmitErr {
+	hour := time.Now().In(s.panelLocation()).Hour()
+	policy, policyErr := s.st.EffectiveGroupSettingsErr(user)
+	if policyErr != nil {
+		return refuse(http.StatusServiceUnavailable, "ou_policy_unavailable", "the organizational policy could not be read")
+	}
+	if runAt != "" {
+		if rt, err := time.ParseInLocation("2006-01-02 15:04:05", runAt, time.Local); err == nil {
+			hour = rt.In(s.panelLocation()).Hour()
+		}
+	}
+	if open, win := s.runWindowOpenAt(user, hour); !open {
+		return refuse(http.StatusForbidden, "", "runs are only allowed during "+win+":00 (panel time)")
+	}
+	if cap := policy.MaxQueued; cap > 0 && s.st.ActiveJobCount(user) >= cap {
+		return refuse(http.StatusConflict, "", "you already have the maximum number of active runs; wait for one to finish")
+	}
+	// Per-OU run allow-list (ADR 0022 R3). Default-deny for a restricted OU, and the surface
+	// must be permitted too — this is the authoritative server-side gate, so a crafted request
+	// cannot reach a workflow the UI never offered.
+	if !s.runAllowed(user, targetID, surface) {
+		return refuse(http.StatusForbidden, "", "this workflow is not available to your group")
+	}
+	return nil
+}
+
+// checkRunQuota is the run quota for a restricted OU (ADR 0022 R2). MaxQueued caps CONCURRENCY (it clears
+// as runs finish); this caps VOLUME over the OU's quota period. Rows are counted, so a multi-row submit
+// can't dodge it, and every boundary is a panel-tz civil one.
+func (s *Server) checkRunQuota(user string, rows int) *runSubmitErr {
+	limit, used, ok := s.runQuotaCheck(user, rows)
+	if ok {
+		return nil
+	}
+	// Shaped like jsonErrorCode — machine token in "code", human sentence in "error", which
+	// is what the toast prints — plus the numbers the run form needs. It used to send the
+	// token as the message, so an external user out of runs was shown "rate_limited".
+	period := s.st.EffectiveGroupSettings(user).QuotaPeriod
+	e := refuse(http.StatusTooManyRequests, "quota_exceeded", "已达到运行次数上限")
+	e.Extra = map[string]any{"limit": limit, "used": used, "period": period, "resets_at": s.quotaResetsAt(period, time.Now())}
+	return e
+}
+
 // submitRun validates the target's plugin compiles, clamps concurrency to the admin cap, persists the
 // job and its queued rows, audits the submission and launches it in the background.
 func (s *Server) submitRun(user string, in runSubmitIn, origin runOrigin) (runSubmitOut, *runSubmitErr) {
@@ -148,27 +196,8 @@ func (s *Server) submitRun(user string, in runSubmitIn, origin runOrigin) (runSu
 	// time — a scheduled job's run_at hour, not submit time — so a run can't be scheduled
 	// to slip outside the window (nor wrongly rejected for a submit that lands outside it).
 	if !s.isAdmin(user) {
-		hour := time.Now().In(s.panelLocation()).Hour()
-		policy, policyErr := s.st.EffectiveGroupSettingsErr(user)
-		if policyErr != nil {
-			return runSubmitOut{}, refuse(http.StatusServiceUnavailable, "ou_policy_unavailable", "the organizational policy could not be read")
-		}
-		if runAt != "" {
-			if rt, err := time.ParseInLocation("2006-01-02 15:04:05", runAt, time.Local); err == nil {
-				hour = rt.In(s.panelLocation()).Hour()
-			}
-		}
-		if open, win := s.runWindowOpenAt(user, hour); !open {
-			return runSubmitOut{}, refuse(http.StatusForbidden, "", "runs are only allowed during "+win+":00 (panel time)")
-		}
-		if cap := policy.MaxQueued; cap > 0 && s.st.ActiveJobCount(user) >= cap {
-			return runSubmitOut{}, refuse(http.StatusConflict, "", "you already have the maximum number of active runs; wait for one to finish")
-		}
-		// Per-OU run allow-list (ADR 0022 R3). Default-deny for a restricted OU, and the surface
-		// must be permitted too — this is the authoritative server-side gate, so a crafted request
-		// cannot reach a workflow the UI never offered.
-		if !s.runAllowed(user, in.TargetID, firstNonEmpty(in.Surface, SurfaceRun)) {
-			return runSubmitOut{}, refuse(http.StatusForbidden, "", "this workflow is not available to your group")
+		if e := s.checkRunGovernance(user, in.TargetID, firstNonEmpty(in.Surface, SurfaceRun), runAt); e != nil {
+			return runSubmitOut{}, e
 		}
 		// Same-day reuse (ADR 0022 R1): if this exact request already produced a report today, hand
 		// it back instead of running. Deliberately BEFORE the quota check, so a reuse costs the
@@ -176,16 +205,7 @@ func (s *Server) submitRun(user string, in runSubmitIn, origin runOrigin) (runSu
 		if id, key, ok := s.reuseSameDayReport(user, in.TargetID, in.Rows); ok {
 			return runSubmitOut{Reused: true, ReportID: id, Key: key}, nil
 		}
-		// Run quota for a restricted OU (ADR 0022 R2). MaxQueued above caps CONCURRENCY (it clears
-		// as runs finish); this caps VOLUME over the OU's quota period. Rows are counted, so a
-		// multi-row submit can't dodge it, and every boundary is a panel-tz civil one.
-		if limit, used, ok := s.runQuotaCheck(user, len(in.Rows)); !ok {
-			// Shaped like jsonErrorCode — machine token in "code", human sentence in "error", which
-			// is what the toast prints — plus the numbers the run form needs. It used to send the
-			// token as the message, so an external user out of runs was shown "rate_limited".
-			period := s.st.EffectiveGroupSettings(user).QuotaPeriod
-			e := refuse(http.StatusTooManyRequests, "quota_exceeded", "已达到运行次数上限")
-			e.Extra = map[string]any{"limit": limit, "used": used, "period": period, "resets_at": s.quotaResetsAt(period, time.Now())}
+		if e := s.checkRunQuota(user, len(in.Rows)); e != nil {
 			return runSubmitOut{}, e
 		}
 	}

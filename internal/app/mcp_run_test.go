@@ -19,7 +19,7 @@ import (
 var mcpRunToolNames = []string{"cancel_run", "get_run", "list_my_runs", "list_run_targets", "start_run"}
 
 func allMCPToolNames() []string {
-	return sortedNames(append(slices.Clone(mcpReadTools), mcpRunToolNames...))
+	return sortedNames(slices.Concat(mcpReadTools, mcpRunToolNames, mcpScheduleToolNames))
 }
 
 // forMCPRunEnvs is forMCPEnvs with the batch tables of a shared Postgres database cleaned too: the run tools

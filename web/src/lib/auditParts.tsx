@@ -151,6 +151,14 @@ export const ACTION_COLOR: Record<string, string> = {
   'run.change': 'default',
   'run.delete': 'default',
 
+  'schedule.create': 'geekblue',
+  'schedule.update': 'default',
+  'schedule.enable': 'default',
+  'schedule.disable': 'default',
+  'schedule.run': 'geekblue',
+  'schedule.delete': 'default',
+  'schedule.skip': 'orange',
+
   'token.create': 'red',
   'token.delete': 'default',
   'app.install': 'purple',

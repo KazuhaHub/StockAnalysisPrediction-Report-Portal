@@ -236,7 +236,9 @@ func (s *Server) mcpServerFor(c *mcpCaller) *mcp.Server {
 				"then get_report for the full text. Reports are returned in pages when long. " +
 				"You see exactly the reports the signed-in account may read in the portal; anything else is reported as not found. " +
 				"If run tools are listed, an analysis is started with start_run (see list_run_targets for its inputs); it takes " +
-				"minutes, so poll get_run with the returned id instead of waiting.",
+				"minutes, so poll get_run with the returned id instead of waiting. If schedule tools are listed, a standing " +
+				"scheduled task is managed with list_schedules, create_schedule and the others; its times are in the portal's " +
+				"panel time zone, not UTC.",
 			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 			SchemaCache:  mcpSchemaCache,
 		})
@@ -244,8 +246,9 @@ func (s *Server) mcpServerFor(c *mcpCaller) *mcp.Server {
 	if mcpLevelRank(c.level) >= mcpLevelRank(mcpLevelAccount) {
 		runOK = sync.OnceValue(func() bool { return s.mcpRunAvailable(c) }) // read once for the request's tools
 	}
+	scheduleOK := sync.OnceValue(func() bool { return runOK() && s.mcpScheduleAvailable(c) })
 	for _, t := range s.mcpTools() {
-		if mcpLevelRank(c.level) >= mcpLevelRank(t.minLevel) && (!t.needsRun || runOK()) {
+		if mcpLevelRank(c.level) >= mcpLevelRank(t.minLevel) && (!t.needsRun || runOK()) && (!t.needsSchedule || scheduleOK()) {
 			t.register(srv, c)
 		}
 	}

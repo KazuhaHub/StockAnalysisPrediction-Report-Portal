@@ -75,6 +75,48 @@ submit plus `via: "mcp"` and the `token_id` of the credential; `cancel_run` reco
 way. Only the account's own runs can be read or cancelled through MCP, an administrator's included; another
 account's run answers "not found".
 
+## Scheduled tasks
+
+Seven more tools manage the account's scheduled tasks (a run fired every day, week or month). They are
+listed to an account that can use the run tools **and** whose unit has the Scheduled tasks app open, the same
+condition the portal's own scheduled-tasks page needs. With the app closed for the unit the tools are absent
+and a call is refused; schedules that already exist keep firing.
+
+| Tool | Purpose |
+|---|---|
+| `list_schedules` | The account's scheduled tasks, with cadence, whether each is enabled and when it fires next |
+| `get_schedule` | One task with its run template and its recent fires; each fire's `run_id` works with `get_run` |
+| `create_schedule` | Create a task: `name`, `target_id`, `rows`, `freq` (`daily`, `weekly`, `monthly`), `at_time`, plus `weekday` (weekly), `monthday` (monthly), `priority` (`normal` or `idle`), `max_retries`, `concurrency`, `enabled` |
+| `update_schedule` | Change the fields given; the others stay. The enabled state is not changed here |
+| `set_schedule_enabled` | Pause or resume a task |
+| `run_schedule_now` | Queue the task's run immediately and return its run id; poll `get_run` as for `start_run` |
+| `delete_schedule` | Delete a task and its fire history (cannot be undone) |
+
+**Times are in the portal's panel time zone, not UTC.** `at_time` is `HH:MM` in that zone, `weekday` is 0
+(Sunday) to 6, `monthday` is 1 to 31 (clamped to short months), and every result carries `timezone` naming
+the zone. `next_run` is wall-clock time in that zone and `next_run_utc` the same instant in UTC; other
+instants (`created_at`, a fire's `fired_at`) are UTC.
+
+The workflow must be one the account may run on the scheduled-task surface, so a workflow outside the unit's
+allow-list, or an agent-chat app, is refused, and the rows are checked against the workflow's inputs as
+`start_run` checks them. A non-administrator sees and changes only their own tasks; someone else's task, or
+a deleted one, answers "not found". Each fire queues a run that counts toward the run quota like any other. A cadence fire is held to the owner's run quota only (not the run window, the active-run cap or the
+allow-list): a non-administrator owner who is over quota gets no run that period, the period is used up (the next one
+fires normally), and a `schedule.skip` audit row records it; `get_schedule` lists these as `recent_skips`. An
+administrator owner is never skipped. `run_schedule_now`,
+a deliberate extra run, meets those rules for a non-administrator exactly as `start_run` does and is refused
+with the same wording; it skips only the same-day reuse of an existing report. Use
+`list_run_targets` with `surface` set to `recurring` to see the workflows a schedule accepts. `update_schedule`
+keeps the stored priority unless you give one, needs `weekday` or `monthday` when it changes the cadence
+to weekly or monthly, and checks the workflow and rows only when you change them, so a task made in the
+portal with more rows than a call may carry can still be renamed. `set_schedule_enabled` reports
+`changed: false` when the task already had that state, and writes no audit row.
+
+Creating, changing, pausing, resuming, running now and deleting a task are all recorded in the audit log
+(`schedule.create`, `schedule.update`, `schedule.enable`, `schedule.disable`, `schedule.run`,
+`schedule.delete`; plus `schedule.skip`, written by the portal for a fire withheld over quota), whether the change came from the browser or from MCP; a change through MCP adds
+`via: "mcp"` and the `token_id` of the credential. The rows of the template are not written to the log.
+
 ## Enable it
 
 1. An administrator turns the portal-wide switch on (`PUT /api/admin/mcp/settings`). It is off by
