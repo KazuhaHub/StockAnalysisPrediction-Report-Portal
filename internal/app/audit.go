@@ -189,6 +189,18 @@ const (
 	AuditRunChange     = "run.change"
 	AuditRunDelete     = "run.delete"
 
+	// Scheduled tasks (ADR 0018, ADR 0050), target type "schedule", target id the task id. A standing
+	// instruction that spends run quota every day is audited whichever entrance changed it, the browser or
+	// an MCP credential (detail via and token_id). schedule.run is the manual run-now, with the job it
+	// queued; the cadence's own fires are not audited (they are the schedule working, and the run queue
+	// records the jobs).
+	AuditScheduleCreate  = "schedule.create"
+	AuditScheduleUpdate  = "schedule.update"
+	AuditScheduleEnable  = "schedule.enable"
+	AuditScheduleDisable = "schedule.disable"
+	AuditScheduleRun     = "schedule.run"
+	AuditScheduleDelete  = "schedule.delete"
+
 	// Credentials and egress — the things that let something out of the portal.
 	AuditTokenCreate          = "token.create"
 	AuditTokenDelete          = "token.delete"
@@ -540,7 +552,8 @@ var auditCategories = []auditCategory{
 	{"reports", []string{
 		AuditReportRead, AuditReportIngest, AuditReportCreate, AuditReportEdit, AuditReportRestore, AuditReportDelete,
 	}},
-	{"runs", []string{AuditRunSubmit, AuditRunCancel, AuditRunChange, AuditRunDelete, AuditTargetChange}},
+	{"runs", []string{AuditRunSubmit, AuditRunCancel, AuditRunChange, AuditRunDelete, AuditTargetChange,
+		AuditScheduleCreate, AuditScheduleUpdate, AuditScheduleEnable, AuditScheduleDisable, AuditScheduleRun, AuditScheduleDelete}},
 	{"forecast", []string{
 		AuditForecastAuto, AuditForecastEvalRun, AuditForecastDryGate, AuditForecastBench,
 		AuditForecastPopulation, AuditForecastRepair, AuditForecastReader, AuditForecastFallback,

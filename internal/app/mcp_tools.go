@@ -30,7 +30,10 @@ type mcpTool struct {
 	// needsRun gates a run tool (ADR 0050, phase 2) on what the browser's Run analysis button needs: the
 	// role's run_batch permission. A tool that fails it is not listed.
 	needsRun bool
-	register func(*mcp.Server, *mcpCaller)
+	// needsSchedule additionally gates a scheduled-task tool (ADR 0050) on the Scheduled tasks app being
+	// open for the account's unit, which is what the browser's recurring routes require. It implies needsRun.
+	needsSchedule bool
+	register      func(*mcp.Server, *mcpCaller)
 }
 
 // Result size caps. One call cannot pull the library out in one answer.
@@ -47,7 +50,7 @@ const (
 var errMCPNotFound = errors.New("not found")
 
 func (s *Server) mcpTools() []mcpTool {
-	return append(s.mcpReadTools(), s.mcpRunTools()...)
+	return append(append(s.mcpReadTools(), s.mcpRunTools()...), s.mcpScheduleTools()...)
 }
 
 func (s *Server) mcpReadTools() []mcpTool {
@@ -83,6 +86,13 @@ func (s *Server) mcpReadTools() []mcpTool {
 				InputSchema: mcpNowSchema(), Annotations: mcpReadOnly()}, s.mcpNow(c))
 		}},
 	}
+}
+
+// mcpWrite is the annotations of a tool that changes state: destructive when it removes or cancels
+// something, never open-world (it talks only to this portal).
+func mcpWrite(destructive bool) *mcp.ToolAnnotations {
+	closed, d := false, destructive
+	return &mcp.ToolAnnotations{DestructiveHint: &d, OpenWorldHint: &closed}
 }
 
 func mcpReadOnly() *mcp.ToolAnnotations {

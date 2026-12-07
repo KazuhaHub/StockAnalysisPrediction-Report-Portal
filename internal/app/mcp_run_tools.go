@@ -59,10 +59,7 @@ func (s *Server) mcpRunnableTargets(user string) []BatchTarget {
 }
 
 func (s *Server) mcpRunTools() []mcpTool {
-	write := func(destructive bool) *mcp.ToolAnnotations {
-		closed, d := false, destructive
-		return &mcp.ToolAnnotations{DestructiveHint: &d, OpenWorldHint: &closed}
-	}
+	write := mcpWrite
 	return []mcpTool{
 		{name: "list_run_targets", minLevel: mcpLevelAccount, needsRun: true, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "list_run_targets", Title: "List the analyses you can run",
@@ -440,15 +437,8 @@ func (s *Server) mcpStartRun(c *mcpCaller) mcp.ToolHandlerFor[mcpStartRunIn, mcp
 		if len(in.Rows) == 0 || len(in.Rows) > mcpRunMaxRows {
 			return nil, mcpStartRunOut{}, fmt.Errorf("give between 1 and %d rows", mcpRunMaxRows)
 		}
-		for _, row := range in.Rows {
-			if len(row) > mcpRunMaxInputKeys {
-				return nil, mcpStartRunOut{}, errors.New("a row has too many inputs")
-			}
-			for _, v := range row {
-				if len(v) > mcpRunValueMaxBytes {
-					return nil, mcpStartRunOut{}, fmt.Errorf("an input value is longer than %d bytes", mcpRunValueMaxBytes)
-				}
-			}
+		if err := mcpCheckRowCaps(in.Rows); err != nil {
+			return nil, mcpStartRunOut{}, err
 		}
 		// The workflow must be one the run dialog would list for this account, on the surface the call uses
 		// (one row is the single-run dialog, several rows the batch console).
@@ -502,6 +492,21 @@ func (s *Server) mcpStartRun(c *mcpCaller) mcp.ToolHandlerFor[mcpStartRunIn, mcp
 		}
 		return nil, res, nil
 	}
+}
+
+// mcpCheckRowCaps is the size limits on the rows a call carries: keys per row and bytes per value.
+func mcpCheckRowCaps(rows []map[string]string) error {
+	for _, row := range rows {
+		if len(row) > mcpRunMaxInputKeys {
+			return errors.New("a row has too many inputs")
+		}
+		for _, v := range row {
+			if len(v) > mcpRunValueMaxBytes {
+				return fmt.Errorf("an input value is longer than %d bytes", mcpRunValueMaxBytes)
+			}
+		}
+	}
+	return nil
 }
 
 // mcpSubmitError words a refused submission for a model: the portal's own sentence, and for a quota refusal

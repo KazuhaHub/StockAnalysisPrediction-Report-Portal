@@ -81,9 +81,18 @@ then refused.
 | `list_my_runs` | The caller's own runs, newest first | "My tasks" (ADR 0047) |
 | `cancel_run` | Cancels the caller's own queued or running run, as the browser's cancel does | the batch cancel path |
 
-Scheduled tasks (create, list, pause, delete a recurring run) were to follow in the same phase under the
-Scheduled tasks app's switch; they did not (see "Phase 2 as built"). Each write is audited exactly as
-the browser action is, with the credential named in the row.
+**Scheduled tasks** (create, list, pause, run now, delete a recurring run) follow under the Scheduled tasks
+app's switch, with every write audited and the credential named in the row (see "Scheduled tasks as built").
+
+| Tool | Does |
+| --- | --- |
+| `list_schedules` | The caller's scheduled tasks, with cadence, state and next fire |
+| `get_schedule` | One task with its template and recent fires (run ids for `get_run`) |
+| `create_schedule` | A standing run on a daily, weekly or monthly cadence, in the panel time zone |
+| `update_schedule` | Changes the fields given |
+| `set_schedule_enabled` | Pauses or resumes a task |
+| `run_schedule_now` | Queues the task's run now and returns its run id |
+| `delete_schedule` | Deletes a task and its fire history |
 
 **Phase 4 — the rest of the reader surface** (each under the permission and policy the browser
 already uses): favorites, notifications (list, mark read), reader export (submit, status, a
@@ -292,11 +301,57 @@ MCP is managed in three places, each where the thing it governs already lives:
 - **Notification.** The in-portal notification on finish keys on the job's owner (`notifyJobDone`), not on
   how it was submitted, so a run started through MCP notifies like a browser run. MCP offers no
   e-mail option; the account's routes decide as for any run.
-- **Scheduled tasks are not built.** The service layer is nearly there (`validateRecurring`, the store
-  calls, the ownership check), but the browser writes no audit row for creating, enabling or deleting a
-  scheduled task, and does not check the workflow allow-list at create; "audited exactly as the browser
-  action is" would therefore be no audit at all. Doing it properly needs new audit actions (with their
-  console labels) and a decision on whether the browser path gets them too. Left for the owner.
+- **Scheduled tasks were left out of phase 2** because the browser wrote no audit row for them and did not check
+  the workflow allow-list at create; they are built below.
+
+### Scheduled tasks as built (2026-12-06)
+
+Recurring tasks (ADR 0018) are managed through seven more tools, listed only to a caller who may use the
+schedule feature: `list_schedules`, `get_schedule`, `create_schedule`, `update_schedule`,
+`set_schedule_enabled`, `run_schedule_now` and `delete_schedule` (`delete_schedule` is annotated
+destructive; the two reads are read-only). They are not the OAuth phase; the catalogue's "Phase 3" below
+stays reserved for that.
+
+- **One service layer.** The recurring handlers were split as the run handlers were: `recurringFor`
+  (owner or administrator), `createRecurring`, `updateRecurring`, `setRecurringEnabled`, `runRecurringNow`
+  and `deleteRecurring` (recurring_service.go) hold the validation (`validateRecurring`), the store write and
+  the audit row. The browser handlers are thin wrappers and the tools call the same functions; browser
+  responses are unchanged.
+- **Gate.** A schedule tool is listed when the run tools are (an `account` credential whose role holds
+  `run_batch`, the gate of the browser's recurring routes) **and** the Scheduled tasks app
+  (`builtin:recurring`) is open for the account's unit, read through the same `appOpenForKey` the browser's
+  feature gate uses on every request. An OU with the app closed does not list the tools and refuses a call
+  to one, as the browser answers 403 `app_closed`. As in the browser, closing the app governs interactive
+  access only: schedules that already exist keep firing.
+- **Ownership.** `recurringFor` is the browser's rule: a non-administrator reads and changes only their own
+  schedules, and someone else's, a deleted one and an unknown id all answer "not found". An administrator
+  reaches any schedule, exactly as in the browser's console, unlike `get_run` and `cancel_run`, which stay
+  own-only; the run a `run_schedule_now` queues belongs to the schedule's owner, and the answer says so
+  when `get_run` cannot read it for the caller.
+- **Narrower than the browser, deliberately.** A schedule's workflow must be one the account may run on the
+  scheduled-task surface (the unit's allow-list applied, an agent-chat app excluded; `targetServesSurface`
+  with `recurring`), and its rows are validated against the workflow's declared inputs, as `start_run`
+  requires; the same row caps apply (50 rows, 8000 bytes a value). `run_schedule_now` re-checks the
+  workflow, since the allow-list can have narrowed since the schedule was made, and refuses if the account
+  may no longer run it. Priority is `normal` or `idle` only; an edit that does not mention priority keeps
+  what the schedule has, so an administrator's pinned priority survives an edit through MCP.
+  `update_schedule` takes only the fields to change and cannot change the enabled state (that is
+  `set_schedule_enabled`); `create_schedule` creates it enabled unless `enabled` is false.
+- **Time.** The cadence is in the panel time zone, not UTC. Every tool description says so and every result
+  carries `timezone` (the IANA name, or the host's UTC offset when none is set). `at_time` is `HH:MM` in that
+  zone, `weekday` is 0 (Sunday) to 6, `next_run` is the panel-zone wall clock as the browser shows it,
+  `next_run_utc` and the instants `created_at` and `fired_at` are UTC RFC 3339. `last_fired` is the
+  scheduler's period stamp, a panel-zone date.
+- **Fires.** `get_schedule` lists up to ten recent fires, each with the run id to pass to `get_run`.
+- **Audit decision.** Both the browser and MCP schedule changes are audited, because a standing instruction
+  that spends run quota every day deserves the same trail regardless of origin. New actions, in the
+  Runs category, target type `schedule`, target id the schedule id: `schedule.create`, `schedule.update`,
+  `schedule.enable`, `schedule.disable`, `schedule.run` (a manual run now, with the `job_id`) and
+  `schedule.delete`. The detail names the schedule, its workflow, cadence, enabled state, owner and the row
+  count, never the rows (a template can carry a whole prompt). A change through MCP adds `via: "mcp"` and the
+  `token_id` of the credential, as the run rows do. The cadence's own fires are not audited: they are the
+  schedule working, and the run queue records the jobs. This adds no table or column; it only introduces
+  audit action names (and their console labels in the three locales).
 
 ## Data model (approved 2026-12-06, owner delegated the layout)
 
@@ -365,5 +420,11 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
 12. An administrator sees an account's credentials on its page and can revoke them, but no response
     to an administrator ever contains a credential value or hash; the revoked credential is refused
     on its next call and the revocation is audited naming the administrator.
-13. An end-to-end check in `scripts/e2e_check.py`: set an OU to `read`, create a personal token
+13. (shipped) Scheduled tasks: the schedule tools are listed only when the run tools are and the Scheduled tasks
+    app is open for the unit; a non-administrator reaches only their own schedules (another's answers like an
+    unknown id); create, read, update, pause, resume, run now and delete work through MCP, and every one of
+    them, and the browser's equivalents, writes a `schedule.*` audit row (through MCP with `via` and
+    `token_id`); validation errors and a workflow outside the caller's set are tool errors that change
+    nothing.
+14. An end-to-end check in `scripts/e2e_check.py`: set an OU to `read`, create a personal token
     through the account API, call `tools/call` with it, revoke it, and see the next call refused.
