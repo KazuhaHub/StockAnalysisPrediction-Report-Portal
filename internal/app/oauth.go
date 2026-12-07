@@ -60,6 +60,10 @@ const (
 	oauthRefreshGrace     = 60 * time.Second
 	oauthRotatedRetention = 24 * time.Hour
 
+	// The longest state and resource kept for a pending request, in bytes: the table holds thousands of rows.
+	oauthStateMax    = 512
+	oauthResourceMax = 1024
+
 	// oauthFreshSignIn is how recent a sign-in must be to stand in for the step-up proof on the consent page.
 	oauthFreshSignIn = 5 * time.Minute
 )
@@ -159,7 +163,8 @@ func oauthSameResource(given, want string) bool {
 // minute; an older session (or none) does. Uses the session's own start, so there is nothing new to store.
 func (s *Server) recentSignIn(r *http.Request, user string) bool {
 	id := sessionID(r)
-	if id == "" {
+	// A legacy cookie upgraded on this request has a fresh row but no sign-in behind it.
+	if id == "" || strings.HasPrefix(id, "legacy-") {
 		return false
 	}
 	now := time.Now().Unix()
@@ -451,6 +456,8 @@ type oauthCode struct {
 	redirectGiven                                           bool
 	expires                                                 time.Time
 	used                                                    bool
+	bound                                                   bool  // the grant the exchange created is recorded in grantID
+	replayed                                                bool  // presented again before the grant was recorded
 	grantID                                                 int64 // the grant a successful exchange created, so a replay can end it
 }
 
@@ -569,29 +576,47 @@ func (m *oauthMem) putCode(code string, c *oauthCode, now time.Time) bool {
 	return true
 }
 
-// useCode marks a code spent and returns it. A code already spent comes back with replay true so the caller
-// can end what it bought.
-func (m *oauthMem) useCode(code string, now time.Time) (c *oauthCode, replay bool) {
+// useCode redeems a code. check, when set, runs on the code first (client, redirect and PKCE) and a non-empty
+// answer refuses the attempt without spending the code, so a wrong verifier from somebody who only saw the
+// code cannot burn it; a correct client with a correct verifier spends it, once. A code already spent comes
+// back with replay true so the caller can end what it bought; if that grant is not recorded yet the replay
+// is remembered and bindCode reports it. The returned code is a copy.
+func (m *oauthMem) useCode(code string, now time.Time, check func(*oauthCode) string) (c *oauthCode, replay bool, problem string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	c = m.codes[code]
-	if c == nil || now.After(c.expires) {
+	live := m.codes[code]
+	if live == nil || now.After(live.expires) {
 		delete(m.codes, code)
-		return nil, false
+		return nil, false, ""
 	}
-	if c.used {
-		return c, true
+	if live.used {
+		if !live.bound {
+			live.replayed = true
+		}
+		cp := *live
+		return &cp, true, ""
 	}
-	c.used = true
-	return c, false
+	if check != nil {
+		if p := check(live); p != "" {
+			cp := *live
+			return &cp, false, p
+		}
+	}
+	live.used = true
+	cp := *live
+	return &cp, false, ""
 }
 
-func (m *oauthMem) bindCode(code string, grantID int64) {
+// bindCode records the grant a spent code bought and reports whether the code was presented again before
+// that, in which case the caller ends the grant itself.
+func (m *oauthMem) bindCode(code string, grantID int64) (replayed bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if c := m.codes[code]; c != nil {
-		c.grantID = grantID
+		c.grantID, c.bound = grantID, true
+		return c.replayed
 	}
+	return false
 }
 
 var pkceChallengeRE = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
@@ -653,6 +678,11 @@ func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	redirect, ok := oauthRegisteredRedirect(client.RedirectURIs, given)
 	if !ok {
 		consentError("invalid_redirect")
+		return
+	}
+	// Everything kept for a pending request is bounded, so the table cannot be made to hold megabytes per row.
+	if len(q.Get("state")) > oauthStateMax || len(q.Get("resource")) > oauthResourceMax {
+		consentError("invalid_request")
 		return
 	}
 	if q.Get("response_type") != "code" {
@@ -928,7 +958,21 @@ func (s *Server) oauthExchangeCode(w http.ResponseWriter, r *http.Request, clien
 	form := r.PostForm
 	now := s.oauthNow()
 	code := form.Get("code")
-	c, replay := s.oauth.useCode(code, now)
+	verifier := form.Get("code_verifier")
+	sum := sha256.Sum256([]byte(verifier))
+	computed := base64.RawURLEncoding.EncodeToString(sum[:])
+	c, replay, problem := s.oauth.useCode(code, now, func(c *oauthCode) string {
+		switch {
+		// RFC 6749 section 4.1.3: the redirect_uri is required only when the authorization request carried one;
+		// when present it must always be the same.
+		case c.clientID != client.ID, c.redirectGiven && form.Get("redirect_uri") != c.redirectURI,
+			form.Get("redirect_uri") != "" && form.Get("redirect_uri") != c.redirectURI:
+			return "the code was not issued for this client and redirect URI"
+		case !pkceVerifierRE.MatchString(verifier), subtle.ConstantTimeCompare([]byte(computed), []byte(c.challenge)) != 1:
+			return "the PKCE verifier does not match"
+		}
+		return ""
+	})
 	if c == nil {
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "the authorization code is invalid or has expired")
 		return
@@ -936,26 +980,13 @@ func (s *Server) oauthExchangeCode(w http.ResponseWriter, r *http.Request, clien
 	if replay {
 		// A code presented twice means somebody other than the first holder has it: end what it bought.
 		if c.grantID != 0 {
-			if ended, err := s.st.EndOAuthGrant(c.grantID, "system", now); err == nil && ended {
-				s.recordChange(r, "system", AuditMCPTokenRevoke, "mcp_token", itoa64(c.grantID),
-					map[string]any{"by": "system", "reason": "code_reuse", "holder": c.user, "client_id": c.clientID})
-			}
+			s.endReplayedGrant(r, c, now)
 		}
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "the authorization code was already used")
 		return
 	}
-	verifier := form.Get("code_verifier")
-	sum := sha256.Sum256([]byte(verifier))
-	computed := base64.RawURLEncoding.EncodeToString(sum[:])
-	switch {
-	// RFC 6749 section 4.1.3: the redirect_uri is required only when the authorization request carried one;
-	// when present it must always be the same.
-	case c.clientID != client.ID, c.redirectGiven && form.Get("redirect_uri") != c.redirectURI,
-		form.Get("redirect_uri") != "" && form.Get("redirect_uri") != c.redirectURI:
-		oauthError(w, http.StatusBadRequest, "invalid_grant", "the code was not issued for this client and redirect URI")
-		return
-	case !pkceVerifierRE.MatchString(verifier), subtle.ConstantTimeCompare([]byte(computed), []byte(c.challenge)) != 1:
-		oauthError(w, http.StatusBadRequest, "invalid_grant", "the PKCE verifier does not match")
+	if problem != "" {
+		oauthError(w, http.StatusBadRequest, "invalid_grant", problem)
 		return
 	}
 	if res := form.Get("resource"); res != "" && c.resource != "" && !oauthSameResource(res, c.resource) {
@@ -996,7 +1027,16 @@ func (s *Server) oauthExchangeCode(w http.ResponseWriter, r *http.Request, clien
 		oauthError(w, http.StatusInternalServerError, "server_error", "could not issue the tokens")
 		return
 	}
-	s.oauth.bindCode(code, id)
+	if s.oauthBeforeBind != nil {
+		s.oauthBeforeBind()
+	}
+	if s.oauth.bindCode(code, id) {
+		// The code was presented again while this grant was being written: it is in two hands, so it ends here.
+		c.grantID = id
+		s.endReplayedGrant(r, c, now)
+		oauthError(w, http.StatusBadRequest, "invalid_grant", "the authorization code was already used")
+		return
+	}
 	s.st.TouchOAuthClient(client.ID, now)
 	for _, old := range replaced {
 		s.recordChange(r, c.user, AuditMCPTokenRevoke, "mcp_token", itoa64(old),
@@ -1005,6 +1045,14 @@ func (s *Server) oauthExchangeCode(w http.ResponseWriter, r *http.Request, clien
 	s.recordChange(r, c.user, AuditMCPTokenCreate, "mcp_token", itoa64(id),
 		map[string]any{"name": client.Name, "kind": mcpKindOAuth, "level": c.level, "client_id": client.ID, "idle_days": normalizeMCPTokenMaxDays(pol.MaxDays)})
 	oauthTokenResponse(w, i, level)
+}
+
+// endReplayedGrant revokes the grant a replayed code had bought.
+func (s *Server) endReplayedGrant(r *http.Request, c *oauthCode, now time.Time) {
+	if ended, err := s.st.EndOAuthGrant(c.grantID, "system", now); err == nil && ended {
+		s.recordChange(r, "system", AuditMCPTokenRevoke, "mcp_token", itoa64(c.grantID),
+			map[string]any{"by": "system", "reason": "code_reuse", "holder": c.user, "client_id": c.clientID})
+	}
 }
 
 func (s *Server) oauthRefreshGrant(w http.ResponseWriter, r *http.Request, client *OAuthClient) {

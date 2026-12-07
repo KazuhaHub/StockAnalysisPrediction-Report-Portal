@@ -125,6 +125,7 @@ func (s *Store) withGrantExpiry(toks []AccountToken) {
 		// The refresh token decides, longer or shorter than the access token's hour: a connection whose
 		// refresh token has ended is over even while its last access token has minutes left.
 		if e, ok := exp[toks[i].ID]; ok {
+			toks[i].accessExpires = toks[i].ExpiresAt
 			toks[i].ExpiresAt = e
 		}
 	}

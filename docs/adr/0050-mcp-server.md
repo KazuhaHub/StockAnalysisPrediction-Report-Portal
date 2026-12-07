@@ -418,7 +418,12 @@ per-source request ceiling of the machine API:
   host it will be sent back to, offers the levels the OU allows, says how long the connection lasts and
   how to disconnect, and offers Allow and Deny.
 - `POST /oauth/token`: `authorization_code` (PKCE verified, single use, bound to its request and redirect;
-  a replayed code ends the grant it created) and `refresh_token`. `POST /oauth/revoke` (RFC 7009).
+  a replayed code ends the grant it created, including a replay that arrives between the grant being
+  written and the code being bound to it) and `refresh_token`. A code is spent only by an attempt that
+  names the right client and redirect and carries the right PKCE verifier, so somebody who merely saw the
+  code cannot burn it with a junk verifier. `POST /oauth/revoke` (RFC 7009). The `state` kept for a pending
+  request is at most 512 bytes and the `resource` 1024; longer values are sent to the consent error page, so
+  a pending request cannot hold more than a few kilobytes however the table is filled.
 
 **Redirect addresses.** A client registers its redirect URIs, and each is checked exactly. Three kinds:
 a web client registers an `https` address, matched exactly; a client running on the same computer
@@ -460,7 +465,10 @@ limit takes effect at the next refresh, and a refresh token that has been idle l
 since its last rotation is refused. The grant's status and expiry in the lists come from the live
 refresh token, not from the one-hour access token, and the same rule decides whether a grant counts as
 live for the per-account cap, the active filter and the per-unit counts: not revoked, with an unrotated and
-unexpired refresh token. The consent page says it in plain words: it stays
+unexpired refresh token, and not idle for longer than the unit's window as it stands now (the access row
+expires an hour after the last use, so the window is measured from there, in SQL as `mcpIdleCut`, the same
+rule the refresh applies). A grant issued under no limit and idle past a window set later is therefore not
+counted, listed as active, or kept from the retention purge, though its stored refresh expiry says never. The consent page says it in plain words: it stays
 connected while you use it, and after N days unused you are asked again. The window is turned into a
 duration in one place (`mcpGrantWindow`), through `normalizeMCPTokenMaxDays`.
 
@@ -468,7 +476,8 @@ duration in one place (`mcpGrantWindow`), through `normalizeMCPTokenMaxDays`.
 personal token, except that a sign-in completed in the last five minutes counts as the proof, so the flow
 sign in, consent, Allow does not ask twice. The portal already records when each session started
 (`user_sessions.created_at`); the decision endpoint reads it for the request's own session, with no schema
-change, and a session older than five minutes, or none, is asked for the proof as before. The decision endpoint refuses a cross-origin request. The approved level is capped by
+change, and a session older than five minutes, or none, is asked for the proof as before. A legacy cookie upgraded
+on the request itself (its new session row is written at that moment) never counts as a recent sign-in. The decision endpoint refuses a cross-origin request. The approved level is capped by
 the OU (`read` or `account`) and re-evaluated on every call, like any account token. A grant is refused
 on the next call when the account is disabled, moved to an OU that turns MCP off, or the grant is
 revoked. Password change or reset, SSO unlink and a backup restore end every grant, as they do for

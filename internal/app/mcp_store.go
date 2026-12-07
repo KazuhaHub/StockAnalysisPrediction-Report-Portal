@@ -63,6 +63,10 @@ type AccountToken struct {
 	LastUsedIP string `json:"last_used_ip"`
 	RevokedAt  string `json:"revoked_at"`
 	RevokedBy  string `json:"revoked_by"`
+
+	// accessExpires is, for an OAuth grant shown by its refresh token's end (withGrantExpiry), the real expiry
+	// of its current access token: an hour after the grant was last used, which the idle window counts from.
+	accessExpires string
 }
 
 // Status is where the credential stands at now: active, expired or revoked. Revocation wins, because it is
@@ -80,8 +84,15 @@ func (t AccountToken) Status(now time.Time) string {
 // EffectiveExpiry is the instant the credential stops working under the account's current OU bound
 // (maxDays, 0 for no limit): see effectiveMCPTokenExpiry.
 func (t AccountToken) EffectiveExpiry(maxDays int) string {
+	if t.Kind == mcpKindOAuth && t.accessExpires != "" {
+		// An OAuth grant follows its sliding idle window, as the unit sets it now, and not the creation-time clamp.
+		if end := mcpIdleEnd(t.accessExpires, maxDays); end != "" && end < t.ExpiresAt {
+			return end
+		}
+		return t.ExpiresAt
+	}
 	if t.Kind != mcpKindPersonal {
-		return t.ExpiresAt // an OAuth grant follows its own sliding window, not the creation-time clamp
+		return t.ExpiresAt
 	}
 	return effectiveMCPTokenExpiry(t.CreatedAt, t.ExpiresAt, maxDays)
 }
@@ -235,8 +246,33 @@ func mcpLiveSQL(prefix string, now time.Time, maxDays int) (string, []any) {
 	if maxDays > mcpTokenNoLimit {
 		q += ` AND (` + prefix + `kind<>'personal' OR ` + prefix + `created_at>?)`
 		args = append(args, mcpInstant(now.Add(-time.Duration(maxDays)*24*time.Hour)))
+		// An OAuth grant is also over once it has been idle for the window as it stands now, whatever its
+		// refresh token's stored expiry says (the grant was issued under a longer or unlimited window).
+		q += ` AND (` + prefix + `kind<>'oauth' OR ` + prefix + `expires_at>?)`
+		args = append(args, mcpIdleCut(now, maxDays))
 	}
 	return q, args
+}
+
+// mcpIdleCut is the instant an OAuth access row's expires_at must be later than for the grant to be inside
+// a window of days: the row expires an hour after the grant's last use, so the use was at expires_at minus
+// that hour and the window runs from there (the refresh path in oauthRefreshGrant applies the same rule).
+func mcpIdleCut(now time.Time, days int) string {
+	return mcpInstant(now.Add(-time.Duration(days)*24*time.Hour + oauthAccessTTL))
+}
+
+// mcpIdleEnd is the instant a grant whose current access token expires at accessExpires stops being refreshable
+// under a window of days; empty for no limit or an expiry that cannot be read.
+func mcpIdleEnd(accessExpires string, days int) string {
+	days = normalizeMCPTokenMaxDays(days)
+	if days == mcpTokenNoLimit {
+		return ""
+	}
+	at, err := time.Parse(time.RFC3339, accessExpires)
+	if err != nil {
+		return ""
+	}
+	return mcpInstant(at.Add(-oauthAccessTTL).Add(time.Duration(days) * 24 * time.Hour))
 }
 
 // mcpClampedSQL is the same rule across accounts in different units: a condition over aliases t
@@ -272,7 +308,6 @@ func mcpClampedSQL(snap ouPolicySnapshot, now time.Time) (string, []any) {
 		keys = append(keys, d)
 	}
 	slices.Sort(keys)
-	var parts []string
 	var args []any
 	placeholders := func(ids []int64) string {
 		ph := make([]string, len(ids))
@@ -282,16 +317,25 @@ func mcpClampedSQL(snap ouPolicySnapshot, now time.Time) (string, []any) {
 		}
 		return strings.Join(ph, ",")
 	}
-	cut := func(days int) string { return mcpInstant(now.Add(-time.Duration(days) * 24 * time.Hour)) }
+	// A personal token has ended when it was created more than its unit's bound ago; an OAuth grant when its
+	// access row (an hour past its last use) is older than the bound allows, the rule the refresh applies.
+	slices.Sort(known)
+	// The two halves are built one after the other so the placeholders and their arguments stay in step.
+	var personal, oauth []string
 	for _, d := range keys {
-		parts = append(parts, `(COALESCE(u.group_id,0) IN (`+placeholders(byDays[d])+`) AND t.created_at<=?)`)
-		args = append(args, cut(d))
+		personal = append(personal, `(COALESCE(u.group_id,0) IN (`+placeholders(byDays[d])+`) AND t.created_at<=?)`)
+		args = append(args, mcpInstant(now.Add(-time.Duration(d)*24*time.Hour)))
 	}
 	// An account in a unit the snapshot does not know is bound to one day.
-	slices.Sort(known)
-	parts = append(parts, `(COALESCE(u.group_id,0) NOT IN (`+placeholders(known)+`) AND t.created_at<=?)`)
-	args = append(args, cut(1))
-	return `(t.kind='personal' AND (` + strings.Join(parts, " OR ") + `))`, args
+	personal = append(personal, `(COALESCE(u.group_id,0) NOT IN (`+placeholders(known)+`) AND t.created_at<=?)`)
+	args = append(args, mcpInstant(now.Add(-24*time.Hour)))
+	for _, d := range keys {
+		oauth = append(oauth, `(COALESCE(u.group_id,0) IN (`+placeholders(byDays[d])+`) AND t.expires_at<=?)`)
+		args = append(args, mcpIdleCut(now, d))
+	}
+	oauth = append(oauth, `(COALESCE(u.group_id,0) NOT IN (`+placeholders(known)+`) AND t.expires_at<=?)`)
+	args = append(args, mcpIdleCut(now, 1))
+	return `((t.kind='personal' AND (` + strings.Join(personal, " OR ") + `)) OR (t.kind='oauth' AND (` + strings.Join(oauth, " OR ") + `)))`, args
 }
 
 // AccountTokenFilter narrows the portal-wide list. Zero fields do not filter.
@@ -546,7 +590,9 @@ func (s *Store) TouchAccountTokenAt(id int64, now time.Time, ip string) {
 	}
 }
 
-// PurgeEndedAccountTokens removes credentials that were revoked or expired more than the retention ago.
+// PurgeEndedAccountTokens removes credentials that were revoked or expired more than the retention ago. An
+// OAuth grant is ended by its refresh token, and by the idle window of its unit as it stands now (a window
+// lowered after the grant was issued ends grants whose stored refresh expiry is later or permanent).
 func (s *Store) PurgeEndedAccountTokens(now time.Time) (int64, error) {
 	cut := mcpInstant(now.Add(-mcpEndedRetention))
 	// An OAuth grant whose refresh token still works is not ended by its access token's hour.
@@ -560,7 +606,28 @@ func (s *Store) PurgeEndedAccountTokens(now time.Time) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return n, s.purgeOAuth(now)
+	idle, err := s.purgeIdleOAuthGrants(now)
+	if err != nil {
+		return n, err
+	}
+	return n + idle, s.purgeOAuth(now)
+}
+
+// purgeIdleOAuthGrants removes grants whose idle window, under their unit's current limit, ended more than
+// the retention ago. The stored refresh expiry cannot say so for a grant issued under a longer window.
+func (s *Store) purgeIdleOAuthGrants(now time.Time) (int64, error) {
+	snap, err := s.loadOUPolicySnapshotFrom(s.db)
+	if err != nil {
+		return 0, err
+	}
+	// The same condition the lists use, evaluated at the instant the retention starts counting from.
+	ended, args := mcpClampedSQL(snap, now.Add(-mcpEndedRetention))
+	res, err := s.exec(`DELETE FROM account_tokens WHERE kind='oauth' AND id IN (SELECT t.id FROM account_tokens t
+		LEFT JOIN users u ON u.username=t.username WHERE t.kind='oauth' AND `+ended+`)`, args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // mcpRetentionTick purges ended credentials at most once a day, stamping the cadence only after a sweep

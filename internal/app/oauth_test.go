@@ -511,9 +511,11 @@ func TestOAuthCodeIsSingleUseAndBoundToItsRequest(t *testing.T) {
 		verifier, challenge := pkcePair("f")
 		wrongVerifier, _ := pkcePair("g")
 
-		// A wrong verifier is refused, and the attempt uses the code up.
+		// A wrong verifier is refused and leaves the code alone (somebody who only saw the code cannot burn
+		// it); the right one then redeems it, and only once.
 		code := e.approve("alice", client, oauthTestRedirect, challenge, "read")
 		wantOAuthError(t, e.exchange(client, code, wrongVerifier, oauthTestRedirect), 400, "invalid_grant")
+		wantCode(t, e.exchange(client, code, verifier, oauthTestRedirect), 200, "")
 		wantOAuthError(t, e.exchange(client, code, verifier, oauthTestRedirect), 400, "invalid_grant")
 
 		// A mismatched redirect_uri, another client, a malformed verifier: refused.
