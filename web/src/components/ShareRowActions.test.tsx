@@ -201,4 +201,56 @@ describe("choosing a passcode of one's own from the viewer", () => {
     await screen.findByDisplayValue('sesame-seed')
     expect(screen.queryByRole('button', { name: 'share.passcodeChange' })).toBeNull()
   })
+
+  it('keeps the draft and tells the list nothing when the save fails', async () => {
+    api.get.mockResolvedValue({ passcode: 'sesame-seed' })
+    api.patch.mockRejectedValue(new Error('boom'))
+    const onChanged = vi.fn()
+    mount({ compact: true, onChanged })
+    await view()
+    await screen.findByDisplayValue('sesame-seed')
+    fireEvent.click(screen.getByRole('button', { name: 'share.passcodeChange' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'share.passcode' }), { target: { value: 'my-own-code' } })
+    fireEvent.click(screen.getByRole('button', { name: 'common.save' }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalled())
+    const input = (await screen.findByRole('textbox', { name: 'share.passcode' })) as HTMLInputElement
+    expect(input.readOnly).toBe(false)
+    expect(input.value).toBe('my-own-code')
+    expect(onChanged).not.toHaveBeenCalled()
+  })
+
+  it('does not save an unchanged passcode, and Cancel goes back to the old value', async () => {
+    api.get.mockResolvedValue({ passcode: 'sesame-seed' })
+    mount({ compact: true })
+    await view()
+    await screen.findByDisplayValue('sesame-seed')
+    fireEvent.click(screen.getByRole('button', { name: 'share.passcodeChange' }))
+    expect((screen.getByRole('button', { name: 'common.save' }) as HTMLButtonElement).disabled).toBe(true)
+    // Editing starts in the field, so a keyboard user can type at once.
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'share.passcode' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'share.passcode' }), { target: { value: 'other-code' } })
+    fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }))
+    const shown = (await screen.findByDisplayValue('sesame-seed')) as HTMLInputElement
+    expect(shown.readOnly).toBe(true)
+    expect(api.patch).not.toHaveBeenCalled()
+  })
+
+  it('refuses a passcode that starts or ends with a space, which is lost when it is pasted on', async () => {
+    api.get.mockResolvedValue({ passcode: 'sesame-seed' })
+    mount({ compact: true })
+    await view()
+    await screen.findByDisplayValue('sesame-seed')
+    fireEvent.click(screen.getByRole('button', { name: 'share.passcodeChange' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'share.passcode' }), { target: { value: 'my-own-code ' } })
+    expect((screen.getByRole('button', { name: 'common.save' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('on an expired link whose passcode is gone, says to extend first rather than offering a set it cannot do', async () => {
+    const { ApiError } = await import('../api/client') as unknown as { ApiError: new (s: number, m: string, c?: string) => Error }
+    api.get.mockRejectedValue(new ApiError(409, 'gone', 'passcode_unrecoverable'))
+    mount({ row: row({ state: 'expired' }) })
+    await view()
+    expect(await screen.findByText('share.passcodeUnrecoverableExpired')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'share.passcodeSetNew' })).toBeNull()
+  })
 })

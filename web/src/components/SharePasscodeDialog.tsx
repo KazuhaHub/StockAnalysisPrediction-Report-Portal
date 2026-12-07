@@ -90,17 +90,19 @@ export default function SharePasscodeDialog({ id, admin, live, onChanged, onClos
     <Modal
       open={open}
       className="rp-share-passcode-modal"
-      title={t('share.viewPasscodeTitle')}
+      title={t(draft !== null ? 'share.passcodeChange' : 'share.viewPasscodeTitle')}
       onCancel={onClose}
       afterClose={onClosed}
       zIndex={ABOVE_POPOVER_Z}
       destroyOnHidden
       closable={!saving}
       maskClosable={!saving}
+      keyboard={!saving}
       footer={draft !== null ? (
         <Space>
           <Button disabled={saving} onClick={() => setDraft(null)}>{t('common.cancel')}</Button>
-          <Button type="primary" loading={saving} disabled={!passcodeValid(draft)} onClick={save}>{t('common.save')}</Button>
+          <Button type="primary" loading={saving}
+            disabled={!passcodeValid(draft) || (shown.kind === 'value' && draft === shown.passcode)} onClick={save}>{t('common.save')}</Button>
         </Space>
       ) : (
         <Space>
@@ -112,7 +114,7 @@ export default function SharePasscodeDialog({ id, admin, live, onChanged, onClos
       {draft !== null ? (
         <div>
           <Typography.Text type="secondary">{t('share.passcodeChangeHint')}</Typography.Text>
-          <PasscodeField value={draft} onChange={setDraft} disabled={saving} />
+          <PasscodeField value={draft} onChange={setDraft} disabled={saving} autoFocus />
         </div>
       ) : (
         <>
@@ -122,7 +124,8 @@ export default function SharePasscodeDialog({ id, admin, live, onChanged, onClos
               onCopy={() => copy(shown.passcode)} />
           )}
           {shown.kind === 'unrecoverable' && (
-            <Alert type="info" showIcon title={t('share.passcodeUnrecoverable')}
+            <Alert type="info" showIcon
+              title={t(live ? 'share.passcodeUnrecoverable' : 'share.passcodeUnrecoverableExpired')}
               action={live ? <Button size="small" onClick={startChange}>{t('share.passcodeSetNew')}</Button> : undefined} />
           )}
           {shown.kind === 'error' && <Alert type="error" showIcon title={shown.text} />}
