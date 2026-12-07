@@ -1,3 +1,4 @@
+import { launcherColumns } from '../lib/launcherGrid'
 import { useCrumbTailValue } from '../lib/crumbTail'
 import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Badge, Breadcrumb, Button, Divider, Dropdown, Grid, Layout, Popover, Segmented, Select, Space, theme } from 'antd'
@@ -473,17 +474,17 @@ function AppShell() {
               destroyOnHidden
               styles={{ container: { padding: 12, borderRadius: token.borderRadiusLG } }}
               content={
-                // The card grows with its tiles (see .rp-workbench-menu): a fixed width held three.
+                // At most three tiles per row; further tiles wrap, and the card is as wide as its columns (see .rp-workbench-menu).
                 <div
                   className="rp-workbench-menu"
                   role="menu"
                   aria-label={t('nav.workbench')}
-                  style={{ '--rp-workbench-cols': workbenchItems.length } as CSSProperties}
+                  style={{ '--rp-workbench-cols': launcherColumns(workbenchItems.length) } as CSSProperties}
                 >
                   <div className="rp-workbench-menu__title">{t('nav.workbench')}</div>
                   <div
                     className="rp-workbench-menu__grid"
-                    style={{ gridTemplateColumns: `repeat(${workbenchItems.length}, minmax(88px, 1fr))` }}
+                    style={{ gridTemplateColumns: `repeat(${launcherColumns(workbenchItems.length)}, minmax(88px, 1fr))` }}
                   >
                     {workbenchItems.map((item) => (
                       <Button

@@ -10,6 +10,7 @@ import type { McpClient } from '../lib/mcpClients'
 import { useMcpTokenSource, type McpTokenSource } from '../lib/useMcpTokenSource'
 import { notifyError } from '../lib/notify'
 import useFormDraft from '../pages/manage/useFormDraft'
+import CodeSnippet from './CodeSnippet'
 import LoadGate from './LoadGate'
 import McpTokenTable from './McpTokenTable'
 import ProofModal, { takeStepUpResume } from './StepUpModal'
@@ -240,8 +241,7 @@ function CreatedModal({ created, base, client, onClose }: { created: McpTokenCre
           {client && own ? (
             <>
               <Typography.Text strong>{t('mcp.me.setupFor', { name: client.name })}</Typography.Text>
-              <pre className="rp-code rp-code--nowrap">{own.text}</pre>
-              <Button size="small" icon={<CopyOutlined />} onClick={() => void copy(own.text)}>{t('mcp.me.copySnippet')}</Button>
+              <CodeSnippet label={t(`connect.snippet.${own.kind}`)} text={own.text} />
             </>
           ) : (
             !client && <Typography.Text type="secondary">{t('mcp.me.pickClient')}</Typography.Text>

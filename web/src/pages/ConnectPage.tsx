@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { Alert, App, Button, Collapse, Input, Space, Steps, Typography } from 'antd'
-import { CopyOutlined } from '@ant-design/icons'
+import { Alert, Collapse, Space, Steps, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
 import LoadGate from '../components/LoadGate'
 import McpTokensPanel from '../components/McpTokensPanel'
-import { copyText, mcpEndpoint } from '../lib/mcp'
+import CodeSnippet from '../components/CodeSnippet'
+import CopyField from '../components/CopyField'
+import { mcpEndpoint } from '../lib/mcp'
 import {
   MCP_CLIENTS,
   TOKEN_PLACEHOLDER,
@@ -80,39 +81,19 @@ export default function ConnectPage() {
 
 function AddressCard({ url }: { url: string }) {
   const { t } = useTranslation()
-  const { message } = App.useApp()
-  const copy = async () => {
-    if (await copyText(url)) message.success(t('mcp.me.copied'))
-    else message.warning(t('mcp.me.copyFailed'))
-  }
   return (
-    <section className="rp-connect-address" aria-labelledby="rp-connect-address">
-      <Typography.Text strong id="rp-connect-address">{t('connect.address')}</Typography.Text>
-      <Space.Compact style={{ width: '100%' }}>
-        <Input size="large" readOnly aria-labelledby="rp-connect-address" value={url} className="rp-mono" onFocus={(e) => e.currentTarget.select()} />
-        <Button size="large" type="primary" icon={<CopyOutlined />} onClick={() => void copy()}>{t('common.copy')}</Button>
-      </Space.Compact>
+    <section className="rp-connect-address">
+      <CopyField label={t('connect.address')} value={url} />
       <Typography.Text type="secondary">{t('connect.addressNote')}</Typography.Text>
       <Typography.Text type="secondary">{t('connect.whatItDoes')}</Typography.Text>
     </section>
   )
 }
 
-/** A block to paste, with its own copy button. */
+/** A block to paste: collapsed when it is long, with its own copy button. */
 function SnippetBlock({ snippet }: { snippet: McpSnippet }) {
   const { t } = useTranslation()
-  const { message } = App.useApp()
-  const copy = async () => {
-    if (await copyText(snippet.text)) message.success(t('mcp.me.copied'))
-    else message.warning(t('mcp.me.copyFailed'))
-  }
-  return (
-    <div className="rp-connect-snippet">
-      <Typography.Text type="secondary">{t(`connect.snippet.${snippet.kind}`)}</Typography.Text>
-      <pre className="rp-code rp-code--nowrap">{snippet.text}</pre>
-      <Button size="small" icon={<CopyOutlined />} onClick={() => void copy()}>{t('mcp.me.copySnippet')}</Button>
-    </div>
-  )
+  return <CodeSnippet label={t(`connect.snippet.${snippet.kind}`)} text={snippet.text} />
 }
 
 function Guide({ client, url }: { client: McpClient; url: string }) {
@@ -130,6 +111,9 @@ function Guide({ client, url }: { client: McpClient; url: string }) {
     <section className="rp-connect-guide" aria-labelledby="rp-connect-guide">
       <Typography.Title level={4} id="rp-connect-guide" style={{ margin: 0 }}>{t('connect.stepsTitle', { name: client.name })}</Typography.Title>
       {client.auth === 'token' && <Alert type="info" showIcon title={t('connect.tokenOnly', { name: client.name })} />}
+      {/* The bare address again, where the steps say to paste or fill it in: even a configuration that carries
+          the address does not help a form that asks for it on its own. */}
+      <CopyField label={t('connect.address')} value={url} size="middle" />
       {steps(client.steps)}
       {oauth && client.oauthSnippet && <SnippetBlock snippet={client.oauthSnippet(url)} />}
       {client.auth === 'token' && client.tokenSnippet && <SnippetBlock snippet={client.tokenSnippet(url, TOKEN_PLACEHOLDER)} />}

@@ -43,6 +43,12 @@ async function createToken() {
   fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
   await screen.findByLabelText('mcp.me.tokenValue')
 }
+/** The text of the code block on screen: long blocks start collapsed, so open them first. */
+const codeText = async () => {
+  document.querySelectorAll('.rp-code-collapse .ant-collapse-header').forEach((h) => fireEvent.click(h))
+  await waitFor(() => { if (!document.querySelector('pre.rp-code')) throw new Error('no code block') })
+  return document.querySelector('pre.rp-code')!.textContent!
+}
 const dialog = () => document.querySelector('.ant-modal') as HTMLElement
 const confirm = async (name: string) => {
   const popover = await waitFor(() => {
@@ -156,7 +162,7 @@ describe('McpTokensPanel', () => {
   it('shows the fields of Claude\'s custom connector form with the token as an Authorization: Bearer header', async () => {
     mountFor('claude')
     await createToken()
-    const text = document.querySelector('pre.rp-code')!.textContent!
+    const text = await codeText()
     expect(text).toContain(`API key: ${RAW}`)
     expect(text).toContain(`Send as: Authorization: Bearer ${RAW}`)
   })
@@ -175,7 +181,7 @@ describe('McpTokensPanel', () => {
     fireEvent.change(await proofInput(), { target: { value: 'pw' } })
     fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
     await screen.findByLabelText('mcp.me.tokenValue')
-    const text = document.querySelector('pre.rp-code')!.textContent!
+    const text = await codeText()
     expect(text).toContain('qwen mcp add --transport http report-portal')
     expect(text).toContain(`Bearer ${RAW}`)
   })
@@ -205,7 +211,7 @@ describe('McpTokensPanel', () => {
     expect((screen.getByLabelText('mcp.me.tokenValue') as HTMLInputElement).value).toBe(RAW)
     expect(screen.getByText('mcp.me.createdWarn')).toBeTruthy()
     // The header carries the token, the URL is this portal's own.
-    const claude = document.querySelector('pre.rp-code')!.textContent!
+    const claude = await codeText()
     expect(claude).toContain(`claude mcp add --transport http report-portal ${window.location.origin}/mcp`)
     expect(claude).toContain(`--header "Authorization: Bearer ${RAW}"`)
     // The list refreshed behind it, and carries only the prefix.
@@ -327,7 +333,7 @@ describe('McpTokensPanel with the portal address', () => {
   it('writes the client lines with the configured public URL, not the address in the browser bar', async () => {
     mountFor('claude-code')
     await createToken()
-    const claude = document.querySelector('pre.rp-code')!.textContent!
+    const claude = await codeText()
     expect(claude).toContain('https://portal.example.com/mcp')
     expect(claude).not.toContain(window.location.origin)
   })

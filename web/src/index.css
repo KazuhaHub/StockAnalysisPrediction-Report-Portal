@@ -1750,10 +1750,11 @@ body {
   color: var(--ant-color-error);
 }
 .rp-workbench-menu {
-  /* One 88px tile per destination plus the 4px gaps, and never narrower than the three-tile card.
-     88px is the width "verification" needs at 13px with room to spare. The tile count is set by
-     the component, so a fourth destination cannot overhang the card. */
-  width: max(276px, calc(var(--rp-workbench-cols, 3) * 92px - 4px));
+  /* One 88px tile per column plus the 4px gaps. 88px is the width "verification" needs at 13px with
+     room to spare. The column count is set by the component (launcherColumns: at most three, as many
+     as there are tiles below that), so tiles beyond a row wrap instead of widening the card. */
+  width: calc(var(--rp-workbench-cols, 3) * 92px - 4px);
+  min-width: 150px;
   max-width: calc(100vw - 40px);
 }
 .rp-workbench-menu__title {
@@ -3670,6 +3671,8 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 .rp-connect-step { white-space: normal; overflow-wrap: anywhere; font-weight: 400; }
 .rp-connect-snippet { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
 .rp-connect-snippet .rp-code { align-self: stretch; margin: 0; }
+.rp-copy-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rp-code-collapse .ant-collapse-header { align-items: center; }
 @media (prefers-reduced-motion: reduce) {
   .rp-connect-card { transition: none; }
 }

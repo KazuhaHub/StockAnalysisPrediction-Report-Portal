@@ -13,6 +13,12 @@ vi.mock('../auth', () => ({ useAuth: () => authMock }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string, o?: Record<string, unknown>) => (o ? `${k}:${JSON.stringify(o)}` : k) }) }))
 
 const list = { enabled: true, public_url: 'https://portal.example.com', policy: { access: 'read', max_days: 90, ou: 1 }, tokens: [] }
+/** The text of the code block on screen: long blocks start collapsed, so open them first. */
+const codeText = async () => {
+  document.querySelectorAll('.rp-code-collapse .ant-collapse-header').forEach((h) => fireEvent.click(h))
+  await waitFor(() => { if (!document.querySelector('pre.rp-code')) throw new Error('no code block') })
+  return document.querySelector('pre.rp-code')!.textContent!
+}
 const mount = () => render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><ConnectPage /></App></ConfigProvider></MemoryRouter>)
 
 describe('ConnectPage', () => {
@@ -49,11 +55,19 @@ describe('ConnectPage', () => {
     expect(screen.queryByText('connect.loadFailed')).toBeNull()
   })
 
+  it('shows the address again, with its own copy button, inside the chosen assistant\'s guide', async () => {
+    mount()
+    expect(await screen.findAllByDisplayValue('https://portal.example.com/mcp')).toHaveLength(1)
+    fireEvent.click(await screen.findByRole('radio', { name: /WorkBuddy/ }))
+    expect(screen.getAllByDisplayValue('https://portal.example.com/mcp')).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: /common\.copy/ })).toHaveLength(2)
+  })
+
   it('leads WorkBuddy with the configuration to paste and the sign-in step', async () => {
     mount()
     fireEvent.click(await screen.findByRole('radio', { name: /WorkBuddy/ }))
     expect(screen.getByText(/connect\.client\.workbuddy\.s3/)).toBeTruthy()
-    expect(document.querySelector('pre.rp-code')!.textContent).toContain('"type": "streamableHttp"')
+    expect(await codeText()).toContain('"type": "streamableHttp"')
     expect(screen.getAllByRole('link', { name: /connect\.docs/ }).map((a) => a.getAttribute('href'))).toContain('https://www.codebuddy.cn/docs/ide/User-guide/MCP')
   })
 
