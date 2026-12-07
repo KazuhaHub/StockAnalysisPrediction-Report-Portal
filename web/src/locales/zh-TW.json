@@ -4958,6 +4958,7 @@
   "connect.tokenOnly": "{{name}} 不能通過門戶頁面登入，需要使用個人令牌。",
   "connect.tokenSwitch": "無法在門戶頁面登入？改用個人令牌",
   "connect.tokenCreate": "建立個人令牌",
+  "connect.tokenFor": "新令牌的設定將按 {{name}} 產生；要換助手，請在「新增助手」中重新選擇。",
   "connect.tokenHeading": "使用個人令牌",
   "connect.tokenNeeded": "令牌相當於密碼：持有者在令牌到期或被你撤銷之前都能讀取你的研報。",
   "connect.tokenFilled": "建立令牌後，會再次顯示已填好令牌的配置，可直接複製。",

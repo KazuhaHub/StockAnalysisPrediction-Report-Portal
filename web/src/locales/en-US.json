@@ -4958,6 +4958,7 @@
   "connect.tokenOnly": "{{name}} cannot sign in through a portal page, so it uses a personal token.",
   "connect.tokenSwitch": "Can’t sign in on a portal page? Use a personal token",
   "connect.tokenCreate": "Create a personal token",
+  "connect.tokenFor": "A new token comes with the setup for {{name}}. To change the assistant, pick another under \"Add an assistant\".",
   "connect.tokenHeading": "Use a personal token",
   "connect.tokenNeeded": "A token works like a password: whoever holds it can read your reports until it expires or you revoke it.",
   "connect.tokenFilled": "When you create a token, this configuration is shown again with the token filled in, ready to copy.",

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
+import { useSearchParams } from 'react-router'
 import { Button, Tabs, Tag, Typography } from 'antd'
 import { ExportOutlined, KeyOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
@@ -35,11 +36,19 @@ export default function ConnectPage() {
   // One request for the whole page: the address, the guide and the token panel all read this one answer.
   const source = useMcpTokenSource()
   const { data, error, loading, reload } = source
-  // A chat app is chosen from the start, so the page never opens on an empty prompt.
-  const [selected, setSelected] = useState<string>(MCP_CLIENTS[0].id)
-  const [tab, setTab] = useState<TabKey>('add')
-
-  const client = MCP_CLIENTS.find((c) => c.id === selected) ?? MCP_CLIENTS[0]
+  // The chosen assistant and tab live in the address: a token creation that leaves for an identity provider
+  // returns to the same address, and the one-time dialog must show the assistant the reader had chosen. A chat
+  // app is chosen when the address names none, so the page never opens on an empty prompt.
+  const [params, setParams] = useSearchParams()
+  const client = MCP_CLIENTS.find((c) => c.id === params.get('client')) ?? MCP_CLIENTS[0]
+  const tab: TabKey = params.get('tab') === 'manage' ? 'manage' : 'add'
+  const go = (next: { client?: string; tab?: TabKey }) => {
+    const p = new URLSearchParams(params)
+    const id = next.client ?? client.id
+    if (id === MCP_CLIENTS[0].id) p.delete('client'); else p.set('client', id)
+    if ((next.tab ?? tab) === 'manage') p.set('tab', 'manage'); else p.delete('tab')
+    setParams(p, { replace: true })
+  }
   const url = mcpEndpoint(data?.public_url)
 
   return (
@@ -51,15 +60,15 @@ export default function ConnectPage() {
       <LoadGate loading={loading} error={error} onRetry={() => void reload()} minHeight={200} title={t('connect.loadFailed')}>
         <Tabs
           activeKey={tab}
-          onChange={(k) => setTab(k as TabKey)}
+          onChange={(k) => go({ tab: k as TabKey })}
           items={[
             {
               key: 'add',
               label: t('connect.tab.add'),
               children: (
                 <div className="rp-connect-add">
-                  <Picker selected={client.id} onSelect={setSelected} />
-                  <Guide key={client.id} client={client} url={url} onCreateToken={() => setTab('manage')} />
+                  <Picker selected={client.id} onSelect={(id) => go({ client: id })} />
+                  <Guide key={client.id} client={client} url={url} onCreateToken={() => go({ tab: 'manage' })} />
                 </div>
               ),
             },
@@ -69,7 +78,14 @@ export default function ConnectPage() {
               // Rendered while hidden: the panel resumes a token creation interrupted by a sign-in round trip,
               // and a new token's dialog must be able to open from either tab.
               forceRender: true,
-              children: <McpTokensPanel client={client} source={source} />,
+              children: (
+                <div className="rp-connect-add">
+                  <Typography.Text type="secondary" className="rp-connect-token-for">
+                    <ClientIcon id={client.id} />{t('connect.tokenFor', { name: client.name })}
+                  </Typography.Text>
+                  <McpTokensPanel client={client} source={source} />
+                </div>
+              ),
             },
           ]}
         />
@@ -78,28 +94,49 @@ export default function ConnectPage() {
   )
 }
 
-/** The assistants as one compact row of choices per group; developer tools sit under their own label. */
+/**
+ * The assistants as one compact row of choices per group; developer tools sit under their own label. Each
+ * group is a radio group in the WAI-ARIA sense: one tab stop (the chosen chip, or the first), arrow keys move
+ * the choice.
+ */
 function Picker({ selected, onSelect }: { selected: string; onSelect: (id: string) => void }) {
   const { t } = useTranslation()
+  const refs = useRef(new Map<string, HTMLButtonElement>())
+  const onKey = (e: KeyboardEvent, ids: string[], i: number) => {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+    if (!step) return
+    e.preventDefault()
+    const id = ids[(i + step + ids.length) % ids.length]
+    onSelect(id)
+    refs.current.get(id)?.focus()
+  }
   return (
     <div className="rp-connect-picker">
-      {GROUPS.map((group) => (
-        <div key={group} className="rp-connect-picker__group">
-          <Typography.Text type="secondary" className="rp-connect-picker__label">{t(`connect.group.${group}`)}</Typography.Text>
-          <div className="rp-connect-chips" role="radiogroup" aria-label={t(`connect.group.${group}`)}>
-            {MCP_CLIENTS.filter((c) => c.group === group).map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                role="radio"
-                aria-checked={c.id === selected}
-                className={c.id === selected ? 'rp-connect-chip rp-connect-chip--on' : 'rp-connect-chip'}
-                onClick={() => onSelect(c.id)}
-              ><ClientIcon id={c.id} />{c.name}</button>
-            ))}
+      {GROUPS.map((group) => {
+        const items = MCP_CLIENTS.filter((c) => c.group === group)
+        const ids = items.map((c) => c.id)
+        const stop = ids.includes(selected) ? selected : ids[0]
+        return (
+          <div key={group} className="rp-connect-picker__group">
+            <Typography.Text type="secondary" className="rp-connect-picker__label">{t(`connect.group.${group}`)}</Typography.Text>
+            <div className="rp-connect-chips" role="radiogroup" aria-label={t(`connect.group.${group}`)}>
+              {items.map((c, i) => (
+                <button
+                  key={c.id}
+                  ref={(el) => { if (el) refs.current.set(c.id, el); else refs.current.delete(c.id) }}
+                  type="button"
+                  role="radio"
+                  aria-checked={c.id === selected}
+                  tabIndex={c.id === stop ? 0 : -1}
+                  className={c.id === selected ? 'rp-connect-chip rp-connect-chip--on' : 'rp-connect-chip'}
+                  onClick={() => onSelect(c.id)}
+                  onKeyDown={(e) => onKey(e, ids, i)}
+                ><ClientIcon id={c.id} />{c.name}</button>
+              ))}
+            </div>
           </div>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }

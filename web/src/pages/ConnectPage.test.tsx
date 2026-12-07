@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import ConnectPage from './ConnectPage'
 
 const { apiMock, authMock } = vi.hoisted(() => ({
@@ -19,7 +19,9 @@ const codeText = async () => {
   await waitFor(() => { if (!document.querySelector('pre.rp-code')) throw new Error('no code block') })
   return document.querySelector('pre.rp-code')!.textContent!
 }
-const mount = () => render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><ConnectPage /></App></ConfigProvider></MemoryRouter>)
+/** Shows the current query string, so a test can see what the address keeps. */
+function Where() { return <output data-testid="where">{useLocation().search}</output> }
+const mount = (at = '/connect') => render(<MemoryRouter initialEntries={[at]}><ConfigProvider theme={{ token: { motion: false } }}><App><ConnectPage /><Where /></App></ConfigProvider></MemoryRouter>)
 
 describe('ConnectPage', () => {
   beforeEach(() => { apiMock.get.mockReset().mockResolvedValue(list) })
@@ -152,5 +154,36 @@ describe('ConnectPage', () => {
     const link = screen.getByRole('link', { name: /connect\.docs/ })
     expect(link.getAttribute('href')).toMatch(/^https:\/\/support\.claude\.com\//)
     expect(within(link.parentElement as HTMLElement).getByText(/connect\.docs/)).toBeTruthy()
+  })
+  it('keeps the chosen assistant and tab in the address, so a sign-in round trip returns to them', async () => {
+    mount('/connect?client=cline&tab=manage')
+    expect((await screen.findByRole('tab', { name: 'connect.tab.manage' })).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('tab', { name: 'connect.tab.add' }))
+    expect((await screen.findByRole('radio', { name: /Cline/ })).getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('radio', { name: /WorkBuddy/ }))
+    expect(screen.getByTestId('where').textContent).toBe('?client=workbuddy')
+  })
+
+  it('ignores an unknown assistant in the address', async () => {
+    mount('/connect?client=nope')
+    expect((await screen.findByRole('radio', { name: /^Claude$/ })).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('says on the tokens tab which assistant a new token is set up for', async () => {
+    mount('/connect?client=trae&tab=manage')
+    expect(await screen.findByText('connect.tokenFor:{"name":"Trae"}')).toBeTruthy()
+  })
+
+  it('moves the choice with the arrow keys, with one tab stop per group', async () => {
+    mount()
+    const claude = await screen.findByRole('radio', { name: /^Claude$/ })
+    expect(claude.getAttribute('tabindex')).toBe('0')
+    expect(screen.getByRole('radio', { name: /ChatGPT/ }).getAttribute('tabindex')).toBe('-1')
+    fireEvent.keyDown(claude, { key: 'ArrowRight' })
+    const next = screen.getByRole('radio', { name: /ChatGPT/ })
+    expect(next.getAttribute('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(next)
+    fireEvent.keyDown(next, { key: 'ArrowLeft' })
+    expect(screen.getByRole('radio', { name: /^Claude$/ }).getAttribute('aria-checked')).toBe('true')
   })
 })

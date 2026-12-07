@@ -3704,6 +3704,7 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 .rp-connect-icon svg { display: block; }
 /* The token path inside the card: a titled part under a divider, not a box within the box. */
 .rp-connect-token { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; border-top: 1px dashed var(--ant-color-border-secondary); }
+.rp-connect-token-for { display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 575px) {
   .rp-connect-picker__group { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .rp-connect-guide { padding: 16px; }
