@@ -684,32 +684,49 @@ func (s *Store) DeleteFinishedJobs() int {
 // is dispatching it); a running job is asked to stop and its workers observe the
 // 'cancelling' status via Cancelled().
 func (s *Store) CancelBatchJob(jobID int64) error {
+	_, err := s.CancelBatchJobChanged(jobID)
+	return err
+}
+
+// CancelBatchJobChanged is CancelBatchJob that also says whether this call moved the job: false when it
+// had already finished or was already being cancelled, so a caller can skip the audit row and not claim
+// a cancellation it did not make.
+func (s *Store) CancelBatchJobChanged(jobID int64) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 	e := migExec{s: s, ex: tx}
 	res, err := e.exec("UPDATE batch_jobs SET status='cancelled', finished_at=? WHERE id=? AND status='queued'", nowStr(), jobID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return err
+		return false, err
 	}
-	if n == 1 {
+	changed := n == 1
+	if changed {
 		j, err := scanBatchJob(e.queryRow(`SELECT `+batchJobCols+` `+batchJobFrom+` WHERE b.id=?`, jobID).Scan)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err := recordJobNotificationOccurrence(e, j); err != nil {
-			return err
+			return false, err
 		}
-	} else if _, err := e.exec("UPDATE batch_jobs SET status='cancelling' WHERE id=? AND status='running'", jobID); err != nil {
-		return err
+	} else {
+		res, err := e.exec("UPDATE batch_jobs SET status='cancelling' WHERE id=? AND status='running'", jobID)
+		if err != nil {
+			return false, err
+		}
+		m, err := res.RowsAffected()
+		if err != nil {
+			return false, err
+		}
+		changed = m == 1
 	}
-	return tx.Commit()
+	return changed, tx.Commit()
 }
 
 // RequeueItems moves finished items of the given statuses back to queued and marks
@@ -847,6 +864,14 @@ func (s *Store) ListOwnTaskJobs(owner string, termLimit int) []BatchJob {
 	jobs := s.queryBatchJobs(`WHERE b.status IN ('queued','running','cancelling') AND b.created_by=? ORDER BY b.id DESC`, owner)
 	return append(jobs, s.queryBatchJobs(`WHERE b.status IN ('finished','cancelled','expired') AND b.created_by=?
 		ORDER BY COALESCE(NULLIF(b.finished_at,''), b.created_at) DESC, b.id DESC LIMIT ?`, owner, termLimit)...)
+}
+
+// ListOwnJobsPage pages one user's own jobs, newest first, with their total (MCP list_my_runs, ADR 0050).
+// Unlike ListOwnTaskJobs it is a plain offset page over every state, so a client can walk the history.
+func (s *Store) ListOwnJobsPage(owner string, limit, offset int) ([]BatchJob, int) {
+	var total int
+	s.queryRow(`SELECT COUNT(*) FROM batch_jobs WHERE created_by=?`, owner).Scan(&total)
+	return s.queryBatchJobs(`WHERE b.created_by=? ORDER BY b.id DESC LIMIT ? OFFSET ?`, owner, limit, offset), total
 }
 
 // listQueueJobs backs both forms; a non-empty owner restricts every query to that creator.

@@ -472,6 +472,7 @@
   "audit.v.surface.run": "页面发起",
   "audit.v.via.admin": "由管理员",
   "audit.v.via.api": "经 API",
+  "audit.v.via.mcp": "经 MCP",
   "audit.v.via.oidc": "经 OIDC",
   "audit.v.via.saml": "经 SAML",
   "audit.v.visibility.all": "全部",

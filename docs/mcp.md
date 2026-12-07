@@ -1,13 +1,14 @@
 # Using the portal from an MCP client
 
 The portal can act as a Model Context Protocol server, so an assistant such as Claude Code or Cursor
-can search and read the research reports an account is allowed to read. The design and its reasoning
+can search and read the research reports an account is allowed to read and, for an account that may run
+analyses, start and follow them. The design and its reasoning
 are in [ADR 0050](adr/0050-mcp-server.md). This page covers setup.
 
 ## What it offers
 
 `POST /mcp` speaks Streamable HTTP in stateless mode and answers with a single JSON body. There is no
-session and no event stream. It exposes five read-only tools:
+session and no event stream. It exposes five read-only tools to every token:
 
 | Tool | Purpose |
 |---|---|
@@ -25,6 +26,54 @@ Everything below is also available in the web UI: administrators use **Accounts 
 (`/manage/mcp`) for the switch, the unit policy and every account's tokens, and each account creates its
 own tokens under **My account, MCP tokens**. The new token and the lines to paste into Claude Code or
 Cursor are shown once, when it is created.
+
+## Running analyses
+
+Five more tools are listed to an account whose token has the `account` level and whose role holds the
+`run_batch` permission, which is what the portal's Run analysis button needs. Whether the unit has the batch
+console app open does not matter. A tool the account cannot use is absent from the tool list, not listed and
+then refused. They call the same functions as the portal's run dialog and "My tasks" tray, so every rule of
+the browser applies: the unit's run window, active-run cap, workflow allow-list, run quota (per the
+configured period) and urgent tickets. Only workflows that can serve a run or batch are offered: an
+agent-chat app is never listed, and a workflow whose surfaces allow only a single run refuses a call with
+several rows.
+
+| Tool | Purpose |
+|---|---|
+| `list_run_targets` | The workflows the account may run, each with its inputs, plus the run quota and urgent-ticket balance |
+| `start_run` | Submit one run (one row) or a batch (up to 50 rows); returns at once with the run id and queue position |
+| `get_run` | A run's state, queue position, errors and, when it is done, the reports it produced that the account may read |
+| `list_my_runs` | The account's own runs, newest first, in pages |
+| `cancel_run` | Cancel one of the account's own queued, scheduled or running runs |
+
+`start_run` takes `target_id`, `rows` (one object per run, keyed by the workflow's input keys), and optionally
+`priority` (`normal`, `urgent` or `idle`), `run_at` (an RFC 3339 time to start no earlier than),
+`max_retries` and `concurrency`. A call carries at most 50 rows, 8000 bytes (UTF-8, not characters) per
+value and 64 KiB of request body in all. It checks the rows against the workflow's declared inputs first (known keys,
+required inputs filled, a select's value among its choices); a workflow that needs a file cannot be run
+through MCP. Asking for `urgent` spends an urgent ticket as in the dialog; when none is left, or the urgent
+lane is off, or the unit does not allow urgent runs, the run is queued at its normal priority and the answer
+says so.
+
+`start_run` is not idempotent. If the answer to a call never arrived (a timeout, a dropped connection), look
+at `list_my_runs` before calling it again: repeating it submits the run twice and spends the run quota twice.
+
+A run takes minutes, longer than a client holds a request open, so the tool never waits. Ask again with
+`get_run` after about `poll_after_seconds` until `done` is true; the answer then lists the ids and titles of
+the reports the run produced, and `get_report` reads them. The link from a run to its reports is
+best-effort: a report belongs to a run when it was published under the run's Dify run identifier, which the
+portal cannot verify a workflow does (a chat-mode run has none), and ingesting the same report again
+overwrites that label. A report the account cannot read is left out. When a finished run lists nothing,
+`get_run` says the reports could not be linked; use `search_reports` with the symbol and date. The
+portal also notifies the account in the portal when the run finishes, exactly as for a run started in the
+browser. The server does not use the protocol's task mechanism, because the SDK the portal pins does not
+implement it, and it takes no callback URL (a system that must be called back uses the `batch.job.finished`
+webhook).
+
+A run started through MCP is recorded as `run.submit` in the audit log with the same fields as a browser
+submit plus `via: "mcp"` and the `token_id` of the credential; `cancel_run` records `run.cancel` the same
+way. Only the account's own runs can be read or cancelled through MCP, an administrator's included; another
+account's run answers "not found".
 
 ## Enable it
 
@@ -86,7 +135,7 @@ Cursor (`~/.cursor/mcp.json`):
 
 ## Limits
 
-Each token may make 120 calls a minute (a built-in value), on top of the per-source request ceiling the
+Each token may make 120 calls a minute, run tools included (a built-in value), on top of the per-source request ceiling the
 machine API has. A browser page on another origin is refused with 403: the endpoint is for clients that
 send the header themselves. `last used` on a token is updated at most once a minute.
 

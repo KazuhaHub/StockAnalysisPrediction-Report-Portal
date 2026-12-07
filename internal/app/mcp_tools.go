@@ -27,6 +27,9 @@ import (
 type mcpTool struct {
 	name     string
 	minLevel string
+	// needsRun gates a run tool (ADR 0050, phase 2) on what the browser's Run analysis button needs: the
+	// role's run_batch permission. A tool that fails it is not listed.
+	needsRun bool
 	register func(*mcp.Server, *mcpCaller)
 }
 
@@ -44,32 +47,36 @@ const (
 var errMCPNotFound = errors.New("not found")
 
 func (s *Server) mcpTools() []mcpTool {
+	return append(s.mcpReadTools(), s.mcpRunTools()...)
+}
+
+func (s *Server) mcpReadTools() []mcpTool {
 	return []mcpTool{
-		{"search_reports", mcpLevelRead, func(srv *mcp.Server, c *mcpCaller) {
+		{name: "search_reports", minLevel: mcpLevelRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "search_reports", Title: "Search reports",
 				Description: "Search the research library for reports matching a stock code, keyword, report type, category or " +
 					"date range, newest first. Returns titles and ids only, never the text: call get_report with an id to read one. " +
 					"At least one filter is required.",
 				InputSchema: mcpSearchSchema(), Annotations: mcpReadOnly()}, s.mcpSearchReports(c))
 		}},
-		{"get_report", mcpLevelRead, func(srv *mcp.Server, c *mcpCaller) {
+		{name: "get_report", minLevel: mcpLevelRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "get_report", Title: "Read a report",
 				Description: "Read one report's Markdown text by id (from search_reports or stock_timeline). Long reports come in " +
 					"pages: when next_cursor is present, call again with that cursor to get the next page.",
 				InputSchema: mcpGetReportSchema(), Annotations: mcpReadOnly()}, s.mcpGetReport(c))
 		}},
-		{"stock_timeline", mcpLevelRead, func(srv *mcp.Server, c *mcpCaller) {
+		{name: "stock_timeline", minLevel: mcpLevelRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "stock_timeline", Title: "A stock's report timeline",
 				Description: "List the dates on which one stock has reports, newest first, with the type, version and id of each report.",
 				InputSchema: mcpTimelineSchema(), Annotations: mcpReadOnly()}, s.mcpStockTimeline(c))
 		}},
-		{"find_symbol", mcpLevelRead, func(srv *mcp.Server, c *mcpCaller) {
+		{name: "find_symbol", minLevel: mcpLevelRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "find_symbol", Title: "Find a stock",
 				Description: "Find stocks that have reports, by part of the code or of the company name. Returns code, name, " +
 					"report count and the latest report date.",
 				InputSchema: mcpFindSymbolSchema(), Annotations: mcpReadOnly()}, s.mcpFindSymbol(c))
 		}},
-		{"now", mcpLevelRead, func(srv *mcp.Server, c *mcpCaller) {
+		{name: "now", minLevel: mcpLevelRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "now", Title: "The portal's clock",
 				Description: "The portal's current time: the UTC instant and the civil date in the portal's business timezone. " +
 					"Use it to resolve 'today' before searching by date.",

@@ -115,7 +115,11 @@ func msFromLocal(ts string) int64 {
 }
 
 func (s *Server) myRunTasks(user string, limit int) []taskJSON {
-	jobs := s.st.ListOwnTaskJobs(user, limit)
+	return s.runTaskJSONs(user, s.st.ListOwnTaskJobs(user, limit))
+}
+
+// runTaskJSONs shapes a user's own jobs as tasks, the form the tray and the MCP list_my_runs tool share.
+func (s *Server) runTaskJSONs(user string, jobs []BatchJob) []taskJSON {
 	if len(jobs) == 0 {
 		return nil
 	}

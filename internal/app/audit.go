@@ -657,6 +657,10 @@ type runSubmitAudit struct {
 	Notify     bool
 	RunAt      string
 	Preset     string
+	// Via and TokenID name the credential when the submission came through an account token (MCP), so
+	// "who ran this, and through what" stays answerable; a browser submit leaves both empty.
+	Via     string
+	TokenID int64
 }
 
 // Bounds for the inputs recorded with a run. An agent run carries its whole prompt, so an
@@ -817,6 +821,10 @@ func runSubmitDetail(a runSubmitAudit) string {
 	}
 	if a.Preset != "" {
 		d["preset"] = a.Preset
+	}
+	if a.Via != "" {
+		d["via"] = a.Via
+		d["token_id"] = a.TokenID
 	}
 	// The first row stands for the submission: a single run has exactly one, and for a CSV batch
 	// it says what kind of thing was sent alongside the count that says how much of it.

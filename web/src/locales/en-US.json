@@ -472,6 +472,7 @@
   "audit.v.surface.run": "From the run page",
   "audit.v.via.admin": "By an administrator",
   "audit.v.via.api": "Via API",
+  "audit.v.via.mcp": "Via MCP",
   "audit.v.via.oidc": "Via OIDC",
   "audit.v.via.saml": "Via SAML",
   "audit.v.visibility.all": "Every report",

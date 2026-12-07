@@ -472,6 +472,7 @@
   "audit.v.surface.run": "頁面發起",
   "audit.v.via.admin": "由管理員",
   "audit.v.via.api": "經 API",
+  "audit.v.via.mcp": "經 MCP",
   "audit.v.via.oidc": "經 OIDC",
   "audit.v.via.saml": "經 SAML",
   "audit.v.visibility.all": "全部",
