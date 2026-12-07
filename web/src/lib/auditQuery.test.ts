@@ -101,11 +101,14 @@ describe('auditSourceOf', () => {
     },
   )
 
-  // The page seeds no actor condition from ?actor=, so that parameter points at nothing and does not
-  // count as a link to specific rows.
-  it('does not treat ?actor= as a link to specific rows', () => {
-    expect(of('actor=alice')).toBe('people')
-  })
+  // Every parameter the page seeds a filter from points at specific rows, so it opens on All.
+  it.each(['actor=alice', 'ip=1.2.3.4', 'q=login', 'not_action=x.y', 'not_actor=alice', 'not_ip=1.2.3.4', 'not_target_id=7'])(
+    'opens a link that carries %s on all sources',
+    (qs) => {
+      expect(of(qs)).toBe('all')
+      expect(of(`${qs}&source=people`)).toBe('people')
+    },
+  )
 
   it('falls back to the default on a source it does not know', () => {
     expect(of('source=bots')).toBe('people')

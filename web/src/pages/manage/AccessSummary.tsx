@@ -50,8 +50,9 @@ export default function AccessSummary({ username, role, primaryGroup }: { userna
     return () => { live = false; clearTimeout(timer) }
   }, [username, role, primaryGroup])
 
-  if (failed) return <Alert type="warning" showIcon title={t('access.loadFailed')} />
-  if (!view) return <Card size="small" title={t('access.title')}><Spin size="small" /></Card>
+  // Every state sits in the same card, so the overview's grid keeps its two columns whatever the answer is.
+  if (failed) return <Card size="small" title={t('access.title')} className="rp-access-summary"><Alert type="warning" showIcon title={t('access.loadFailed')} /></Card>
+  if (!view) return <Card size="small" title={t('access.title')} className="rp-access-summary"><Spin size="small" /></Card>
 
   const yesNo = (v: boolean) => (v ? t('access.yes') : t('access.no'))
   const read = view.read

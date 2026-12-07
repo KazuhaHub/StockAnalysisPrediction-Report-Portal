@@ -21,19 +21,22 @@ import { useNarrow } from '../../lib/useNarrow'
 import { useLoadFailure } from '../../lib/useOnReconnect'
 import { notifyError } from '../../lib/notify'
 import AccessSummary from './AccessSummary'
-import AccountAuditPanel from './AccountAuditPanel'
+import AccountAuditPanel, { ACCOUNT_AUDIT_PREFIX } from './AccountAuditPanel'
+import { auditUrlKeys } from '../../lib/auditUrlState'
 import ResetPasswordModal from './ResetPasswordModal'
 import SettingsSaveBar from './SettingsSaveBar'
 import useSettingsDraft from './useSettingsDraft'
 import { ROLE_COLOR, accountStatus, ouPath } from './userMeta'
 
-// One account's page: who it is and what it may do (Overview), how it signs in (Security) and what it
-// and others did to it (Audit). It replaced the edit dialog on the Users list, which had outgrown a
+// One account's page: who it is and what it may do (Overview), how it signs in (Sign-in), where it is signed
+// in (Sessions), its tokens (MCP and API) and what it and others did to it (Audit). It replaced the edit dialog on the Users list, which had outgrown a
 // dialog. The profile is a draft saved from the save bar; the tab and the draft are kept apart, so
 // switching tabs neither asks nor loses what was typed, and only leaving the page does.
 
-const TABS = ['overview', 'security', 'audit'] as const
+const TABS = ['overview', 'signin', 'sessions', 'mcp', 'audit'] as const
 type Tab = (typeof TABS)[number]
+// Links to the page from before the Security tab was split keep working: they land on the sign-in tab.
+const LEGACY_TABS: Record<string, Tab> = { security: 'signin' }
 
 interface Profile {
   display_name: string
@@ -165,10 +168,13 @@ export default function UserDetailPage() {
     } catch (e) { notifyError(errText(e, t)) }
   }
 
-  const tab: Tab = (TABS as readonly string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as Tab) : 'overview'
+  const rawTab = params.get('tab') ?? ''
+  const tab: Tab = (TABS as readonly string[]).includes(rawTab) ? (rawTab as Tab) : (LEGACY_TABS[rawTab] ?? 'overview')
   const changeTab = (key: string) => setParams((prev) => {
     const next = new URLSearchParams(prev)
     if (key === 'overview') next.delete('tab'); else next.set('tab', key)
+    // The audit filters belong to the audit tab: leaving it leaves them behind.
+    if (key !== 'audit') auditUrlKeys(ACCOUNT_AUDIT_PREFIX).forEach((k) => next.delete(k))
     return next
   })
 
@@ -264,9 +270,9 @@ export default function UserDetailPage() {
                 children: (
                   <div className="rp-user-detail__overview">
                     <Card title={t('userDetail.profile')}>
-                      <Form layout="vertical" component="div">
+                      <Form layout="vertical" component="div" className="rp-user-detail__fields">
                         <Form.Item label={t('users.username')} htmlFor="ud-username">
-                          <Input id="ud-username" value={u.username} disabled />
+                          <Typography.Text id="ud-username" className="rp-user-detail__static" copyable={{ text: u.username }}>{u.username}</Typography.Text>
                         </Form.Item>
                         <Form.Item label={t('users.displayName')} htmlFor="ud-display">
                           <Input id="ud-display" autoComplete="off" value={draft.value.display_name} onChange={(e) => draft.patch({ display_name: e.target.value })} />
@@ -303,8 +309,8 @@ export default function UserDetailPage() {
                 ),
               },
               {
-                key: 'security',
-                label: t('userDetail.tabSecurity'),
+                key: 'signin',
+                label: t('userDetail.tabSignin'),
                 children: (
                   <Space orientation="vertical" size={16} style={{ width: '100%' }}>
                     <Card title={t('userDetail.identityTitle')}>
@@ -333,11 +339,27 @@ export default function UserDetailPage() {
                       )}
                     </Card>
                     <AccountFactorsPanel account={u.username} />
+                  </Space>
+                ),
+              },
+              {
+                key: 'sessions',
+                label: t('userDetail.tabSessions'),
+                children: (
+                  <Space orientation="vertical" size={16} style={{ width: '100%' }}>
                     <AccountSessionsPanel account={u.username} />
-                    <McpAccountAccessPanel account={u.username} />
                     <Card title={t('userDetail.loginHistory')}>
                       <LoginActivityPanel account={u.username} />
                     </Card>
+                  </Space>
+                ),
+              },
+              {
+                key: 'mcp',
+                label: t('userDetail.tabMcp'),
+                children: (
+                  <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+                    <McpAccountAccessPanel account={u.username} />
                   </Space>
                 ),
               },
@@ -345,7 +367,7 @@ export default function UserDetailPage() {
             ]}
           />
 
-          <SettingsSaveBar dirty={draft.dirty} saving={saving} onSave={() => void save()} onDiscard={() => { draft.discard(); setEmailShown(false) }} ignoreQuery={['tab']} />
+          <SettingsSaveBar dirty={draft.dirty} saving={saving} onSave={() => void save()} onDiscard={() => { draft.discard(); setEmailShown(false) }} ignoreQuery={['tab', ...auditUrlKeys(ACCOUNT_AUDIT_PREFIX)]} />
           <ResetPasswordModal username={pwOpen ? u.username : null} onClose={() => setPwOpen(false)} />
         </>
       )}
