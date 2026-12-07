@@ -163,7 +163,7 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 	}
 	tok := AccountToken{Username: user, Name: name, Kind: mcpKindPersonal, Prefix: prefix, Level: level,
 		CreatedAt: mcpInstant(now), ExpiresAt: expiresAt}
-	id, err := s.st.CreateAccountTokenCapped(tok, hash, now, mcpLiveTokensMax)
+	id, err := s.st.CreateAccountTokenCapped(tok, hash, now, mcpLiveTokensMax, pol.MaxDays)
 	if errors.Is(err, errMCPTokenCap) {
 		mcpRefusal(w, http.StatusConflict, "mcp_too_many_tokens")
 		return
@@ -332,6 +332,7 @@ func (s *Server) apiAdminMCPTokens(w http.ResponseWriter, r *http.Request, _ str
 		f.OUs = sub
 		f.UnassignedToo = ou == snap.graph.defaultID // accounts in no unit sit in the Default OU
 	}
+	f.Policy = &snap
 	rows, total, err := s.st.ListAllAccountTokens(f)
 	if err != nil {
 		log.Printf("admin mcp token list: %v", err)
@@ -405,9 +406,15 @@ func mcpPolicyEntries(snap ouPolicySnapshot, counts map[int64]int) []mcpPolicyEn
 
 // liveAccountTokenCountsByOU counts credentials that are neither revoked nor expired, by the OU their
 // account is assigned to (0 is no unit).
-func (s *Store) liveAccountTokenCountsByOU(now time.Time) (map[int64]int, error) {
-	rows, err := s.query(`SELECT COALESCE(u.group_id,0),COUNT(*) FROM account_tokens t JOIN users u ON u.username=t.username
-		WHERE t.revoked_at IS NULL AND t.expires_at>? GROUP BY COALESCE(u.group_id,0)`, mcpInstant(now))
+func (s *Store) liveAccountTokenCountsByOU(snap ouPolicySnapshot, now time.Time) (map[int64]int, error) {
+	q := `SELECT COALESCE(u.group_id,0),COUNT(*) FROM account_tokens t JOIN users u ON u.username=t.username
+		WHERE t.revoked_at IS NULL AND t.expires_at>?`
+	args := []any{mcpInstant(now)}
+	if clamped, cargs := mcpClampedSQL(snap, now); clamped != "" {
+		q += ` AND NOT ` + clamped
+		args = append(args, cargs...)
+	}
+	rows, err := s.query(q+` GROUP BY COALESCE(u.group_id,0)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -431,7 +438,7 @@ func (s *Server) apiAdminMCPPolicy(w http.ResponseWriter, _ *http.Request, _ str
 		jsonError(w, http.StatusInternalServerError, "database error")
 		return
 	}
-	counts, err := s.st.liveAccountTokenCountsByOU(time.Now())
+	counts, err := s.st.liveAccountTokenCountsByOU(snap, time.Now())
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, "database error")
 		return
@@ -597,7 +604,7 @@ func (s *Server) apiAdminMCPPolicySave(w http.ResponseWriter, r *http.Request, u
 		a.detail["descendants_changed"] = mcpChangedDescendants(before, after, ou, a.field)
 		s.recordChange(r, user, AuditGroupChange, "group", itoa64(ou), a.detail)
 	}
-	counts, _ := s.st.liveAccountTokenCountsByOU(time.Now())
+	counts, _ := s.st.liveAccountTokenCountsByOU(after, time.Now())
 	for _, e := range mcpPolicyEntries(after, counts) {
 		if e.ID == ou {
 			writeJSON(w, map[string]any{"group": e, "ceiling_days": mcpTokenMaxDaysCeiling, "no_limit": mcpTokenNoLimit})

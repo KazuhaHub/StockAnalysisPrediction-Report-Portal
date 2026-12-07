@@ -139,3 +139,84 @@ func TestMeCarriesMCPAvailability(t *testing.T) {
 		}
 	})
 }
+
+// Every place that decides "live" follows the clamp: the 20-token cap, the live count, the administrator's
+// active filter and the per-unit counts all agree with authentication.
+func TestMCPClampedTokensAreNotLiveAnywhere(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		e.setUnit(mcpLevelRead, 0)
+		for i := 0; i < mcpLiveTokensMax; i++ {
+			wantCode(t, e.create("alice", fmt.Sprintf(`{"name":"p%d","level":"read","never":true}`, i)), 200, "")
+		}
+		wantCode(t, e.create("alice", `{"name":"over","level":"read","never":true}`), 409, "mcp_too_many_tokens")
+		// Every token is 40 days old; a 30-day bound ends them all, though none has reached its expires_at.
+		mustExec(t, e.s.st, `UPDATE account_tokens SET created_at=? WHERE username='alice'`, mcpInstant(time.Now().Add(-40*24*time.Hour)))
+		e.setUnit(mcpLevelRead, 30)
+		if n, err := e.s.st.CountLiveAccountTokens("alice", time.Now(), 30); err != nil || n != 0 {
+			t.Fatalf("live count under the bound = %d, %v, want 0", n, err)
+		}
+		if n, _ := e.s.st.CountLiveAccountTokens("alice", time.Now(), 0); n != mcpLiveTokensMax {
+			t.Fatalf("live count with no bound = %d, want %d", n, mcpLiveTokensMax)
+		}
+		wantCode(t, e.create("alice", `{"name":"fresh","level":"read","days":5}`), 200, "")
+
+		active := decodeMap(t, e.do("admin", "GET", "/api/admin/mcp/tokens?active=1", ""))
+		if total := active["total"].(float64); total != 1 {
+			t.Fatalf("active filter total = %v, want only the fresh token", total)
+		}
+		all := decodeMap(t, e.do("admin", "GET", "/api/admin/mcp/tokens", ""))
+		if total := all["total"].(float64); total != mcpLiveTokensMax+1 {
+			t.Fatalf("unfiltered total = %v", total)
+		}
+		pol := decodeMap(t, e.do("admin", "GET", "/api/admin/mcp/policy", ""))
+		var live float64 = -1
+		for _, g := range pol["groups"].([]any) {
+			if m := g.(map[string]any); int64(m["id"].(float64)) == e.ou {
+				live = m["live_tokens"].(float64)
+			}
+		}
+		if live != 1 {
+			t.Fatalf("unit live count = %v, want 1", live)
+		}
+	})
+}
+
+// OAuth grants have their own sliding window, so the created_at clamp leaves them alone.
+func TestMCPCreationClampSparesOAuthCredentials(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		e.setUnit(mcpLevelRead, 0)
+		raw := e.mint("alice", "read", 5)
+		mustExec(t, e.s.st, `UPDATE account_tokens SET kind='oauth', created_at=? WHERE token_hash=?`,
+			mcpInstant(time.Now().Add(-100*24*time.Hour)), tokenDigest(raw))
+		e.setUnit(mcpLevelRead, 30)
+		wantCode(t, e.rpc(raw, "tools/list", nil), 200, "")
+		list := decodeMap(t, e.do("alice", "GET", "/api/me/mcp/tokens", ""))["tokens"].([]any)
+		if st := list[0].(map[string]any)["status"]; st != "active" {
+			t.Fatalf("an oauth credential's status = %v, want active", st)
+		}
+		if n, _ := e.s.st.CountLiveAccountTokens("alice", time.Now(), 30); n != 1 {
+			t.Fatalf("an oauth credential is live, count = %d", n)
+		}
+		active := decodeMap(t, e.do("admin", "GET", "/api/admin/mcp/tokens?active=1", ""))
+		if active["total"].(float64) != 1 {
+			t.Fatalf("active filter drops the oauth credential: %v", active["total"])
+		}
+	})
+}
+
+func TestMeHidesMCPFromAnAccountHeldAtTheEnrolmentWall(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		if err := e.s.st.SetGroupRequire2FA(e.ou, true); err != nil {
+			t.Fatal(err)
+		}
+		if decodeMap(t, e.do("alice", "GET", "/api/me", ""))["mcp_available"] != false {
+			t.Fatal("an account held for 2FA enrolment must not be offered MCP")
+		}
+		if err := e.s.st.SetGroupRequire2FA(e.ou, false); err != nil {
+			t.Fatal(err)
+		}
+		if decodeMap(t, e.do("alice", "GET", "/api/me", ""))["mcp_available"] != true {
+			t.Fatal("available again once the mandate is lifted")
+		}
+	})
+}

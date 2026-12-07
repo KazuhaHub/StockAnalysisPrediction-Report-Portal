@@ -42,6 +42,8 @@ export interface McpClient {
   tokenSnippet?: (url: string, token: string) => McpSnippet
   /** The vendor documentation this entry was checked against. */
   docUrl: string
+  /** Further pages the guide relies on (a client that borrows another product's configuration format). */
+  moreDocs?: { name: string; url: string }[]
 }
 
 /** What stands in for the token until the person has created one. */
@@ -67,6 +69,11 @@ export const MCP_CLIENTS: McpClient[] = [
     steps: keys('claude', 5),
     notes: note('claude', 'planNote', 'networkNote'),
     tokenSteps: keys('claude', 3, 't'),
+    // The custom connector form's own fields, not a file: the token goes in as an Authorization: Bearer header.
+    tokenSnippet: (url, token) => ({
+      kind: 'text',
+      text: `URL: ${url}\nSign-in method: API key\nAPI key: ${token}\nSend as: Authorization: ${bearer(token)}`,
+    }),
     docUrl: 'https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp',
   },
   {
@@ -84,9 +91,11 @@ export const MCP_CLIENTS: McpClient[] = [
     group: 'chat',
     auth: 'both',
     steps: keys('workbuddy', 4),
-    notes: note('workbuddy', 'detailNote'),
+    // The custom connector takes the CodeBuddy MCP configuration format.
+    oauthSnippet: (url) => json({ mcpServers: { [SERVER]: { type: 'streamableHttp', url } } }),
     tokenSnippet: (url, token) => json({ mcpServers: { [SERVER]: { type: 'streamableHttp', url, headers: { Authorization: bearer(token) } } } }),
     docUrl: 'https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Connector',
+    moreDocs: [{ name: 'CodeBuddy', url: 'https://www.codebuddy.cn/docs/ide/User-guide/MCP' }],
   },
   {
     id: 'cherry',
@@ -121,7 +130,7 @@ export const MCP_CLIENTS: McpClient[] = [
       kind: 'toml',
       text: `# ~/.codex/config.toml\n[mcp_servers.${SERVER}]\nurl = "${url}"\nbearer_token_env_var = "REPORT_PORTAL_TOKEN"\n\n# in your shell profile\nexport REPORT_PORTAL_TOKEN="${token}"`,
     }),
-    docUrl: 'https://developers.openai.com/codex/mcp',
+    docUrl: 'https://learn.chatgpt.com/docs/extend/mcp',
   },
   {
     id: 'gemini-cli',
@@ -179,6 +188,15 @@ export const MCP_CLIENTS: McpClient[] = [
     oauthSnippet: (url) => json({ mcpServers: { [SERVER]: { type: 'streamableHttp', url } } }),
     tokenSnippet: (url, token) => json({ mcpServers: { [SERVER]: { type: 'streamableHttp', url, headers: { Authorization: bearer(token) } } } }),
     docUrl: 'https://www.codebuddy.cn/docs/ide/User-guide/MCP',
+  },
+  {
+    id: 'trae',
+    name: 'Trae',
+    group: 'dev',
+    auth: 'token',
+    steps: keys('trae', 3),
+    tokenSnippet: (url, token) => json({ mcpServers: { [SERVER]: { url, headers: { Authorization: bearer(token) } } } }),
+    docUrl: 'https://docs.trae.ai/ide/add-mcp-servers',
   },
 ]
 

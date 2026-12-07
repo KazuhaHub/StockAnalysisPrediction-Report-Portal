@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Alert, App, Button, Collapse, Input, Space, Steps, Typography } from 'antd'
 import { CopyOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
-import { api } from '../api/client'
-import type { McpTokenList } from '../api/mcp'
 import LoadGate from '../components/LoadGate'
 import McpTokensPanel from '../components/McpTokensPanel'
 import { copyText, mcpEndpoint } from '../lib/mcp'
@@ -16,8 +14,7 @@ import {
   type McpClientGroup,
   type McpSnippet,
 } from '../lib/mcpClients'
-import type { LoadOpts } from '../lib/loadFailure'
-import { useLoadFailure } from '../lib/useOnReconnect'
+import { useMcpTokenSource } from '../lib/useMcpTokenSource'
 
 // Connect an AI assistant (ADR 0050). Most readers use a chat app, not a command line, so the page leads
 // with what they can do without one: copy the address, pick the app, follow the numbered clicks, sign in on
@@ -28,23 +25,10 @@ const GROUPS: McpClientGroup[] = ['chat', 'dev']
 
 export default function ConnectPage() {
   const { t } = useTranslation()
-  const { failure, retryKey } = useLoadFailure()
-  const [data, setData] = useState<McpTokenList | null>(null)
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
+  // One request for the whole page: the address, the guide and the token panel all read this one answer.
+  const source = useMcpTokenSource()
+  const { data, error, loading, reload } = source
   const [selected, setSelected] = useState<string>('')
-
-  const load = useCallback(async (opts?: LoadOpts) => {
-    try {
-      setData(await api.get<McpTokenList>('/api/me/mcp/tokens'))
-      setError('')
-      setLoading(false)
-    } catch (e) {
-      const text = failure(e, opts)
-      if (text !== null) { setError(text); setLoading(false) }
-    }
-  }, [failure])
-  useEffect(() => { void load() }, [load, retryKey])
 
   const client = MCP_CLIENTS.find((c) => c.id === selected)
   const url = mcpEndpoint(data?.public_url)
@@ -55,7 +39,7 @@ export default function ConnectPage() {
         <Typography.Title level={3} style={{ marginBottom: 4 }}>{t('connect.navTitle')}</Typography.Title>
         <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>{t('connect.intro')}</Typography.Paragraph>
       </div>
-      <LoadGate loading={loading} error={error} onRetry={() => void load()} minHeight={200} title={t('connect.loadFailed')}>
+      <LoadGate loading={loading} error={error} onRetry={() => void reload()} minHeight={200} title={t('connect.loadFailed')}>
         <AddressCard url={url} />
         <section className="rp-connect-section" aria-labelledby="rp-connect-choose">
           <Typography.Title level={4} id="rp-connect-choose" style={{ margin: 0 }}>{t('connect.chooseTitle')}</Typography.Title>
@@ -88,7 +72,7 @@ export default function ConnectPage() {
         {client ? <Guide key={client.id} client={client} url={url} /> : <Typography.Text type="secondary">{t('connect.pick')}</Typography.Text>}
         {/* The account's own tokens and connected apps: create, list, revoke. One instance for the page, which
             also shows the chosen assistant's configuration with the new token filled in. */}
-        <McpTokensPanel client={client} />
+        <McpTokensPanel client={client} source={source} />
       </LoadGate>
     </div>
   )
@@ -151,6 +135,9 @@ function Guide({ client, url }: { client: McpClient; url: string }) {
       {client.auth === 'token' && client.tokenSnippet && <SnippetBlock snippet={client.tokenSnippet(url, TOKEN_PLACEHOLDER)} />}
       {(client.notes ?? []).map((key) => <Alert key={key} type="info" showIcon title={t(key)} />)}
       <Typography.Link href={client.docUrl} target="_blank" rel="noopener noreferrer">{t('connect.docs', { name: client.name })}</Typography.Link>
+      {(client.moreDocs ?? []).map((d) => (
+        <Typography.Link key={d.url} href={d.url} target="_blank" rel="noopener noreferrer">{t('connect.docs', { name: d.name })}</Typography.Link>
+      ))}
       {token && (
         <Collapse
           className="rp-connect-token"
@@ -163,7 +150,7 @@ function Guide({ client, url }: { client: McpClient; url: string }) {
                 <Typography.Text type="secondary">{t(client.auth === 'token' ? 'connect.tokenNeeded' : 'connect.tokenHint')}</Typography.Text>
                 {client.tokenSteps && steps(client.tokenSteps)}
                 {client.tokenSnippet && client.auth !== 'token' && <SnippetBlock snippet={client.tokenSnippet(url, TOKEN_PLACEHOLDER)} />}
-                <Typography.Text type="secondary">{t('connect.tokenFilled')}</Typography.Text>
+                {client.tokenSnippet && <Typography.Text type="secondary">{t('connect.tokenFilled')}</Typography.Text>}
               </Space>
             ),
           }]}

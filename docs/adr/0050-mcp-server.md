@@ -400,7 +400,7 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
   created_at, expires_at, last_used_at, last_used_ip, revoked_at, revoked_by)`.
   `kind` is `personal` or `oauth`, so OAuth access tokens and personal tokens share one list, one
   revoke and one lookup. `token_hash` is unique; an index on `(username, revoked_at)` serves the
-  account page. `expires_at` is required: there is no credential without an end. A revoked or
+  account page. `expires_at` is required and never NULL (a permanent token stores a sentinel, see the amendment). A revoked or
   expired row is kept 30 days for the account page and the audit trail, then removed by the existing
   cleanup loop.
 - Phase 3 (OAuth) only, in its own later step: `oauth_clients(id, name, redirect_uris, created_at,
@@ -471,11 +471,14 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
   `expires_at` stays NOT NULL: a never-expiring token stores one sentinel, `9999-12-31T23:59:59Z`, and the
   single helper `isNeverExpires` is the only place that recognises it. Every display says "Never"; the audit
   detail records `days: "never"`.
-- **Lowering a limit reaches existing tokens, at use.** The effective expiry is
+- **Lowering a limit reaches existing personal tokens, at use.** The effective expiry is
   `min(expires_at, created_at + current max days)` (`effectiveMCPTokenExpiry`), evaluated on every call and in
   every status shown, so nothing is rewritten: tightening the limit ends tokens that now exceed it, and raising
-  it again restores them. A `created_at` that cannot be read fails closed. The OAuth refresh path reuses the
-  same helper.
+  it again restores them. A `created_at` that cannot be read fails closed. "Live" means the same thing
+  everywhere: the 20-token cap, the live counts and the administrator's active filter apply the identical rule
+  (`mcpLiveSQL` for one account, `mcpClampedSQL` across units). The clamp covers `kind='personal'` only.
+  OAuth grants are governed by their own sliding idle window on the refresh token plus one-hour access
+  tokens, and for them 0 means the grant never idles out.
 - **Availability and the connect page.** `/api/me` carries `mcp_available` (portal switch on and the unit's
   level above `off`). The SPA shows MCP UI to an account only when it is true; the administrator's MCP console
   and policy cards stay visible. The account-facing page is `/connect`, reached from the workbench tile in the

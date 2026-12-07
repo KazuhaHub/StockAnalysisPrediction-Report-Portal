@@ -35,9 +35,11 @@ func isNeverExpires(expiresAt string) bool { return expiresAt == mcpNeverExpires
 // effectiveMCPTokenExpiry is the instant a credential really stops working: its own expires_at, or
 // created_at plus the OU's longest lifetime as it stands now, whichever is earlier. maxDays is the
 // account's current effective bound (0 means no limit, so only expires_at applies). This is the one place
-// the clamp lives; every check of "is this credential still valid" goes through it, the personal-token
-// check and the OAuth refresh alike, so a later-lowered limit narrows existing credentials the way a
-// lowered level does. A created_at that cannot be read yields the epoch (already ended): fail closed.
+// the clamp lives, and it applies to personal tokens only (AccountToken.EffectiveExpiry checks the kind):
+// every check of "is this personal token still valid", and the SQL twin mcpClampedSQL, follow it, so a
+// later-lowered limit narrows existing tokens the way a lowered level does. OAuth grants are governed by
+// their own sliding idle window instead, where 0 means the grant never idles out. A created_at that cannot
+// be read yields the epoch (already ended): fail closed.
 func effectiveMCPTokenExpiry(createdAt, expiresAt string, maxDays int) string {
 	if maxDays <= mcpTokenNoLimit {
 		return expiresAt
@@ -108,7 +110,7 @@ var accountTokenColumns = []struct {
 	{"token_hash", "TEXT", true}, {"token_prefix", "TEXT", true}, {"level", "TEXT", true},
 	{"client_id", "TEXT", false},
 	{"created_at", "TEXT", true},
-	// expires_at is required: there is no credential without an end (ADR 0050).
+	// expires_at is required and never NULL: a permanent token stores the mcpNeverExpires sentinel (ADR 0050).
 	{"expires_at", "TEXT", true},
 	{"last_used_at", "TEXT", false}, {"last_used_ip", "TEXT", false},
 	{"revoked_at", "TEXT", false}, {"revoked_by", "TEXT", false},

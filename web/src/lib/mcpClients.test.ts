@@ -59,6 +59,33 @@ describe('MCP client definitions', () => {
     }
   })
 
+  it('lists the verified additions and points Codex at the current documentation', () => {
+    const byId = (id: string) => MCP_CLIENTS.find((c) => c.id === id)!
+    expect(byId('trae').group).toBe('dev')
+    expect(byId('trae').auth).toBe('token')
+    expect(byId('trae').docUrl).toBe('https://docs.trae.ai/ide/add-mcp-servers')
+    expect(JSON.parse(byId('trae').tokenSnippet!(URL, TOKEN).text).mcpServers['report-portal']).toEqual({ url: URL, headers: { Authorization: `Bearer ${TOKEN}` } })
+    expect(byId('codex').docUrl).toBe('https://learn.chatgpt.com/docs/extend/mcp')
+    expect(MCP_CLIENTS.map((c) => c.id)).not.toContain('cursor')
+  })
+
+  it('gives WorkBuddy and CodeBuddy the same streamable HTTP configuration, with the token as a header', () => {
+    for (const id of ['workbuddy', 'codebuddy']) {
+      const c = MCP_CLIENTS.find((x) => x.id === id)!
+      expect(JSON.parse(c.oauthSnippet!(URL).text).mcpServers['report-portal']).toEqual({ type: 'streamableHttp', url: URL })
+      expect(JSON.parse(c.tokenSnippet!(URL, TOKEN).text).mcpServers['report-portal'].headers).toEqual({ Authorization: `Bearer ${TOKEN}` })
+    }
+    expect(MCP_CLIENTS.find((c) => c.id === 'workbuddy')!.moreDocs?.[0].url).toBe('https://www.codebuddy.cn/docs/ide/User-guide/MCP')
+  })
+
+  it('gives Claude the exact fields of its connector form, and ChatGPT no token path at all', () => {
+    const claude = MCP_CLIENTS.find((c) => c.id === 'claude')!
+    expect(claude.tokenSnippet!(URL, TOKEN).text).toContain(`Authorization: Bearer ${TOKEN}`)
+    const chatgpt = MCP_CLIENTS.find((c) => c.id === 'chatgpt')!
+    expect(chatgpt.tokenSnippet).toBeUndefined()
+    expect(clientHasToken(chatgpt)).toBe(false)
+  })
+
   it('produces JSON that parses for every JSON configuration', () => {
     for (const c of MCP_CLIENTS) {
       for (const snippet of [c.oauthSnippet?.(URL), c.tokenSnippet?.(URL, TOKEN)]) {

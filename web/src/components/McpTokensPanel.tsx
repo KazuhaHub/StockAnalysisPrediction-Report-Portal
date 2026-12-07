@@ -1,14 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, App, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Select, Space, Tabs, Typography } from 'antd'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, App, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Select, Space, Typography } from 'antd'
 import { CopyOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api/client'
 import { useAuth } from '../auth'
-import { MCP_DAYS_CEILING, MCP_DEFAULT_DAYS, MCP_NO_LIMIT, MCP_TOKEN_NAME_MAX, mcpRank, type McpToken, type McpTokenCreate, type McpTokenCreated, type McpTokenLevel, type McpTokenList } from '../api/mcp'
-import { claudeCodeSnippet, copyText, cursorSnippet, mcpEndpoint, mcpErrText } from '../lib/mcp'
+import { MCP_DAYS_CEILING, MCP_DEFAULT_DAYS, MCP_NO_LIMIT, MCP_TOKEN_NAME_MAX, mcpRank, type McpToken, type McpTokenCreate, type McpTokenCreated, type McpTokenLevel } from '../api/mcp'
+import { copyText, mcpEndpoint, mcpErrText } from '../lib/mcp'
 import type { McpClient } from '../lib/mcpClients'
-import type { LoadOpts } from '../lib/loadFailure'
-import { useLoadFailure } from '../lib/useOnReconnect'
+import { useMcpTokenSource, type McpTokenSource } from '../lib/useMcpTokenSource'
 import { notifyError } from '../lib/notify'
 import useFormDraft from '../pages/manage/useFormDraft'
 import LoadGate from './LoadGate'
@@ -55,30 +54,18 @@ interface FormValues {
   never?: boolean
 }
 
-/** `client`: the assistant the connect page is setting up, so a new token's config is shown for that client. */
-export default function McpTokensPanel({ client }: { client?: McpClient } = {}) {
+/**
+ * `client`: the assistant the connect page is setting up, so a new token's config is shown for that client.
+ * `source`: the account's already-loaded answer, when the page around the panel loaded it; without one the
+ * panel loads it itself.
+ */
+export default function McpTokensPanel({ client, source }: { client?: McpClient; source?: McpTokenSource } = {}) {
   const { t } = useTranslation()
   const { message } = App.useApp()
   const { totpEnabled } = useAuth()
-  const { failure, retryKey } = useLoadFailure()
-  const [data, setData] = useState<McpTokenList | null>(null)
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const own = useMcpTokenSource(!source)
+  const { data, error, loading, reload: load } = source ?? own
   const [busy, setBusy] = useState(false)
-
-  const load = useCallback(async (opts?: LoadOpts) => {
-    try {
-      const r = await api.get<McpTokenList>('/api/me/mcp/tokens')
-      setData({ ...r, tokens: r.tokens ?? [] })
-      setError('')
-      setLoading(false)
-    } catch (e) {
-      // A lost connection is not an answer: the panel keeps waiting and loads again when it returns.
-      const text = failure(e, opts)
-      if (text !== null) { setError(text); setLoading(false) }
-    }
-  }, [failure])
-  useEffect(() => { void load() }, [load, retryKey])
 
   const portalOff = data ? !data.enabled : false
   const access = data?.policy.access ?? 'off'
@@ -229,14 +216,8 @@ function CreatedModal({ created, base, client, onClose }: { created: McpTokenCre
     if (await copyText(text)) message.success(t('mcp.me.copied'))
     else message.warning(t('mcp.me.copyFailed'))
   }
-  // For the assistant being set up, its own ready-made configuration; otherwise the two common ones.
+  // The configuration of the assistant being set up, or none: another client's lines would not work in it.
   const own = client?.tokenSnippet?.(url, token)
-  const snippets = own && client
-    ? [{ key: client.id, label: client.name, text: own.text }]
-    : [
-        { key: 'claude', label: t('mcp.me.claudeCode'), text: claudeCodeSnippet(url, token) },
-        { key: 'cursor', label: t('mcp.me.cursor'), text: cursorSnippet(url, token) },
-      ]
   return (
     <Modal
       open={created !== null}
@@ -256,21 +237,15 @@ function CreatedModal({ created, base, client, onClose }: { created: McpTokenCre
             <Input readOnly aria-label={t('mcp.me.tokenValue')} value={token} onFocus={(e) => e.currentTarget.select()} className="rp-mono" />
             <Button icon={<CopyOutlined />} onClick={() => void copy(token)}>{t('common.copy')}</Button>
           </Space.Compact>
-          <Typography.Text strong>{t('mcp.me.setup')}</Typography.Text>
-          <Typography.Text type="secondary">{t('mcp.me.setupHint', { url })}</Typography.Text>
-          <Tabs
-            size="small"
-            items={snippets.map((s) => ({
-              key: s.key,
-              label: s.label,
-              children: (
-                <Space orientation="vertical" size={8} style={{ width: '100%' }}>
-                  <pre className="rp-code rp-code--nowrap">{s.text}</pre>
-                  <Button size="small" icon={<CopyOutlined />} onClick={() => void copy(s.text)}>{t('mcp.me.copySnippet')}</Button>
-                </Space>
-              ),
-            }))}
-          />
+          {client && own ? (
+            <>
+              <Typography.Text strong>{t('mcp.me.setupFor', { name: client.name })}</Typography.Text>
+              <pre className="rp-code rp-code--nowrap">{own.text}</pre>
+              <Button size="small" icon={<CopyOutlined />} onClick={() => void copy(own.text)}>{t('mcp.me.copySnippet')}</Button>
+            </>
+          ) : (
+            !client && <Typography.Text type="secondary">{t('mcp.me.pickClient')}</Typography.Text>
+          )}
         </Space>
       )}
     </Modal>

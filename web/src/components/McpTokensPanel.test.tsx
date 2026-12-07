@@ -36,6 +36,13 @@ const tok = (over: Record<string, unknown>) => ({
 })
 let list: Record<string, unknown>
 const mount = () => render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel /></App></ConfigProvider></MemoryRouter>)
+const mountFor = (id: string) => render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel client={mcpClientById(id)} /></App></ConfigProvider></MemoryRouter>)
+async function createToken() {
+  await fillAndSubmit()
+  fireEvent.change(await proofInput(), { target: { value: 'pw' } })
+  fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+  await screen.findByLabelText('mcp.me.tokenValue')
+}
 const dialog = () => document.querySelector('.ant-modal') as HTMLElement
 const confirm = async (name: string) => {
   const popover = await waitFor(() => {
@@ -132,6 +139,35 @@ describe('McpTokensPanel', () => {
     expect(document.body.textContent).toMatch(/2027/)
   })
 
+  it('shows no configuration when no assistant is chosen, and says to choose one', async () => {
+    mount()
+    await createToken()
+    expect(document.querySelector('pre.rp-code')).toBeNull()
+    expect(screen.getByText('mcp.me.pickClient')).toBeTruthy()
+  })
+
+  it('shows none for an assistant that has no token path, rather than another assistant\'s lines', async () => {
+    mountFor('chatgpt')
+    await createToken()
+    expect(document.querySelector('pre.rp-code')).toBeNull()
+    expect(screen.queryByText('mcp.me.pickClient')).toBeNull()
+  })
+
+  it('shows the fields of Claude\'s custom connector form with the token as an Authorization: Bearer header', async () => {
+    mountFor('claude')
+    await createToken()
+    const text = document.querySelector('pre.rp-code')!.textContent!
+    expect(text).toContain(`API key: ${RAW}`)
+    expect(text).toContain(`Send as: Authorization: Bearer ${RAW}`)
+  })
+
+  it('does not load the account\'s tokens a second time when its page already did', async () => {
+    const source = { data: { ...(list as object), tokens: [] } as never, error: '', loading: false, reload: vi.fn().mockResolvedValue(undefined) }
+    render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel source={source} /></App></ConfigProvider></MemoryRouter>)
+    expect(await screen.findByRole('button', { name: /mcp.me.create$/ })).toBeTruthy()
+    expect(apiMock.get).not.toHaveBeenCalled()
+  })
+
   it('shows the assistant being set up its own configuration, with the token in it', async () => {
     const client = mcpClientById('qwen-code')!
     render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel client={client} /></App></ConfigProvider></MemoryRouter>)
@@ -163,23 +199,15 @@ describe('McpTokensPanel', () => {
     expect(apiMock.post).not.toHaveBeenCalled()
   })
 
-  it('shows the new token once, with ready-to-paste client lines, and forgets it when closed', async () => {
-    mount()
-    await fillAndSubmit()
-    fireEvent.change(await proofInput(), { target: { value: 'pw' } })
-    fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
-    const field = (await screen.findByLabelText('mcp.me.tokenValue')) as HTMLInputElement
-    expect(field.value).toBe(RAW)
+  it('shows the new token once, with the chosen client\'s lines, and forgets it when closed', async () => {
+    mountFor('claude-code')
+    await createToken()
+    expect((screen.getByLabelText('mcp.me.tokenValue') as HTMLInputElement).value).toBe(RAW)
     expect(screen.getByText('mcp.me.createdWarn')).toBeTruthy()
-    // Claude Code first; the header carries the token, the URL is this portal's own.
+    // The header carries the token, the URL is this portal's own.
     const claude = document.querySelector('pre.rp-code')!.textContent!
     expect(claude).toContain(`claude mcp add --transport http report-portal ${window.location.origin}/mcp`)
     expect(claude).toContain(`--header "Authorization: Bearer ${RAW}"`)
-    fireEvent.click(screen.getByRole('tab', { name: 'mcp.me.cursor' }))
-    await waitFor(() => {
-      const json = [...document.querySelectorAll('pre.rp-code')].map((p) => p.textContent).find((x) => x?.includes('mcpServers'))
-      expect(JSON.parse(json!).mcpServers['report-portal']).toEqual({ url: `${window.location.origin}/mcp`, headers: { Authorization: `Bearer ${RAW}` } })
-    })
     // The list refreshed behind it, and carries only the prefix.
     await waitFor(() => expect(apiMock.get.mock.calls.filter(([u]) => u === '/api/me/mcp/tokens').length).toBe(2))
     fireEvent.click(screen.getByRole('button', { name: 'mcp.me.saved' }))
@@ -297,11 +325,8 @@ describe('McpTokensPanel with the portal address', () => {
   })
 
   it('writes the client lines with the configured public URL, not the address in the browser bar', async () => {
-    mount()
-    await fillAndSubmit()
-    fireEvent.change(await proofInput(), { target: { value: 'pw' } })
-    fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
-    await screen.findByLabelText('mcp.me.tokenValue')
+    mountFor('claude-code')
+    await createToken()
     const claude = document.querySelector('pre.rp-code')!.textContent!
     expect(claude).toContain('https://portal.example.com/mcp')
     expect(claude).not.toContain(window.location.origin)
@@ -316,7 +341,7 @@ describe('McpTokensPanel creating through an identity provider (step-up by SSO o
     assigned = ''
     Object.defineProperty(window, 'location', {
       configurable: true,
-      value: { pathname: '/account/security', search: '?section=mcp', origin: realLocation.origin, set href(v: string) { assigned = v }, get href() { return assigned } },
+      value: { pathname: '/connect', search: '', origin: realLocation.origin, set href(v: string) { assigned = v }, get href() { return assigned } },
     })
     list = { enabled: true, policy: { access: 'account', max_days: 90, ou: 1 }, tokens: [] }
     apiMock.get.mockReset().mockImplementation((url: string) => Promise.resolve(url === '/api/account/stepup/policy'
@@ -332,7 +357,7 @@ describe('McpTokensPanel creating through an identity provider (step-up by SSO o
     fireEvent.click(await screen.findByRole('button', { name: /account.confirmViaSSO/ }))
     // The round trip returns to this very section, so the panel is mounted again on the far side.
     expect(assigned).toContain('/api/auth/oidc/corp/start?purpose=step_up&next=')
-    expect(decodeURIComponent(assigned)).toContain('next=/account/security?section=mcp')
+    expect(decodeURIComponent(assigned)).toContain('next=/connect')
     expect(sessionStorage.getItem('rp_stepup_resume')).toBe('mcp-create')
     const kept = Object.values(sessionStorage).join(' ')
     expect(kept).toContain('work laptop')

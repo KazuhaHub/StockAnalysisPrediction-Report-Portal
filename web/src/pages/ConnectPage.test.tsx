@@ -19,6 +19,35 @@ describe('ConnectPage', () => {
   beforeEach(() => { apiMock.get.mockReset().mockResolvedValue(list) })
   afterEach(cleanup)
 
+  it('loads the account\'s tokens once for the whole page', async () => {
+    mount()
+    await screen.findByText('mcp.me.title')
+    expect(apiMock.get.mock.calls.filter(([u]) => u === '/api/me/mcp/tokens')).toHaveLength(1)
+  })
+
+  it('leads WorkBuddy with the configuration to paste and the Connect click', async () => {
+    mount()
+    fireEvent.click(await screen.findByRole('radio', { name: /WorkBuddy/ }))
+    expect(screen.getByText(/connect\.client\.workbuddy\.s3/)).toBeTruthy()
+    expect(document.querySelector('pre.rp-code')!.textContent).toContain('"type": "streamableHttp"')
+    expect(screen.getAllByRole('link', { name: /connect\.docs/ }).map((a) => a.getAttribute('href'))).toContain('https://www.codebuddy.cn/docs/ide/User-guide/MCP')
+  })
+
+  it('offers ChatGPT no token fallback, and Claude one with the form\'s own fields', async () => {
+    mount()
+    fireEvent.click(await screen.findByRole('radio', { name: /ChatGPT/ }))
+    expect(screen.queryByText('connect.tokenTitle')).toBeNull()
+    expect(screen.queryByText('connect.tokenFilled')).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: /^Claude/ }))
+    expect(screen.getByText('connect.tokenTitle')).toBeTruthy()
+  })
+
+  it('lists Trae among the developer tools', async () => {
+    mount()
+    fireEvent.click(await screen.findByText('connect.group.dev'))
+    expect(await screen.findByRole('radio', { name: /Trae/ })).toBeTruthy()
+  })
+
   it('leads with the address, and chat apps before developer tools', async () => {
     mount()
     const address = await screen.findByDisplayValue('https://portal.example.com/mcp')
