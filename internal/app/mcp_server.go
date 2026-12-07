@@ -186,6 +186,11 @@ func (s *Server) mcpAuthenticate(w http.ResponseWriter, r *http.Request) (*mcpCa
 		jsonErrorCode(w, http.StatusServiceUnavailable, "policy_unavailable", "the access policy could not be read, so this request was refused rather than allowed")
 		return nil, false
 	}
+	// A lifetime bound lowered after the credential was issued narrows it too (effectiveMCPTokenExpiry).
+	if tok.StatusUnder(now, pol.MaxDays) != "active" {
+		mcpChallenge(w, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
+		return nil, false
+	}
 	level := minMCPLevel(tok.Level, pol.Access)
 	if mcpLevelRank(level) == 0 {
 		mcpChallenge(w, http.StatusForbidden, "mcp_off", "insufficient_scope", "MCP access is not enabled for this account")
@@ -198,8 +203,21 @@ func (s *Server) mcpAuthenticate(w http.ResponseWriter, r *http.Request) (*mcpCa
 // mcpPolicy is what an account's OU grants right now.
 type mcpPolicy struct {
 	Access  string
-	MaxDays int
+	MaxDays int // longest credential lifetime in days; 0 is no limit
 	OU      int64
+}
+
+// mcpAvailableFor is the navigation flag /api/me carries: the portal-wide switch is on and the account's
+// OU grants more than off, and the account is not held at the second-factor enrolment wall (heldAtWall, which
+// /mcp refuses with enrolment_required, so the page would only lead to a dead end). The caller reads the wall
+// once and passes it in; a wall state it could not read must be treated as unavailable by the caller. A
+// policy that cannot be read reads as unavailable; the endpoint itself refuses independently on every call.
+func (s *Server) mcpAvailableFor(username string, heldAtWall bool) bool {
+	if heldAtWall || !s.mcpEnabled() {
+		return false
+	}
+	pol, err := s.mcpPolicyFor(username)
+	return err == nil && mcpLevelRank(pol.Access) > 0
 }
 
 // mcpPolicyFor resolves the account's OU policy from the current tree, with the same resolver the other

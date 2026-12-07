@@ -56,7 +56,7 @@ func TestMCPStepShapeCheckRefusesAnotherShape(t *testing.T) {
 	if err := m.verify(st.poolExec()); err != nil {
 		t.Fatalf("the real table failed its own shape check: %v", err)
 	}
-	// expires_at must be NOT NULL: there is no credential without an end.
+	// expires_at must be NOT NULL: a permanent token stores the sentinel, never NULL.
 	mustExec(t, st, `DROP TABLE account_tokens`)
 	mustExec(t, st, `CREATE TABLE account_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, name TEXT NOT NULL,
 		kind TEXT NOT NULL, token_hash TEXT NOT NULL, token_prefix TEXT NOT NULL, level TEXT NOT NULL, client_id TEXT,
@@ -397,7 +397,7 @@ func TestMCPPolicyCorruptValuesFailClosed(t *testing.T) {
 	for _, c := range []struct {
 		stored any
 		want   int
-	}{{1, 1}, {90, 90}, {365, 365}, {0, 1}, {-1, 1}, {366, 1}, {100000, 1}} {
+	}{{1, 1}, {90, 90}, {365, 365}, {0, 0}, {-1, 1}, {366, 1}, {100000, 1}} {
 		mustExec(t, st, `UPDATE user_groups SET mcp_token_max_days=? WHERE id=?`, c.stored, ou)
 		if got := resolveShare(t, st, ou).MCPTokenMaxDays.Effective; got != c.want {
 			t.Errorf("stored mcp_token_max_days %v resolves to %d, want %d (never longer than stored)", c.stored, got, c.want)

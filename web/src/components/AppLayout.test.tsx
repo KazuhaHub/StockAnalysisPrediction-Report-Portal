@@ -28,6 +28,7 @@ const authState = vi.hoisted(() => ({
     name: string
     admin: boolean
     showVersion?: boolean
+    mcpAvailable?: boolean
     forecast: { scope: 'all' | 'own' | 'none'; external: boolean } | undefined
     can: (perm: string) => boolean
     logout: () => void
@@ -109,6 +110,7 @@ function renderAt(path: string, state?: unknown) {
           <Route path="apps/v2/:installation" element={<div>application-body</div>} />
           <Route path="apps/manage/:installation" element={<div>application-admin-body</div>} />
           <Route path="forecast" element={<div>forecast-body</div>} />
+          <Route path="connect" element={<div>connect-body</div>} />
           <Route path="queue" element={<div>queue-body</div>} />
           <Route path="review" element={<div>review-body</div>} />
           <Route path="apps" element={<div>apps-body</div>} />
@@ -640,6 +642,30 @@ describe('AppLayout header centring', () => {
   })
 })
 
+// The connect-an-assistant tile follows the server's MCP availability flag and nothing else.
+describe('AppLayout connect tile', () => {
+  beforeEach(() => {
+    vi.spyOn(Grid, 'useBreakpoint').mockReturnValue({ md: true } as ReturnType<typeof Grid.useBreakpoint>)
+  })
+
+  it.each([[true, true], [false, false], [undefined, false]])('with mcpAvailable %s the tile shown is %s', async (flag, shown) => {
+    authState.value = { user: 'bob', name: 'Bob', admin: false, mcpAvailable: flag, forecast: undefined, can: () => false, logout: () => undefined }
+    const user = userEvent.setup()
+    renderAt('/queue')
+    await user.click(await screen.findByRole('button', { name: 'nav.workbench' }))
+    expect(!!screen.queryByRole('menuitem', { name: 'connect.navTitle' })).toBe(shown)
+  })
+
+  it('opens the connect page from the launcher, and puts no entry in the account menu', async () => {
+    authState.value = { user: 'bob', name: 'Bob', admin: false, mcpAvailable: true, forecast: undefined, can: () => false, logout: () => undefined }
+    const user = userEvent.setup()
+    renderAt('/queue')
+    await user.click(await screen.findByRole('button', { name: 'nav.workbench' }))
+    await user.click(screen.getByRole('menuitem', { name: 'connect.navTitle' }))
+    expect(await screen.findByText('connect-body')).toBeTruthy()
+  })
+})
+
 // The record page is a destination for people the model gives access to. The server decides on every
 // request; the navigation only has to avoid offering a door that is certain to be refused, and must
 // never knock on the forecast routes itself.
@@ -681,20 +707,28 @@ describe('AppLayout forecast record navigation', () => {
 
   // The card used to be a fixed 276px, which holds three tiles; the record made it four. The card
   // grows with its tiles, and a label too long for a tile can be read in full from its title.
-  it('sizes the launcher to its tiles so a fourth tile cannot overhang the card', async () => {
+  it('puts at most three tiles in a row and wraps the rest, so a fourth tile cannot overhang the card', async () => {
     authState.value = { user: 'bob', name: 'Bob', admin: false, forecast: { scope: 'all', external: false }, can: () => true, logout: () => undefined }
     await workbench()
     const menu = screen.getByRole('menu', { name: 'nav.workbench' })
     const items = within(menu).getAllByRole('menuitem')
     expect(items).toHaveLength(4)
-    expect(menu.style.getPropertyValue('--rp-workbench-cols')).toBe('4')
-    expect((menu.querySelector('.rp-workbench-menu__grid') as HTMLElement).style.gridTemplateColumns).toContain('repeat(4,')
+    expect(menu.style.getPropertyValue('--rp-workbench-cols')).toBe('3')
+    expect((menu.querySelector('.rp-workbench-menu__grid') as HTMLElement).style.gridTemplateColumns).toContain('repeat(3,')
     for (const item of items) expect(item.getAttribute('title')).toBe(item.getAttribute('aria-label'))
+  })
+
+  it('wraps a fifth tile into a second row of the same three columns', async () => {
+    authState.value = { user: 'bob', name: 'Bob', admin: false, mcpAvailable: true, forecast: { scope: 'all', external: false }, can: () => true, logout: () => undefined }
+    await workbench()
+    const menu = screen.getByRole('menu', { name: 'nav.workbench' })
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(5)
+    expect(menu.style.getPropertyValue('--rp-workbench-cols')).toBe('3')
   })
 
   it('lets the card width follow the tile count and a tile label wrap to two lines', () => {
     const rule = (selector: string) => css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(?:\\.ant-btn\\s*)?\\{([^}]*)\\}`))?.[1] ?? ''
-    expect(rule('.rp-workbench-menu')).toMatch(/width:\s*max\(276px,\s*calc\(var\(--rp-workbench-cols,\s*3\)\s*\*\s*92px\s*-\s*4px\)\)/)
+    expect(rule('.rp-workbench-menu')).toMatch(/width:\s*calc\(var\(--rp-workbench-cols,\s*3\)\s*\*\s*92px\s*-\s*4px\)/)
     const label = rule('.rp-workbench-menu__item-label')
     expect(label).toMatch(/-webkit-line-clamp:\s*2/)
     expect(label).not.toMatch(/white-space:\s*nowrap/)

@@ -25,6 +25,8 @@ export interface Me {
   // `ou` names the OU an `own` reader's population is rooted at; it is absent for the other scopes.
   forecast?: { scope: ForecastScope; external: boolean; ou?: string }
   forecast_reader?: 'off' | 'card' | 'full'
+  /** MCP is usable by this account now: the portal switch is on and its unit grants more than off (ADR 0050). */
+  mcp_available?: boolean
 }
 
 // ---- Batch-run feature ----

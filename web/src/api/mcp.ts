@@ -21,6 +21,10 @@ export interface McpToken {
   status: McpTokenStatus
   created_at: string
   expires_at: string
+  /** When it really stops working under its unit's current longest lifetime; never later than expires_at. */
+  effective_expires_at?: string
+  /** A permanent token: its expires_at is the far-future sentinel. */
+  never_expires?: boolean
   last_used_at: string
   last_used_ip: string
   revoked_at: string
@@ -33,6 +37,7 @@ export interface McpToken {
 /** What the holder's unit grants right now. `ou` is the unit the account sits in. */
 export interface McpHolderPolicy {
   access: McpLevel
+  /** The longest token lifetime in days; 0 means no limit (tokens may never expire). */
   max_days: number
   ou: number
 }
@@ -50,7 +55,10 @@ export interface McpTokenList {
 export interface McpTokenCreate {
   name: string
   level: McpTokenLevel
-  days: number
+  /** Omitted when `never` is set. */
+  days?: number
+  /** A permanent token; only a unit with no lifetime limit allows it. */
+  never?: boolean
 }
 
 export interface McpTokenCreated {
@@ -114,3 +122,5 @@ export const mcpRank = (level: string): number => MCP_RANK[level as McpLevel] ??
 export const MCP_TOKEN_NAME_MAX = 80
 export const MCP_DEFAULT_DAYS = 30
 export const MCP_DAYS_CEILING = 365
+/** The stored longest lifetime that means "no limit". */
+export const MCP_NO_LIMIT = 0

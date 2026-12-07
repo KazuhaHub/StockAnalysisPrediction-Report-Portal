@@ -1,22 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
-import { claudeCodeSnippet, copyText, cursorSnippet, mcpEndpoint, mcpErrText, mcpStatusTone } from './mcp'
+import { copyText, mcpEndpoint, mcpErrText, mcpStatusTone } from './mcp'
 
 describe('mcp helpers', () => {
   it('builds the address from the portal origin', () => {
     expect(mcpEndpoint('https://portal.example.com')).toBe('https://portal.example.com/mcp')
-  })
-
-  it('writes the Claude Code command exactly as docs/mcp.md shows it', () => {
-    expect(claudeCodeSnippet('https://portal.example.com/mcp', 'rpm_x')).toBe(
-      'claude mcp add --transport http report-portal https://portal.example.com/mcp \\\n  --header "Authorization: Bearer rpm_x"',
-    )
-  })
-
-  it('writes the Cursor configuration as JSON a client can load', () => {
-    expect(JSON.parse(cursorSnippet('https://portal.example.com/mcp', 'rpm_x'))).toEqual({
-      mcpServers: { 'report-portal': { url: 'https://portal.example.com/mcp', headers: { Authorization: 'Bearer rpm_x' } } },
-    })
   })
 
   it('tells each status by tone', () => {

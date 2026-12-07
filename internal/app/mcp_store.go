@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,6 +77,27 @@ func (t AccountToken) Status(now time.Time) string {
 	return "active"
 }
 
+// EffectiveExpiry is the instant the credential stops working under the account's current OU bound
+// (maxDays, 0 for no limit): see effectiveMCPTokenExpiry.
+func (t AccountToken) EffectiveExpiry(maxDays int) string {
+	if t.Kind != mcpKindPersonal {
+		return t.ExpiresAt // an OAuth grant follows its own sliding window, not the creation-time clamp
+	}
+	return effectiveMCPTokenExpiry(t.CreatedAt, t.ExpiresAt, maxDays)
+}
+
+// StatusUnder is Status with the OU's current longest lifetime applied: a credential older than the bound
+// allows reads as expired even though its own expires_at is later. Only personal tokens are clamped.
+func (t AccountToken) StatusUnder(now time.Time, maxDays int) string {
+	switch {
+	case t.RevokedAt != "":
+		return "revoked"
+	case t.EffectiveExpiry(maxDays) <= mcpInstant(now):
+		return "expired"
+	}
+	return "active"
+}
+
 const accountTokenSelect = `SELECT id,username,name,kind,token_prefix,level,COALESCE(client_id,''),created_at,expires_at,
 	COALESCE(last_used_at,''),COALESCE(last_used_ip,''),COALESCE(revoked_at,''),COALESCE(revoked_by,'')`
 
@@ -112,7 +134,7 @@ const insertAccountTokenSQL = `INSERT INTO account_tokens(username,name,kind,tok
 // CreateAccountTokenCapped is CreateAccountToken that refuses, in the same transaction that writes the
 // row, once the account holds max live credentials. Counting and inserting under the membership writer
 // lock is what keeps concurrent creations from both passing the count and overshooting the cap.
-func (s *Store) CreateAccountTokenCapped(t AccountToken, tokenHash string, now time.Time, max int) (int64, error) {
+func (s *Store) CreateAccountTokenCapped(t AccountToken, tokenHash string, now time.Time, max, maxDays int) (int64, error) {
 	if !validShareTokenHash(tokenHash) {
 		return 0, fmt.Errorf("account token: the hash must be a hex SHA-256")
 	}
@@ -126,8 +148,9 @@ func (s *Store) CreateAccountTokenCapped(t AccountToken, tokenHash string, now t
 	var id int64
 	err := s.withOUMutation(func(e migExec) error {
 		var n int
-		if err := e.queryRow(`SELECT COUNT(*) FROM account_tokens WHERE username=? AND revoked_at IS NULL AND expires_at>?`,
-			t.Username, mcpInstant(now)).Scan(&n); err != nil {
+		live, liveArgs := mcpLiveSQL("", now, maxDays)
+		if err := e.queryRow(`SELECT COUNT(*) FROM account_tokens WHERE username=? AND `+live,
+			append([]any{t.Username}, liveArgs...)...).Scan(&n); err != nil {
 			return err
 		}
 		if n >= max {
@@ -194,12 +217,82 @@ func (s *Store) ListAccountTokens(username string) ([]AccountToken, error) {
 	return out, rows.Err()
 }
 
-// CountLiveAccountTokens counts an account's credentials that are neither revoked nor expired.
-func (s *Store) CountLiveAccountTokens(username string, now time.Time) (int, error) {
+// CountLiveAccountTokens counts an account's credentials that are neither revoked nor expired, under the
+// account's current OU lifetime bound (maxDays, 0 for no limit).
+func (s *Store) CountLiveAccountTokens(username string, now time.Time, maxDays int) (int, error) {
 	var n int
-	err := s.queryRow(`SELECT COUNT(*) FROM account_tokens WHERE username=? AND revoked_at IS NULL AND expires_at>?`,
-		username, mcpInstant(now)).Scan(&n)
+	live, liveArgs := mcpLiveSQL("", now, maxDays)
+	err := s.queryRow(`SELECT COUNT(*) FROM account_tokens WHERE username=? AND `+live,
+		append([]any{username}, liveArgs...)...).Scan(&n)
 	return n, err
+}
+
+// mcpLiveSQL is the one SQL statement of "live" for a single account: not revoked, not past expires_at,
+// and, for a personal token, created after now minus the bound, which is effectiveMCPTokenExpiry rewritten
+// as a comparison the database can make. prefix is the table alias with its dot, or empty.
+func mcpLiveSQL(prefix string, now time.Time, maxDays int) (string, []any) {
+	q := prefix + `revoked_at IS NULL AND ` + prefix + `expires_at>?`
+	args := []any{mcpInstant(now)}
+	if maxDays > mcpTokenNoLimit {
+		q += ` AND (` + prefix + `kind<>'personal' OR ` + prefix + `created_at>?)`
+		args = append(args, mcpInstant(now.Add(-time.Duration(maxDays)*24*time.Hour)))
+	}
+	return q, args
+}
+
+// mcpClampedSQL is the same rule across accounts in different units: a condition over aliases t
+// (account_tokens) and u (users) that is true for a personal token its unit's current bound has already
+// ended. Units are grouped by their bound, so the statement stays short however many units there are. A
+// unit whose policy cannot be resolved counts as bound to one day, as the token list shows it; so does an
+// account whose group_id names no unit in the snapshot (the list resolves it the same way and fails the same
+// way).
+//
+// created_at is compared as text, the way every instant here is stored (RFC3339 UTC with a fixed width, so the
+// order of the strings is the order of the instants). A created_at that is not an instant at all cannot be
+// ordered by SQL; the Go path reads it as already ended and this statement leaves it to whatever order the
+// text happens to have. Nothing writes such a value, so the difference is deliberate and left alone.
+func mcpClampedSQL(snap ouPolicySnapshot, now time.Time) (string, []any) {
+	byDays := map[int][]int64{}
+	known := []int64{0} // 0 is "no unit", which the list reads as the Default OU
+	for id := range snap.graph.nodes {
+		known = append(known, id)
+		days := 1
+		if p, err := snap.resolve(id); err == nil {
+			days = p.MCPTokenMaxDays.Effective
+		}
+		if days <= mcpTokenNoLimit {
+			continue
+		}
+		byDays[days] = append(byDays[days], id)
+		if id == snap.graph.defaultID {
+			byDays[days] = append(byDays[days], 0) // accounts in no unit sit in the Default OU
+		}
+	}
+	keys := make([]int, 0, len(byDays))
+	for d := range byDays {
+		keys = append(keys, d)
+	}
+	slices.Sort(keys)
+	var parts []string
+	var args []any
+	placeholders := func(ids []int64) string {
+		ph := make([]string, len(ids))
+		for i, id := range ids {
+			ph[i] = "?"
+			args = append(args, id)
+		}
+		return strings.Join(ph, ",")
+	}
+	cut := func(days int) string { return mcpInstant(now.Add(-time.Duration(days) * 24 * time.Hour)) }
+	for _, d := range keys {
+		parts = append(parts, `(COALESCE(u.group_id,0) IN (`+placeholders(byDays[d])+`) AND t.created_at<=?)`)
+		args = append(args, cut(d))
+	}
+	// An account in a unit the snapshot does not know is bound to one day.
+	slices.Sort(known)
+	parts = append(parts, `(COALESCE(u.group_id,0) NOT IN (`+placeholders(known)+`) AND t.created_at<=?)`)
+	args = append(args, cut(1))
+	return `(t.kind='personal' AND (` + strings.Join(parts, " OR ") + `))`, args
 }
 
 // AccountTokenFilter narrows the portal-wide list. Zero fields do not filter.
@@ -214,9 +307,11 @@ type AccountTokenFilter struct {
 	NeverUsed      bool
 	// ActiveOnly drops revoked and expired credentials.
 	ActiveOnly bool
-	Now        time.Time
-	Limit      int
-	Offset     int
+	// Policy, when set, makes ActiveOnly apply each unit's current lifetime bound (mcpClampedSQL).
+	Policy *ouPolicySnapshot
+	Now    time.Time
+	Limit  int
+	Offset int
 }
 
 // AccountTokenRow is a credential with the OU its account sits in.
@@ -262,6 +357,12 @@ func (s *Store) ListAllAccountTokens(f AccountTokenFilter) ([]AccountTokenRow, i
 	if f.ActiveOnly {
 		where = append(where, `t.revoked_at IS NULL AND t.expires_at>?`)
 		args = append(args, mcpInstant(f.Now))
+		if f.Policy != nil {
+			if clamped, cargs := mcpClampedSQL(*f.Policy, f.Now); clamped != "" {
+				where = append(where, `NOT `+clamped)
+				args = append(args, cargs...)
+			}
+		}
 	}
 	cond := ""
 	if len(where) > 0 {

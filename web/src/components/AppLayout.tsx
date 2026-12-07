@@ -1,13 +1,15 @@
+import { launcherColumns } from '../lib/launcherGrid'
 import { useCrumbTailValue } from '../lib/crumbTail'
 import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Badge, Breadcrumb, Button, Divider, Dropdown, Grid, Layout, Popover, Segmented, Select, Space, theme } from 'antd'
-import { AppstoreOutlined, AuditOutlined, DownOutlined, DownloadOutlined, EditOutlined, GlobalOutlined, LineChartOutlined, LogoutOutlined, MessageOutlined, PlayCircleOutlined, SettingOutlined, ShareAltOutlined, UnorderedListOutlined, UserOutlined } from '@ant-design/icons'
+import { ApiOutlined, AppstoreOutlined, AuditOutlined, DownOutlined, DownloadOutlined, EditOutlined, GlobalOutlined, LineChartOutlined, LogoutOutlined, MessageOutlined, PlayCircleOutlined, SettingOutlined, ShareAltOutlined, UnorderedListOutlined, UserOutlined } from '@ant-design/icons'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { ConnectionContent, ConnectionNotice } from './ConnectionBoundary'
 import { useTranslation } from 'react-i18next'
 import { usePrefs } from '../prefs'
 import { useReaderPrefs } from '../reader'
 import { useAuth } from '../auth'
+import { useMcpAvailable } from '../lib/useMcpAvailable'
 import { useAppAccess } from '../appAccess'
 import { SiteLogo, useSite } from '../site'
 import { sanitizeFooterHtml } from '../lib/footerHtml'
@@ -160,6 +162,8 @@ function AppShell() {
   const { tasks: myTasks, active: myActive, refresh: refreshTasks } = useTaskCenter(showTasks)
   // Counted only where the drawer would show the Exports tab, so badge and drawer agree.
   const activeExports = canExport || admin ? myActive.filter((x) => x.kind === 'export' && isActiveTask(x)).length : 0
+  // The connect-an-assistant tile follows MCP availability alone (one shared hook, server-resolved).
+  const mcpAvailable = useMcpAvailable()
   const canForecast = admin || forecast?.scope === 'all' || forecast?.scope === 'own'
 
   // "New version" prompt: once a deploy lands under this open tab, the shared coordinator says so
@@ -286,6 +290,9 @@ function AppShell() {
       ? [{ key: 'forecast', label: t('nav.forecast_record'), path: '/forecast', icon: <LineChartOutlined />, color: token.colorInfo, background: token.colorInfoBg }]
       : []),
     { key: 'apps', label: t('nav.apps'), path: '/apps', icon: <AppstoreOutlined />, color: token.colorSuccess, background: token.colorSuccessBg },
+    ...(mcpAvailable
+      ? [{ key: 'connect', label: t('connect.navTitle'), path: '/connect', icon: <ApiOutlined />, color: token.colorPrimary, background: token.colorPrimaryBg }]
+      : []),
   ]
 
   return (
@@ -467,17 +474,17 @@ function AppShell() {
               destroyOnHidden
               styles={{ container: { padding: 12, borderRadius: token.borderRadiusLG } }}
               content={
-                // The card grows with its tiles (see .rp-workbench-menu): a fixed width held three.
+                // At most three tiles per row; further tiles wrap, and the card is as wide as its columns (see .rp-workbench-menu).
                 <div
                   className="rp-workbench-menu"
                   role="menu"
                   aria-label={t('nav.workbench')}
-                  style={{ '--rp-workbench-cols': workbenchItems.length } as CSSProperties}
+                  style={{ '--rp-workbench-cols': launcherColumns(workbenchItems.length) } as CSSProperties}
                 >
                   <div className="rp-workbench-menu__title">{t('nav.workbench')}</div>
                   <div
                     className="rp-workbench-menu__grid"
-                    style={{ gridTemplateColumns: `repeat(${workbenchItems.length}, minmax(88px, 1fr))` }}
+                    style={{ gridTemplateColumns: `repeat(${launcherColumns(workbenchItems.length)}, minmax(88px, 1fr))` }}
                   >
                     {workbenchItems.map((item) => (
                       <Button
@@ -644,6 +651,20 @@ function AppShell() {
                     >
                       {t('nav.apps')}
                     </Button>
+                    {mcpAvailable && (
+                      <Button
+                        type="text"
+                        block
+                        icon={<ApiOutlined />}
+                        style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
+                        onClick={() => {
+                          setAccountOpen(false)
+                          navigate('/connect')
+                        }}
+                      >
+                        {t('connect.navTitle')}
+                      </Button>
+                    )}
                     <Divider style={{ margin: '8px 0' }} />
                   </>
                 )}
