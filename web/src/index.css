@@ -3673,6 +3673,7 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 .rp-connect-snippet .rp-code { align-self: stretch; margin: 0; }
 .rp-copy-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .rp-code-collapse .ant-collapse-header { align-items: center; }
+.rp-code-collapse .rp-code { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   .rp-connect-card { transition: none; }
 }

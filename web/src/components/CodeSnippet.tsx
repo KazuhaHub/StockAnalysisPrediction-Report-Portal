@@ -39,7 +39,7 @@ export default function CodeSnippet({ label, text }: { label: string; text: stri
         key: 'code',
         label: <Typography.Text type="secondary">{label}</Typography.Text>,
         extra: button,
-        children: <pre className="rp-code rp-code--nowrap" style={{ margin: 0 }}>{text}</pre>,
+        children: <pre className="rp-code rp-code--nowrap">{text}</pre>,
       }]}
     />
   )
