@@ -24,7 +24,7 @@ account cannot read is reported as "not found". Result sizes are capped (search 
 
 Everything below is also available in the web UI: administrators use **Accounts & security, MCP**
 (`/manage/mcp`) for the switch, the unit policy and every account's tokens, and each account creates its
-own tokens under **My account, MCP tokens**. The new token and the lines to paste into Claude Code or
+own tokens on the connect page (`/connect`, **Workbench, Connect an AI assistant**). The new token and the lines to paste into Claude Code or
 Cursor are shown once, when it is created.
 
 ## Running analyses
@@ -167,8 +167,8 @@ unit allows (`read` or `account`). Approving asks for your password or a second-
 creating a token.
 
 The connection stays alive while it is used: each use renews it, and if it is not used for as long as
-your unit's token lifetime (90 days by default), you are asked again. A unit with no limit never asks again: the connection lasts until it is disconnected. Under My account, Security,
-"Connected apps" lists each one with its level and last use, and Disconnect ends it at once.
+your unit's token lifetime (90 days by default), you are asked again. A unit with no limit never asks again: the connection lasts until it is disconnected. On the connect page, **Connected & tokens**
+(`/connect?tab=manage`) lists each one with its level and last use, and Disconnect ends it at once.
 Administrators see and disconnect them in the same list as tokens. Nothing is pasted, so there is
 nothing to leak.
 

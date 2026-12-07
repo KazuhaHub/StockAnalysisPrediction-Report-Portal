@@ -4966,7 +4966,7 @@
   "oauth.consent.level.account": "與你相同：可以做你在瀏覽器裡能做的事。",
   "oauth.consent.stays_one": "你使用期間它會一直保持連接。如果連續 {{count}} 天沒有使用，會再次請你確認。",
   "oauth.consent.stays_other": "你使用期間它會一直保持連接。如果連續 {{count}} 天沒有使用，會再次請你確認。",
-  "oauth.consent.revokeHint": "你可以隨時在「我的帳號」的「安全」裡中斷它。",
+  "oauth.consent.revokeHint": "你可以隨時在以下位置中斷它：",
   "oauth.consent.allow": "允許",
   "oauth.consent.deny": "拒絕",
   "oauth.consent.returning": "正在返回應用……",

@@ -71,6 +71,17 @@ describe('OAuthConsentPage', () => {
     expect(screen.getByText('oauth.consent.revokeHint')).toBeTruthy()
   })
 
+  it('links the disconnect hint to the connect page tab that lists connected assistants', async () => {
+    mount()
+    const link = await screen.findByRole('link', { name: /connect\.tab\.manage/ })
+    expect(link.getAttribute('href')).toBe('/connect?tab=manage')
+    // The consent page stays open behind it: the link opens in a new tab, without handing it this window.
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toContain('noopener')
+    expect(link.textContent).toContain('nav.workbench')
+    expect(link.textContent).toContain('connect.navTitle')
+  })
+
   it('says it stays connected until disconnected when the unit has no limit', async () => {
     current = info({ lifetime_days: 0 })
     mount()

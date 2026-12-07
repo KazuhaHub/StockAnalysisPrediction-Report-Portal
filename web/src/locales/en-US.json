@@ -4966,7 +4966,7 @@
   "oauth.consent.level.account": "Same as you: it can do what you can do in the browser.",
   "oauth.consent.stays_one": "It stays connected while you use it. If it is not used for {{count}} day, you will be asked again.",
   "oauth.consent.stays_other": "It stays connected while you use it. If it is not used for {{count}} days, you will be asked again.",
-  "oauth.consent.revokeHint": "You can disconnect it at any time under My account, Security.",
+  "oauth.consent.revokeHint": "You can disconnect it at any time under",
   "oauth.consent.allow": "Allow",
   "oauth.consent.deny": "Deny",
   "oauth.consent.returning": "Returning to the app…",

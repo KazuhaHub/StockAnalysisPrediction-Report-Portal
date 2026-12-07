@@ -4966,7 +4966,7 @@
   "oauth.consent.level.account": "与你相同：可以做你在浏览器里能做的事。",
   "oauth.consent.stays_one": "你使用期间它会一直保持连接。如果连续 {{count}} 天没有使用，会再次请你确认。",
   "oauth.consent.stays_other": "你使用期间它会一直保持连接。如果连续 {{count}} 天没有使用，会再次请你确认。",
-  "oauth.consent.revokeHint": "你可以随时在“我的账号”的“安全”里断开它。",
+  "oauth.consent.revokeHint": "你可以随时在以下位置断开它：",
   "oauth.consent.allow": "允许",
   "oauth.consent.deny": "拒绝",
   "oauth.consent.returning": "正在返回应用……",

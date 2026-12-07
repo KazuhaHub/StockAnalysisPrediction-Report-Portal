@@ -157,7 +157,13 @@ export default function OAuthConsentPage() {
                     </Radio.Group>
                   </div>
                   <Typography.Text type="secondary">{days === 0 ? t('oauth.consent.staysForever') : t('oauth.consent.stays', { count: days })}</Typography.Text>
-                  <Typography.Text type="secondary">{t('oauth.consent.revokeHint')}</Typography.Text>
+                  <Typography.Text type="secondary">
+                    {t('oauth.consent.revokeHint')}{' '}
+                    {/* A new tab, so the pending approval on this page is not lost. */}
+                    <Typography.Link href="/connect?tab=manage" target="_blank" rel="noopener noreferrer">
+                      {[t('nav.workbench'), t('connect.navTitle'), t('connect.tab.manage')].join(' › ')}
+                    </Typography.Link>
+                  </Typography.Text>
                 </>
               )}
               {actionError && <Alert type="error" showIcon title={actionError} />}

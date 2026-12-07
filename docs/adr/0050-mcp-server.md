@@ -144,7 +144,7 @@ person's assistant, so every MCP call has a person, an OU and a role behind it.
 
 An account's assistant proves who it is in one of two ways, built in this order:
 
-1. **Personal access tokens.** The account creates a token under "My account", names it, picks its
+1. **Personal access tokens.** The account creates a token on the connect page (`/connect`), names it, picks its
    access level (no higher than its OU allows, see below) and a lifetime (no longer than its OU
    allows), and pastes it into the client as a Bearer header. This covers every client that lets
    you set a header (Claude Code, Cursor, Dify).
@@ -154,7 +154,7 @@ An account's assistant proves who it is in one of two ways, built in this order:
    claude.ai connectors) need this. The consent page shows the access level being granted, capped by
    the OU like a personal token. Built second, in its own pull requests, after personal tokens ship.
 
-Either way the credential is shown or issued once, stored only as a hash, listed under "My account"
+Either way the credential is shown or issued once, stored only as a hash, listed on the connect page's "Connected & tokens" tab (`/connect?tab=manage`)
 with its client, level, last use and expiry, revocable there by its owner and by an administrator,
 and refused on the next call once the account is disabled, moved to an OU that turns MCP off, or the
 credential is revoked or expired.
@@ -232,8 +232,8 @@ It is **off** by default; when off, `/mcp` and the OAuth endpoints answer 404 li
 
 Phase 1 shipped the endpoint, the tools and the administration **API**; the UI described below followed
 in its own change. Every operation is available through the endpoints under `/api/me/mcp/*` and
-`/api/admin/mcp/*`, which is also what `scripts/e2e_check.py` drives. The screens: an "MCP tokens" section
-under My account (`/account/security`), and the console page `/manage/mcp`, which carries the OU policy
+`/api/admin/mcp/*`, which is also what `scripts/e2e_check.py` drives. The screens: the connect page (`/connect`, reached from the workbench; its "Connected & tokens" tab,
+`/connect?tab=manage`, lists and revokes tokens and connected assistants), and the console page `/manage/mcp`, which carries the OU policy
 (own value, effective value and source unit, in the scope rail beside the share links and export policies)
 and the portal-wide switch, address and token list. The account's page has the "MCP and API access" section.
 
