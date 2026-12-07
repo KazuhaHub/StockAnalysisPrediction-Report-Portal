@@ -362,7 +362,9 @@ func mcpClampedSQL(snap ouPolicySnapshot, now time.Time) (string, []any) {
 // never a reason to purge. A unit whose policy cannot be resolved allows nothing, as the endpoint does.
 func mcpSuspendedSQL(snap ouPolicySnapshot) (string, []any) {
 	var personalOff, oauthOff []int64
+	known := []int64{0} // 0 is "no unit", which sits in the Default OU
 	for id := range snap.graph.nodes {
+		known = append(known, id)
 		methods := mcpAuthNone
 		if p, err := snap.resolve(id); err == nil {
 			methods = p.MCPAuthMethods.Effective
@@ -398,6 +400,15 @@ func mcpSuspendedSQL(snap ouPolicySnapshot) (string, []any) {
 			parts = append(parts, p)
 		}
 	}
+	// An account in a unit the snapshot does not know has no policy the endpoint can resolve, so it is refused
+	// there and must not be counted live here (mcpClampedSQL treats it the same way).
+	slices.Sort(known)
+	ph := make([]string, len(known))
+	for i, id := range known {
+		ph[i] = "?"
+		args = append(args, id)
+	}
+	parts = append(parts, `COALESCE(u.group_id,0) NOT IN (`+strings.Join(ph, ",")+`)`)
 	if len(parts) == 0 {
 		return "", nil
 	}

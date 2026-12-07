@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -189,10 +190,13 @@ func TestOAuthAuthorizeShowsASpecificErrorToASignedInAccountWithOAuthOff(t *test
 		_, challenge := pkcePair("f")
 		u := authorizeURL(client, oauthTestRedirect, challenge, "s", nil)
 		e.setMethods("token")
-		// Signed in: our own error page names the cause.
+		// Signed in: the client's own, already validated redirect gets access_denied with the original state
+		// (RFC 6749 section 4.1.2.1), so the assistant is not left waiting.
 		w := e.do("alice", "GET", u, "")
-		if loc := w.Header().Get("Location"); w.Code != 302 || loc != "/oauth/consent?error=oauth_not_allowed" {
-			t.Fatalf("signed-in authorize = %d %q", w.Code, loc)
+		back, _ := url.Parse(w.Header().Get("Location"))
+		if w.Code != 302 || back == nil || back.Scheme+"://"+back.Host+back.Path != oauthTestRedirect ||
+			back.Query().Get("error") != "access_denied" || back.Query().Get("state") != "s" || back.Query().Get("error_description") == "" || back.Query().Get("code") != "" {
+			t.Fatalf("signed-in authorize = %d %q", w.Code, w.Header().Get("Location"))
 		}
 		// Anonymous: nothing about the policy is revealed, the request proceeds to the sign-in-gated page.
 		w = e.get(u)
@@ -203,8 +207,12 @@ func TestOAuthAuthorizeShowsASpecificErrorToASignedInAccountWithOAuthOff(t *test
 		// The page's own API and the decision refuse it too.
 		wantCode(t, e.do("alice", "GET", "/api/oauth/requests/"+req, ""), 403, "mcp_oauth_method_off")
 		wantCode(t, e.decide("alice", req, true, "read"), 403, "mcp_oauth_method_off")
-		// A refusal by the person is still answered.
-		wantCode(t, e.decide("alice", req, false, ""), 200, "")
+		// The consent page's button sends the refusal back to the client, and the request is spent.
+		w = e.decide("alice", req, false, "")
+		wantCode(t, w, 200, "")
+		if r, _ := url.Parse(decodeMap(t, w)["redirect"].(string)); r.Query().Get("error") != "access_denied" || r.Query().Get("state") != "st-1" && r.Query().Get("state") != "s" {
+			t.Fatalf("deny redirect = %v", decodeMap(t, w)["redirect"])
+		}
 		// Turned back on, the same flow works.
 		e.setMethods("both")
 		w = e.do("alice", "GET", u, "")
@@ -461,4 +469,68 @@ func TestMCPPolicyJSONCarriesTheMethods(t *testing.T) {
 	if got["auth_methods"] != "oauth" {
 		t.Fatalf("policy json = %v", got)
 	}
+}
+
+func TestMCPSuspendedLeavesOutAccountsInAUnitTheSnapshotDoesNotKnow(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		e.mint("alice", "read", 5)
+		active := func() int {
+			w := e.do("admin", "GET", "/api/admin/mcp/tokens?active=1&account=alice", "")
+			wantCode(t, w, 200, "")
+			return len(decodeMap(t, w)["tokens"].([]any))
+		}
+		if active() != 1 {
+			t.Fatal("the token must be active in a known unit")
+		}
+		// The endpoint refuses an account whose unit cannot be resolved, so the list must not call it live.
+		mustExec(t, e.s.st, `UPDATE users SET group_id=999999 WHERE username='alice'`)
+		if n := active(); n != 0 {
+			t.Fatalf("active = %d for an account in an unknown unit, want 0", n)
+		}
+	})
+}
+
+// Suspension does not pause any clock: a grant that sat idle past its window while OAuth was off is gone when it
+// is turned back on, and one still inside the window resumes.
+func TestSuspensionDoesNotPauseTheIdleWindow(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		now := time.Now()
+		grant := func(client string) int64 {
+			toks, err := e.s.st.ListAccountTokens("alice")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tk := range toks {
+				if tk.ClientID == client {
+					return tk.ID
+				}
+			}
+			t.Fatalf("no grant for %s", client)
+			return 0
+		}
+		// idle makes the grant look as if it was last used d ago, under the unit's 30 day window.
+		idle := func(id int64, d time.Duration) {
+			last := now.Add(-d)
+			mustExec(t, e.s.st, `UPDATE account_tokens SET expires_at=? WHERE id=?`, mcpInstant(last.Add(oauthAccessTTL)), id)
+			mustExec(t, e.s.st, `UPDATE oauth_refresh_tokens SET expires_at=? WHERE account_token_id=? AND rotated_at IS NULL`, mcpInstant(last.Add(30*24*time.Hour)), id)
+		}
+		oldClient, oldTok := e.connect("alice", "read")
+		freshClient, freshTok := e.connect("alice", "read")
+		oldID, freshID := grant(oldClient), grant(freshClient)
+		e.setMethods("token") // OAuth off
+		idle(oldID, 70*24*time.Hour)
+		idle(freshID, 10*24*time.Hour)
+		e.setMethods(nil) // back on
+		wantOAuthError(t, e.refresh(oldClient, oldTok.Refresh), 400, "invalid_grant")
+		wantCode(t, e.refresh(freshClient, freshTok.Refresh), 200, "")
+		if _, err := e.s.st.PurgeEndedAccountTokens(now); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := e.s.st.AccountTokenByID(oldID); got != nil {
+			t.Fatal("the grant idle past its window is still there")
+		}
+		if got, _ := e.s.st.AccountTokenByID(freshID); got == nil {
+			t.Fatal("the grant inside its window was removed")
+		}
+	})
 }

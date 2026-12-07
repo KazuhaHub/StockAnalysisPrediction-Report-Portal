@@ -702,12 +702,15 @@ func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	if strings.Contains(" "+q.Get("scope")+" ", " mcp:account ") {
 		level = mcpLevelAccount
 	}
-	// A person who is already signed in is told at once when their unit does not allow OAuth. Somebody who is
-	// not signed in learns nothing about any unit's policy: the request goes on to the sign-in-gated page, whose
-	// own API and decision refuse it the same way.
+	// A person who is already signed in, whose unit does not allow OAuth, has the request answered to the client
+	// at once with access_denied (RFC 6749 section 4.1.2.1), so the assistant is not left waiting. The address
+	// is the registered one validated above and the person is known, so this is not a bounce for a stranger.
+	// Somebody who is not signed in learns nothing about any unit's policy: the request goes on to the
+	// sign-in-gated page, whose own API refuses it and whose button sends the same answer back.
 	if user := s.currentActiveUser(r); user != "" {
 		if pol, perr := s.mcpPolicyFor(user); perr == nil && !pol.allows(mcpKindOAuth) {
-			consentError("oauth_not_allowed")
+			http.Redirect(w, r, oauthRedirectWith(redirect, map[string]string{"error": "access_denied",
+				"error_description": "OAuth sign-in is not allowed for this account", "state": q.Get("state")}), http.StatusFound)
 			return
 		}
 	}
