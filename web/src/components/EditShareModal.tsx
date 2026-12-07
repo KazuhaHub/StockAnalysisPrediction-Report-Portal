@@ -1,10 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { App, Button, Modal, Radio, Select, Space, Input, Typography } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api/client'
 import { NO_LIMIT, type ShareEditBody } from '../api/shares'
-import { defaultLifetime, generatePasscode, lifetimePresets, passcodeValid, PASSCODE_MAX_BYTES, PASSCODE_MIN_BYTES } from '../lib/shares'
+import { defaultLifetime, generatePasscode, lifetimePresets, passcodeTrimmed, passcodeValid, PASSCODE_MAX_BYTES, PASSCODE_MIN_BYTES } from '../lib/shares'
 import { shareErrText } from '../lib/shareErrors'
 import { notifyError } from '../lib/notify'
 import type { Translate } from '../lib/translate'
@@ -90,6 +90,7 @@ function EditShareForm({ share, maxDays, admin, onClose, onSaved }: {
       maskClosable={!saving}
       onOk={save}
       onCancel={onClose}
+      keyboard={!saving}
       zIndex={ABOVE_POPOVER_Z}
       destroyOnHidden
     >
@@ -125,17 +126,19 @@ function EditShareForm({ share, maxDays, admin, onClose, onSaved }: {
 }
 
 /** The passcode input with its generated default, a way to draw another, and the bytes rule beneath. */
-export function PasscodeField({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled?: boolean }): ReactNode {
+export function PasscodeField({ value, onChange, disabled, autoFocus }: { value: string; onChange: (value: string) => void; disabled?: boolean; autoFocus?: boolean }): ReactNode {
   const { t } = useTranslation()
+  const hintId = useId()
   return (
     <div style={{ marginTop: 8 }}>
       <div className="rp-share-generated">
-        <Input aria-label={t('share.passcode')} value={value} disabled={disabled} status={value && !passcodeValid(value) ? 'error' : undefined}
+        <Input aria-label={t('share.passcode')} aria-describedby={hintId} value={value} disabled={disabled} autoFocus={autoFocus}
+          status={value && !passcodeValid(value) ? 'error' : undefined}
           onChange={(e) => onChange(e.target.value)} autoComplete="off" spellCheck={false} />
         <Button icon={<ReloadOutlined />} disabled={disabled} aria-label={t('share.passcodeNew')} title={t('share.passcodeNew')} onClick={() => onChange(generatePasscode())} />
       </div>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        {t('share.passcodeHint', { min: PASSCODE_MIN_BYTES, max: PASSCODE_MAX_BYTES })}
+      <Typography.Text id={hintId} type={passcodeTrimmed(value) ? 'secondary' : 'danger'} style={{ fontSize: 12 }}>
+        {t(passcodeTrimmed(value) ? 'share.passcodeHint' : 'share.passcodeEdgeSpace', { min: PASSCODE_MIN_BYTES, max: PASSCODE_MAX_BYTES })}
       </Typography.Text>
     </div>
   )

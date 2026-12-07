@@ -44,7 +44,11 @@ export function generatePasscode(length = 10): string {
 
 /** The passcode's length in bytes, which is what the server bounds (bcrypt's input limit). */
 export const passcodeBytes = (value: string) => new TextEncoder().encode(value).length
+/** A space at either end is lost when a passcode is pasted into a chat or an e-mail, locking the
+ *  recipient out, so a passcode may not start or end with one. */
+export const passcodeTrimmed = (value: string) => value === value.trim()
 export const passcodeValid = (value: string) => {
+  if (!passcodeTrimmed(value)) return false
   const n = passcodeBytes(value)
   return n >= PASSCODE_MIN_BYTES && n <= PASSCODE_MAX_BYTES
 }

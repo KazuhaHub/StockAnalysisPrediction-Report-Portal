@@ -107,7 +107,7 @@ export default function ShareRowActions({ row, admin, canDelete, compact, editDi
           <Button size="small" type="text" icon={<EllipsisOutlined aria-hidden="true" />} aria-label={t('share.more')} onClick={(e) => e.stopPropagation()} />
         </Dropdown>
       )}
-      {viewing && <SharePasscodeDialog id={row.id} admin={admin} onClosed={() => { setViewing(false); onHold?.(false) }} />}
+      {viewing && <SharePasscodeDialog id={row.id} admin={admin} live={row.state === 'live'} onChanged={onChanged} onClosed={() => { setViewing(false); onHold?.(false) }} />}
     </span>
   )
 }
