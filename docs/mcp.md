@@ -100,8 +100,10 @@ instants (`created_at`, a fire's `fired_at`) are UTC.
 The workflow must be one the account may run on the scheduled-task surface, so a workflow outside the unit's
 allow-list, or an agent-chat app, is refused, and the rows are checked against the workflow's inputs as
 `start_run` checks them. A non-administrator sees and changes only their own tasks; someone else's task, or
-a deleted one, answers "not found". Each fire queues a run that counts toward the run quota like any other. The cadence's own fires are never
-refused for quota, the run window or the active-run cap (they are the schedule working). `run_schedule_now`,
+a deleted one, answers "not found". Each fire queues a run that counts toward the run quota like any other. A cadence fire is held to the owner's run quota only (not the run window, the active-run cap or the
+allow-list): a non-administrator owner who is over quota gets no run that period, the period is used up (the next one
+fires normally), and a `schedule.skip` audit row records it; `get_schedule` lists these as `recent_skips`. An
+administrator owner is never skipped. `run_schedule_now`,
 a deliberate extra run, meets those rules for a non-administrator exactly as `start_run` does and is refused
 with the same wording; it skips only the same-day reuse of an existing report. Use
 `list_run_targets` with `surface` set to `recurring` to see the workflows a schedule accepts. `update_schedule`
@@ -112,7 +114,7 @@ portal with more rows than a call may carry can still be renamed. `set_schedule_
 
 Creating, changing, pausing, resuming, running now and deleting a task are all recorded in the audit log
 (`schedule.create`, `schedule.update`, `schedule.enable`, `schedule.disable`, `schedule.run`,
-`schedule.delete`), whether the change came from the browser or from MCP; a change through MCP adds
+`schedule.delete`; plus `schedule.skip`, written by the portal for a fire withheld over quota), whether the change came from the browser or from MCP; a change through MCP adds
 `via: "mcp"` and the `token_id` of the credential. The rows of the template are not written to the log.
 
 ## Enable it

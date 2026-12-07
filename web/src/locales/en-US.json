@@ -291,6 +291,7 @@
   "audit.a.schedule.disable": "paused a scheduled task",
   "audit.a.schedule.run": "ran a scheduled task now",
   "audit.a.schedule.delete": "deleted a scheduled task",
+  "audit.a.schedule.skip": "skipped a scheduled task run (over the run quota)",
   "audit.a.target.change": "changed a workflow",
   "audit.a.token.create": "created an API token",
   "audit.a.token.delete": "deleted an API token",

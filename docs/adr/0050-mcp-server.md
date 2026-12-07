@@ -342,7 +342,7 @@ stays reserved for that.
   run window, active-run cap and the allow-list for the `recurring` surface; `checkRunQuota`), and refuses with
   the same answer: the browser's status codes and bodies, `mcpSubmitError`'s wording over MCP. It
   deliberately leaves out same-day reuse, because a run-now is a deliberate re-run. The cadence's own
-  fires (`recurringTick`) are not refused, as before.
+  fires are held to the owner's run quota only (ADR 0018 amendment): see "Cadence fires and the run quota".
 - **Edits.** The field update no longer writes `enabled` (`UpdateRecurringFields`); the flag is changed only
   through `SetRecurringEnabled`, and an edit applies one only when it differs from the task as read, so
   an edit does not undo a concurrent toggle. A request that does not mention priority keeps the stored
@@ -362,11 +362,26 @@ stays reserved for that.
   that spends run quota every day deserves the same trail regardless of origin. New actions, in the
   Runs category, target type `schedule`, target id the schedule id: `schedule.create`, `schedule.update`,
   `schedule.enable`, `schedule.disable`, `schedule.run` (a manual run now, with the `job_id`) and
-  `schedule.delete`. The detail names the schedule, its workflow, cadence, enabled state, owner and the row
+  `schedule.delete`, and `schedule.skip` (see below). The detail names the schedule, its workflow, cadence, enabled state, owner and the row
   count, never the rows (a template can carry a whole prompt). A change through MCP adds `via: "mcp"` and the
   `token_id` of the credential, as the run rows do. The cadence's own fires are not audited: they are the
   schedule working, and the run queue records the jobs. This adds no table or column; it only introduces
   audit action names (and their console labels in the three locales).
+
+### Cadence fires and the run quota (owner decision, 2026-12-06)
+
+A cadence fire queues runs on the owner's behalf, so a schedule must not be a way around the run quota.
+`recurringTick` therefore checks the owner's run quota (`checkRunQuota`, the check `submitRun` and run-now
+use) with the task's row count before it creates the job, when the owner is a non-administrator whose
+account exists. Only the quota is checked: the run window, the active-run cap and the allow-list stay as they
+were for a cadence fire. When the quota refuses, no job is created, the period is still stamped (the stamp is
+written before the fire, so the task is not retried every tick and the next period fires normally), one
+`schedule.skip` audit row is written (actor `system`, in the owner's OU, detail `reason: quota_exceeded`, the
+quota numbers, the owner and `via: "schedule"`) and one log line. An administrator owner, and an owner whose
+account no longer exists, fire as before. `get_schedule` lists up to ten `recent_skips` from those rows. The
+owner is not notified in the portal: the notification subsystem is an event pipeline with routing, channel
+revisions and source cycles built around job completion, and a new event type would be a subsystem change,
+not a reuse; the audit row is the record.
 
 ## Data model (approved 2026-12-06, owner delegated the layout)
 

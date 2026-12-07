@@ -26,7 +26,8 @@ func (s *Server) recurringLoop() {
 	}
 }
 
-// Closing builtin:recurring for an OU governs interactive access to the routes only (routes.go); it
+// A cadence fire is held to the owner's run quota (skipCadenceFireForQuota) and to nothing else a run
+// submission checks. Closing builtin:recurring for an OU governs interactive access to the routes only (routes.go); it
 // does not pause automation, so the tick below never consults app access and existing schedules keep
 // running (TestRecurringTickIgnoresTheSwitch).
 //
@@ -47,8 +48,47 @@ func (s *Server) recurringTick() {
 			log.Printf("recurring task %d (%q): stamping last_fired failed, not firing: %v", task.ID, task.Name, err)
 			continue
 		}
+		if s.skipCadenceFireForQuota(task) {
+			continue
+		}
 		s.fireRecurringTask(task)
 	}
+}
+
+// skipCadenceFireForQuota applies the owner's run quota to a cadence fire (ADR 0018 amendment). A fire
+// queues runs on the owner's behalf, so a non-administrator owner out of quota gets no job this period:
+// the period is already stamped (recurringTick stamps before it fires), so the task is not retried every
+// tick and the next period fires normally, and one schedule.skip audit row and one log line record why.
+// Only the quota is checked: the run window, the active-run cap and the allow-list stay as they were for a
+// cadence fire. An administrator owner, and an owner whose account no longer exists, are never skipped
+// (a gone owner fires as before).
+func (s *Server) skipCadenceFireForQuota(task RecurringTask) bool {
+	owner := s.st.GetUser(task.CreatedBy)
+	if owner == nil || s.isAdmin(task.CreatedBy) {
+		return false
+	}
+	rows := len(decodeRecurringRows(task.Rows))
+	e := s.checkRunQuota(task.CreatedBy, rows)
+	if e == nil {
+		return false
+	}
+	detail := map[string]any{
+		"reason": e.Code, "name": task.Name, "target_id": task.TargetID, "owner": task.CreatedBy,
+		"rows": rows, "freq": task.Freq, "at_time": task.AtTime, "via": "schedule",
+	}
+	for k, v := range e.Extra {
+		detail[k] = v
+	}
+	if tg, ok := s.st.GetTarget(task.TargetID); ok {
+		detail["target_name"] = tg.Name
+	}
+	// The portal itself is the actor (the system-origin convention); the row sits in the owner's OU.
+	s.st.WriteAudit(AuditEntry{
+		Actor: auditSystemActor, ActorOU: s.st.PrimaryGroupOf(task.CreatedBy), Action: AuditScheduleSkip,
+		TargetType: "schedule", TargetID: itoa64(task.ID), Detail: auditJSON(detail),
+	})
+	log.Printf("recurring task %d (%q): skipped this period, owner %q is over the run quota", task.ID, task.Name, task.CreatedBy)
+	return true
 }
 
 // fireRecurringTask creates one batch job from the task's template and records the fire. It is used

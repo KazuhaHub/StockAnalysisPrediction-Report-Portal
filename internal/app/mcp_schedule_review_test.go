@@ -15,7 +15,7 @@ import (
 
 // A manual run-now meets the refusals a run submission does, on both surfaces, for a non-administrator:
 // an exhausted run quota refuses it with the browser's quota answer and the wording start_run gives. An
-// administrator is not refused, and the cadence's own fires never are.
+// administrator is not refused.
 func TestScheduleRunNowMeetsTheRunQuota(t *testing.T) {
 	forMCPScheduleEnvs(t, func(t *testing.T, e *mcpEnv) {
 		tok, target := e.runner()
@@ -54,13 +54,6 @@ func TestScheduleRunNowMeetsTheRunQuota(t *testing.T) {
 		}
 		if rows := e.runAuditRows("schedule.run", strconv.FormatInt(sc.ID, 10)); len(rows) != 1 {
 			t.Fatalf("%d schedule.run rows, want only the run that happened", len(rows))
-		}
-
-		// The cadence's own fire is not refused.
-		seedRecurring(t, st, target, "alice", RecurringTask{Name: "Tick", Freq: "daily", AtTime: "00:00", Enabled: true})
-		e.s.recurringTick()
-		if countRows(t, st, "batch_jobs") <= jobs {
-			t.Fatal("the cadence's fire was refused by the quota")
 		}
 
 		// An administrator is not refused.

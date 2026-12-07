@@ -193,13 +193,16 @@ const (
 	// instruction that spends run quota every day is audited whichever entrance changed it, the browser or
 	// an MCP credential (detail via and token_id). schedule.run is the manual run-now, with the job it
 	// queued; the cadence's own fires are not audited (they are the schedule working, and the run queue
-	// records the jobs).
+	// records the jobs), except a fire withheld for the quota (schedule.skip).
 	AuditScheduleCreate  = "schedule.create"
 	AuditScheduleUpdate  = "schedule.update"
 	AuditScheduleEnable  = "schedule.enable"
 	AuditScheduleDisable = "schedule.disable"
 	AuditScheduleRun     = "schedule.run"
 	AuditScheduleDelete  = "schedule.delete"
+	// schedule.skip is a cadence fire the portal itself withheld because the owner was over the run
+	// quota (actor system, detail names the owner and the quota numbers).
+	AuditScheduleSkip = "schedule.skip"
 
 	// Credentials and egress — the things that let something out of the portal.
 	AuditTokenCreate          = "token.create"
@@ -553,7 +556,7 @@ var auditCategories = []auditCategory{
 		AuditReportRead, AuditReportIngest, AuditReportCreate, AuditReportEdit, AuditReportRestore, AuditReportDelete,
 	}},
 	{"runs", []string{AuditRunSubmit, AuditRunCancel, AuditRunChange, AuditRunDelete, AuditTargetChange,
-		AuditScheduleCreate, AuditScheduleUpdate, AuditScheduleEnable, AuditScheduleDisable, AuditScheduleRun, AuditScheduleDelete}},
+		AuditScheduleCreate, AuditScheduleUpdate, AuditScheduleEnable, AuditScheduleDisable, AuditScheduleRun, AuditScheduleDelete, AuditScheduleSkip}},
 	{"forecast", []string{
 		AuditForecastAuto, AuditForecastEvalRun, AuditForecastDryGate, AuditForecastBench,
 		AuditForecastPopulation, AuditForecastRepair, AuditForecastReader, AuditForecastFallback,

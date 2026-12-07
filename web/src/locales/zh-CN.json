@@ -291,6 +291,7 @@
   "audit.a.schedule.disable": "暂停计划任务",
   "audit.a.schedule.run": "立即运行计划任务",
   "audit.a.schedule.delete": "删除计划任务",
+  "audit.a.schedule.skip": "计划任务因超出运行配额而跳过",
   "audit.a.target.change": "变更工作流",
   "audit.a.token.create": "创建 API 令牌",
   "audit.a.token.delete": "删除 API 令牌",

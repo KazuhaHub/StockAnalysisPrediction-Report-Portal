@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -201,6 +202,13 @@ type mcpScheduleFire struct {
 	Status  string `json:"status,omitempty"`
 }
 
+// mcpScheduleSkip is a period the portal withheld a cadence fire for (the owner was over the run quota),
+// read from the audit log.
+type mcpScheduleSkip struct {
+	At     string `json:"at"`
+	Reason string `json:"reason"`
+}
+
 type mcpSchedule struct {
 	ID          int64               `json:"id"`
 	Name        string              `json:"name"`
@@ -222,6 +230,7 @@ type mcpSchedule struct {
 	NextRunUTC  string              `json:"next_run_utc,omitempty"`
 	Rows        []map[string]string `json:"rows,omitempty"`
 	RecentFires []mcpScheduleFire   `json:"recent_fires,omitempty"`
+	RecentSkips []mcpScheduleSkip   `json:"recent_skips,omitempty"`
 }
 
 type mcpScheduleResult struct {
@@ -327,6 +336,15 @@ func (s *Server) mcpScheduleOf(t RecurringTask, targetName string, detail bool) 
 		out.Rows = rows
 		for _, r := range s.st.ListRecurringRuns(t.ID, mcpScheduleFiresMax) {
 			out.RecentFires = append(out.RecentFires, mcpScheduleFire{FiredAt: mcpLocalTime(r.FiredAt), RunID: r.JobID, Status: r.JobStatus})
+		}
+		// Periods withheld for the run quota leave no fire; the audit rows say when and why.
+		skips, _ := s.st.ListAudit(AuditFilter{Action: AuditScheduleSkip, TargetType: "schedule", TargetID: itoa64(t.ID), Limit: mcpScheduleFiresMax})
+		for _, a := range skips {
+			var d struct {
+				Reason string `json:"reason"`
+			}
+			json.Unmarshal([]byte(a.Detail), &d)
+			out.RecentSkips = append(out.RecentSkips, mcpScheduleSkip{At: a.At, Reason: d.Reason})
 		}
 	}
 	return out

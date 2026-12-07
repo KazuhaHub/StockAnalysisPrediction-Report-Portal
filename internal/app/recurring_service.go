@@ -156,8 +156,8 @@ func (s *Server) setRecurringEnabled(user string, task RecurringTask, enabled bo
 // touch last_fired, so the next scheduled fire is unaffected. A non-administrator's run-now meets the
 // refusals a run submission does (run window, active-run cap, workflow allow-list, run quota), because it
 // queues a run on their behalf like any other; same-day reuse is deliberately left out, since a run-now is
-// a deliberate re-run. The cadence's own fires (recurringTick) call fireRecurringTask directly and are
-// never refused. A create failure is a 500 (a real internal error); a genuine no-op (missing target,
+// a deliberate re-run. The cadence's own fires (recurringTick) call fireRecurringTask directly and meet
+// only the owner's run quota (skipCadenceFireForQuota). A create failure is a 500 (a real internal error); a genuine no-op (missing target,
 // empty template) is a 400.
 func (s *Server) runRecurringNow(user string, task RecurringTask, origin runOrigin) (int64, *recurringErr) {
 	if !s.isAdmin(user) {
