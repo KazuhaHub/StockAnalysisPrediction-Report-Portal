@@ -243,11 +243,19 @@ func mcpLiveSQL(prefix string, now time.Time, maxDays int) (string, []any) {
 // mcpClampedSQL is the same rule across accounts in different units: a condition over aliases t
 // (account_tokens) and u (users) that is true for a personal token its unit's current bound has already
 // ended. Units are grouped by their bound, so the statement stays short however many units there are. A
-// unit whose policy cannot be resolved counts as bound to one day, as the token list shows it. Empty when no
-// unit limits the lifetime.
+// unit whose policy cannot be resolved counts as bound to one day, as the token list shows it; so does an
+// account whose group_id names no unit in the snapshot (the list resolves it the same way and fails the same
+// way).
+//
+// created_at is compared as text, the way every instant here is stored (RFC3339 UTC with a fixed width, so the
+// order of the strings is the order of the instants). A created_at that is not an instant at all cannot be
+// ordered by SQL; the Go path reads it as already ended and this statement leaves it to whatever order the
+// text happens to have. Nothing writes such a value, so the difference is deliberate and left alone.
 func mcpClampedSQL(snap ouPolicySnapshot, now time.Time) (string, []any) {
 	byDays := map[int][]int64{}
+	known := []int64{0} // 0 is "no unit", which the list reads as the Default OU
 	for id := range snap.graph.nodes {
+		known = append(known, id)
 		days := 1
 		if p, err := snap.resolve(id); err == nil {
 			days = p.MCPTokenMaxDays.Effective
@@ -260,9 +268,6 @@ func mcpClampedSQL(snap ouPolicySnapshot, now time.Time) (string, []any) {
 			byDays[days] = append(byDays[days], 0) // accounts in no unit sit in the Default OU
 		}
 	}
-	if len(byDays) == 0 {
-		return "", nil
-	}
 	keys := make([]int, 0, len(byDays))
 	for d := range byDays {
 		keys = append(keys, d)
@@ -270,16 +275,23 @@ func mcpClampedSQL(snap ouPolicySnapshot, now time.Time) (string, []any) {
 	slices.Sort(keys)
 	var parts []string
 	var args []any
-	for _, d := range keys {
-		ids := byDays[d]
+	placeholders := func(ids []int64) string {
 		ph := make([]string, len(ids))
 		for i, id := range ids {
 			ph[i] = "?"
 			args = append(args, id)
 		}
-		parts = append(parts, `(COALESCE(u.group_id,0) IN (`+strings.Join(ph, ",")+`) AND t.created_at<=?)`)
-		args = append(args, mcpInstant(now.Add(-time.Duration(d)*24*time.Hour)))
+		return strings.Join(ph, ",")
 	}
+	cut := func(days int) string { return mcpInstant(now.Add(-time.Duration(days) * 24 * time.Hour)) }
+	for _, d := range keys {
+		parts = append(parts, `(COALESCE(u.group_id,0) IN (`+placeholders(byDays[d])+`) AND t.created_at<=?)`)
+		args = append(args, cut(d))
+	}
+	// An account in a unit the snapshot does not know is bound to one day.
+	slices.Sort(known)
+	parts = append(parts, `(COALESCE(u.group_id,0) NOT IN (`+placeholders(known)+`) AND t.created_at<=?)`)
+	args = append(args, cut(1))
 	return `(t.kind='personal' AND (` + strings.Join(parts, " OR ") + `))`, args
 }
 

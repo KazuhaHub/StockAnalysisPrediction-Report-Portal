@@ -90,7 +90,8 @@ export const MCP_CLIENTS: McpClient[] = [
     name: 'WorkBuddy',
     group: 'chat',
     auth: 'both',
-    steps: keys('workbuddy', 4),
+    steps: keys('workbuddy', 3),
+    notes: note('workbuddy', 'detailNote'),
     // The custom connector takes the CodeBuddy MCP configuration format.
     oauthSnippet: (url) => json({ mcpServers: { [SERVER]: { type: 'streamableHttp', url } } }),
     tokenSnippet: (url, token) => json({ mcpServers: { [SERVER]: { type: 'streamableHttp', url, headers: { Authorization: bearer(token) } } } }),
@@ -184,7 +185,7 @@ export const MCP_CLIENTS: McpClient[] = [
     name: 'CodeBuddy',
     group: 'dev',
     auth: 'both',
-    steps: keys('codebuddy', 4),
+    steps: keys('codebuddy', 3),
     oauthSnippet: (url) => json({ mcpServers: { [SERVER]: { type: 'streamableHttp', url } } }),
     tokenSnippet: (url, token) => json({ mcpServers: { [SERVER]: { type: 'streamableHttp', url, headers: { Authorization: bearer(token) } } } }),
     docUrl: 'https://www.codebuddy.cn/docs/ide/User-guide/MCP',

@@ -306,6 +306,8 @@ func (s *Server) mustEnrollForPage(user string) bool {
 // mail_enabled drive the "email me when done" opt-in).
 func (s *Server) meJSON(user string) map[string]any {
 	forecast := s.forecastAccess(user)
+	// The enrolment wall is read once: it is both a payload field and a reason MCP is not offered.
+	mustEnrol, mustEnrolErr := s.mustEnroll(user)
 	role, name, email := "", user, ""
 	federated, totpEnabled := false, false
 	if usr := s.st.GetUser(user); usr != nil {
@@ -328,13 +330,13 @@ func (s *Server) meJSON(user string) map[string]any {
 		"totp_allowed": s.totpEnrolAllowed(user), "passkey_allowed": s.passkeyEnrolAllowed(user),
 		// Whether the account is held at the enrolment wall right now, so the account page can say
 		// why it cannot go anywhere else (see mustEnrollForPage).
-		"must_enroll_2fa": s.mustEnrollForPage(user),
+		"must_enroll_2fa": mustEnrolErr == nil && mustEnrol,
 
 		"password_recovery": s.passwordRecoveryEnabled(),
 
 		// Whether MCP is usable by this account right now (portal switch on and the OU level above off).
 		// The SPA shows every MCP surface of the account, and only those, behind this one flag.
-		"mcp_available": s.mcpAvailableFor(user),
+		"mcp_available": mustEnrolErr == nil && s.mcpAvailableFor(user, mustEnrol),
 	}
 }
 

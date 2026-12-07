@@ -208,19 +208,16 @@ type mcpPolicy struct {
 }
 
 // mcpAvailableFor is the navigation flag /api/me carries: the portal-wide switch is on and the account's
-// OU grants more than off, and the account is not held on second-factor enrolment (which /mcp refuses with
-// enrolment_required, so the page would only lead to a dead end). A policy or enrolment state that cannot be
-// read reads as unavailable; the endpoint itself refuses independently on every call.
-func (s *Server) mcpAvailableFor(username string) bool {
-	if !s.mcpEnabled() {
+// OU grants more than off, and the account is not held at the second-factor enrolment wall (heldAtWall, which
+// /mcp refuses with enrolment_required, so the page would only lead to a dead end). The caller reads the wall
+// once and passes it in; a wall state it could not read must be treated as unavailable by the caller. A
+// policy that cannot be read reads as unavailable; the endpoint itself refuses independently on every call.
+func (s *Server) mcpAvailableFor(username string, heldAtWall bool) bool {
+	if heldAtWall || !s.mcpEnabled() {
 		return false
 	}
 	pol, err := s.mcpPolicyFor(username)
-	if err != nil || mcpLevelRank(pol.Access) == 0 {
-		return false
-	}
-	holds, err := s.mustEnrollFor(context.Background(), username)
-	return err == nil && !holds
+	return err == nil && mcpLevelRank(pol.Access) > 0
 }
 
 // mcpPolicyFor resolves the account's OU policy from the current tree, with the same resolver the other

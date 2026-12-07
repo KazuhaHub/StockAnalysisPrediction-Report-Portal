@@ -220,3 +220,21 @@ func TestMeHidesMCPFromAnAccountHeldAtTheEnrolmentWall(t *testing.T) {
 		}
 	})
 }
+
+// An account whose unit the policy snapshot does not know is bound to one day by the list, and the SQL filter
+// must say the same, or the list shows "expired" while the active filter counts the token.
+func TestMCPClampedSQLAgreesWithTheListForAnUnknownUnit(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		e.setUnit(mcpLevelRead, 0)
+		raw := e.mint("bob", "read", 20)
+		mustExec(t, e.s.st, `UPDATE account_tokens SET created_at=? WHERE token_hash=?`, mcpInstant(time.Now().Add(-5*24*time.Hour)), tokenDigest(raw))
+		mustExec(t, e.s.st, `UPDATE users SET group_id=? WHERE username='bob'`, 987654)
+		all := decodeMap(t, e.do("admin", "GET", "/api/admin/mcp/tokens", ""))["tokens"].([]any)
+		if len(all) != 1 || all[0].(map[string]any)["status"] != "expired" {
+			t.Fatalf("the list reads the token as %v, want expired", all)
+		}
+		if total := decodeMap(t, e.do("admin", "GET", "/api/admin/mcp/tokens?active=1", ""))["total"].(float64); total != 0 {
+			t.Fatalf("the active filter counts %v tokens, want 0 like the list", total)
+		}
+	})
+}

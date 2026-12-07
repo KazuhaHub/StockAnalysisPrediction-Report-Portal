@@ -11,16 +11,6 @@ import type { Translate } from './translate'
  */
 export const mcpEndpoint = (publicUrl?: string, path = '/mcp'): string => `${(publicUrl || window.location.origin).replace(/\/+$/, '')}${path}`
 
-/** The Claude Code command that adds this portal as an MCP server (docs/mcp.md). */
-export function claudeCodeSnippet(url: string, token: string): string {
-  return `claude mcp add --transport http report-portal ${url} \\\n  --header "Authorization: Bearer ${token}"`
-}
-
-/** The Cursor configuration (~/.cursor/mcp.json). */
-export function cursorSnippet(url: string, token: string): string {
-  return JSON.stringify({ mcpServers: { 'report-portal': { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)
-}
-
 export const mcpStatusTone = (status: McpTokenStatus): StatusTone =>
   status === 'active' ? 'success' : status === 'expired' ? 'warning' : 'neutral'
 

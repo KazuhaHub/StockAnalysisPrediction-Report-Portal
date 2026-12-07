@@ -27,7 +27,7 @@ describe('MCP client definitions', () => {
 
   it('keeps Chinese out of the English strings', () => {
     for (const c of MCP_CLIENTS) {
-      for (const key of clientKeys(c)) expect((en as Record<string, string>)[key]).not.toMatch(/[㐀-鿿]/)
+      for (const key of clientKeys(c)) expect((en as Record<string, string>)[key]).not.toMatch(/[\u3400-\u9fff]/)
     }
   })
 
@@ -76,6 +76,14 @@ describe('MCP client definitions', () => {
       expect(JSON.parse(c.tokenSnippet!(URL, TOKEN).text).mcpServers['report-portal'].headers).toEqual({ Authorization: `Bearer ${TOKEN}` })
     }
     expect(MCP_CLIENTS.find((c) => c.id === 'workbuddy')!.moreDocs?.[0].url).toBe('https://www.codebuddy.cn/docs/ide/User-guide/MCP')
+  })
+
+  it('says WorkBuddy\'s steps follow its documentation, and keeps CodeBuddy\'s configuration path off the gear', () => {
+    const wb = MCP_CLIENTS.find((c) => c.id === 'workbuddy')!
+    expect(wb.steps).toHaveLength(3)
+    expect(wb.notes).toContain('connect.client.workbuddy.detailNote')
+    expect((en as Record<string, string>)['connect.client.codebuddy.s1']).toMatch(/\+.*Configure MCP/)
+    expect((en as Record<string, string>)['connect.client.codebuddy.s1']).not.toMatch(/gear/)
   })
 
   it('gives Claude the exact fields of its connector form, and ChatGPT no token path at all', () => {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
 import { MemoryRouter } from 'react-router'
 import ConnectPage from './ConnectPage'
@@ -25,7 +25,31 @@ describe('ConnectPage', () => {
     expect(apiMock.get.mock.calls.filter(([u]) => u === '/api/me/mcp/tokens')).toHaveLength(1)
   })
 
-  it('leads WorkBuddy with the configuration to paste and the Connect click', async () => {
+  it('keeps the one-time token dialog when the list refresh after creating fails', async () => {
+    apiMock.stepUp.mockReset().mockResolvedValue({ ok: true, token: 'rpm_onetimevalue0123456789', item: {} })
+    let refreshes = 0
+    apiMock.get.mockReset().mockImplementation((url: string) => {
+      if (url !== '/api/me/mcp/tokens') return Promise.resolve({})
+      refreshes += 1
+      return refreshes === 1 ? Promise.resolve(list) : Promise.reject(new Error('boom'))
+    })
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: /mcp\.me\.create$/ }))
+    fireEvent.change(await screen.findByPlaceholderText('mcp.me.namePlaceholder'), { target: { value: 'laptop' } })
+    fireEvent.click(screen.getByRole('button', { name: 'mcp.me.createAction' }))
+    await waitFor(() => { if (!document.querySelector('input[type="password"]')) throw new Error('no proof field') })
+    fireEvent.change(document.querySelector('input[type="password"]')!, { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+    const field = (await screen.findByLabelText('mcp.me.tokenValue')) as HTMLInputElement
+    await waitFor(() => expect(refreshes).toBeGreaterThanOrEqual(2))
+    // The page is still there, with the guides and the dialog that holds the only copy of the token.
+    expect(field.value).toBe('rpm_onetimevalue0123456789')
+    expect(screen.getByLabelText('mcp.me.tokenValue')).toBeTruthy()
+    expect(screen.getByText('connect.chooseTitle')).toBeTruthy()
+    expect(screen.queryByText('connect.loadFailed')).toBeNull()
+  })
+
+  it('leads WorkBuddy with the configuration to paste and the sign-in step', async () => {
     mount()
     fireEvent.click(await screen.findByRole('radio', { name: /WorkBuddy/ }))
     expect(screen.getByText(/connect\.client\.workbuddy\.s3/)).toBeTruthy()
