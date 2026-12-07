@@ -294,14 +294,6 @@ func (s *Server) forecastHint(d forecastDecision) map[string]any {
 	return hint
 }
 
-// mustEnrollForPage is the wall's state as a payload field. A policy that could not be read reads as
-// "not held": /api/me is answering, so the page has to render something, and the gate — not this
-// field — is what refuses the routes that matter.
-func (s *Server) mustEnrollForPage(user string) bool {
-	must, err := s.mustEnroll(user)
-	return err == nil && must
-}
-
 // meJSON is the shared "who am I" payload for /api/me and /api/login (email +
 // mail_enabled drive the "email me when done" opt-in).
 func (s *Server) meJSON(user string) map[string]any {
@@ -329,7 +321,8 @@ func (s *Server) meJSON(user string) map[string]any {
 		// is decided by its OU and the portal's switch, and the page hides what would only fail.
 		"totp_allowed": s.totpEnrolAllowed(user), "passkey_allowed": s.passkeyEnrolAllowed(user),
 		// Whether the account is held at the enrolment wall right now, so the account page can say
-		// why it cannot go anywhere else (see mustEnrollForPage).
+		// why it cannot go anywhere else. A wall that could not be read reads as not held here: /api/me has to
+		// render something, and the gate, not this field, is what refuses the routes that matter.
 		"must_enroll_2fa": mustEnrolErr == nil && mustEnrol,
 
 		"password_recovery": s.passwordRecoveryEnabled(),
