@@ -14,6 +14,10 @@ import type { Translate } from '../lib/translate'
 // serves the reader's own links and the administrator's, which differ only in the endpoint and in the
 // bound they are held to.
 
+/** Above antd's popup layers (a popover sits at 1030): the report page opens its dialogs from the Share
+ *  popover, which stays open beneath them. antd hands the value on to popups inside the dialog. */
+export const ABOVE_POPOVER_Z = 1100
+
 type Lifetime = 'keep' | 'never' | number
 type PasscodeChoice = 'keep' | 'set' | 'remove'
 
@@ -86,6 +90,7 @@ function EditShareForm({ share, maxDays, admin, onClose, onSaved }: {
       maskClosable={!saving}
       onOk={save}
       onCancel={onClose}
+      zIndex={ABOVE_POPOVER_Z}
       destroyOnHidden
     >
       <Space orientation="vertical" size={16} style={{ width: '100%' }}>

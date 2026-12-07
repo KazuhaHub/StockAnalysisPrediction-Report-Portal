@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ShareButton from './ShareButton'
+import { mockWideViewport } from '../test/wide'
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), del: vi.fn() }))
 const gates = vi.hoisted(() => ({ admin: false }))
@@ -92,7 +93,12 @@ describe('the Share button', () => {
     expect(await screen.findByText('share.state.live')).toBeTruthy()
     expect(screen.getByLabelText('share.locked')).toBeTruthy()
     expect(api.get).toHaveBeenCalledWith('/api/shares?report_id=9')
-    expect(screen.getByRole('button', { name: 'share.revoke' })).toBeTruthy()
+    // In the popover Revoke sits in the menu, so the link keeps to one line in a narrow panel.
+    expect(screen.queryByRole('button', { name: 'share.revoke' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'share.more' }))
+    fireEvent.click(await screen.findByText('share.revoke'))
+    fireEvent.click(await screen.findByRole('button', { name: 'share.revokeAction' }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/shares/1/revoke'))
   })
 
   it('shows an administrator everyone\'s links for the report, with a way into the console', async () => {
@@ -118,5 +124,68 @@ describe('the Share button', () => {
     expect(await screen.findByText(/share\.expiredAgo/)).toBeTruthy()
     expect(screen.getByText(/share\.revokedAgo/)).toBeTruthy()
     expect(screen.queryByText(/share\.expiresIn/)).toBeNull()
+  })
+
+  it('shows the whole link, wrapping, and says which value it copied', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    policy({ allowed: true, max_days: 30 })
+    mount()
+    await open()
+    fireEvent.click(await screen.findByRole('button', { name: 'share.create' }))
+    // A one-line input scrolls to the end of a long address and hides its start; the link wraps instead.
+    const url = await screen.findByLabelText('share.created.url')
+    expect(url.tagName).toBe('TEXTAREA')
+    fireEvent.click(screen.getByRole('button', { name: 'share.copyPasscode' }))
+    expect(await screen.findByText('share.copiedPasscode')).toBeTruthy()
+    expect(writeText).toHaveBeenCalledWith(api.post.mock.calls[0][1].passcode)
+    fireEvent.click(screen.getByRole('button', { name: 'share.copyLink' }))
+    expect(await screen.findByText('share.copied')).toBeTruthy()
+    expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/s#tok-123`)
+  })
+
+  it('stacks the edit dialog above the popover it was opened from', async () => {
+    api.get.mockImplementation((url: string) => url === '/api/shares/policy'
+      ? Promise.resolve({ allowed: true, max_days: 30 })
+      : Promise.resolve({ shares: [{ id: 1, report_id: 9, created_at: '2026-11-01T00:00:00Z', expires_at: '2027-01-01T00:00:00Z', revoked_at: null, has_passcode: true, locked: false, views: 0, last_opened_at: null, state: 'live' }] }))
+    mount()
+    await open()
+    fireEvent.click(await screen.findByRole('button', { name: 'share.more' }))
+    fireEvent.click(await screen.findByText('share.edit'))
+    await screen.findByText('share.editTitle')
+    // antd draws a popover at z-index 1030 and a modal at 1000, so the dialog opened from the popover sat
+    // under it with its OK button covered. The dialog must sit above every popup layer of the page.
+    const wrap = document.querySelector('.ant-modal-wrap') as HTMLElement
+    expect(Number(wrap.style.zIndex)).toBeGreaterThan(1030)
+  })
+
+  describe('on a desktop, where it is a popover', () => {
+    mockWideViewport()
+    it('keeps the popover, and a link just created, through a revoke confirmation', async () => {
+      const live = { id: 1, report_id: 9, created_at: '2026-11-01T00:00:00Z', expires_at: '2027-01-01T00:00:00Z', revoked_at: null, has_passcode: false, locked: false, views: 0, last_opened_at: null, state: 'live' }
+      api.get.mockImplementation((url: string) => url === '/api/shares/policy'
+        ? Promise.resolve({ allowed: true, max_days: 30 })
+        : Promise.resolve({ shares: [live] }))
+      api.post.mockImplementation((url: string) => url === '/api/shares'
+        ? Promise.resolve({ id: 5, token: 'tok-123', expires_at: '2026-12-31T00:00:00Z' })
+        : Promise.resolve({}))
+      mount()
+      await open()
+      fireEvent.click(await screen.findByRole('button', { name: 'share.create' }))
+      await screen.findByLabelText('share.created.url')
+      for (const button of ['common.cancel', 'share.revokeAction']) {
+        fireEvent.click(screen.getByRole('button', { name: 'share.more' }))
+        fireEvent.click(await screen.findByText('share.revoke'))
+        const press = await screen.findByRole('button', { name: button })
+        // The confirmation stacks above the popover (z-index 1030), like the edit dialog.
+        expect(Number((press.closest('.ant-modal-wrap') as HTMLElement).style.zIndex)).toBeGreaterThan(1030)
+        // The popover closes on a window mousedown outside it; the confirmation is outside it.
+        fireEvent.mouseDown(press)
+        fireEvent.click(press)
+        await waitFor(() => expect(screen.queryByRole('button', { name: button })).toBeNull())
+        expect(screen.getByLabelText('share.created.url')).toBeTruthy()
+      }
+      await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/shares/1/revoke'))
+    })
   })
 })

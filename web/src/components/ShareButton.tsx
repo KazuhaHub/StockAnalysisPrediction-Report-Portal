@@ -1,7 +1,7 @@
 import type { EditableShare } from './EditShareModal'
 import { useCallback, useEffect, useState } from 'react'
-import { App, Button, Input, Radio, Select, Space, Typography } from 'antd'
-import { CopyOutlined, ShareAltOutlined } from '@ant-design/icons'
+import { Alert, App, Button, Input, Radio, Select, Space, Typography } from 'antd'
+import { CheckCircleFilled, CopyOutlined, ShareAltOutlined } from '@ant-design/icons'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import PopoverOrSheet from './PopoverOrSheet'
@@ -29,16 +29,19 @@ export default function ShareButton({ reportId }: { reportId: number }) {
   const { admin } = useAuth()
   const [open, setOpen] = useState(false)
   const [reload, setReload] = useState(0)
+  // A confirmation opened from a link line, outside the popover like the edit dialog.
+  const [held, setHeld] = useState(false)
   const editor = useShareEditor({ admin, maxDays: policy?.max_days ?? null, onSaved: () => setReload((n) => n + 1) })
   if (!policy?.allowed) return null
   return (
     <>
       <PopoverOrSheet
         open={open}
-        // The edit dialog opens outside the popover, and a click in it is a click outside the popover.
-        onOpenChange={(next) => { if (next || !editor.active) setOpen(next) }}
+        // The edit dialog and the revoke confirmation open outside the popover, and a press in them is a
+        // press outside it; closing then would destroy a link just created and not yet copied.
+        onOpenChange={(next) => { if (next || !(editor.active || held)) setOpen(next) }}
         title={t('share.dialog.title')}
-        content={<ShareDialog reportId={reportId} policy={policy} admin={admin} reload={reload} onEdit={editor.edit} onChanged={() => setReload((n) => n + 1)} onDone={() => setOpen(false)} />}
+        content={<ShareDialog reportId={reportId} policy={policy} admin={admin} reload={reload} onEdit={editor.edit} onChanged={() => setReload((n) => n + 1)} onHold={setHeld} onDone={() => setOpen(false)} />}
       >
         <ActionTrigger icon={<ShareAltOutlined />} label={t('share.button')} aria-haspopup="dialog" aria-expanded={open} />
       </PopoverOrSheet>
@@ -56,13 +59,14 @@ function lineWhen(row: Line, t: Translate, language: string) {
   return row.expires_at ? t('share.expiresIn', { when: relativeTime(row.expires_at, language) }) : t('share.neverExpires')
 }
 
-function ShareDialog({ reportId, policy, admin, reload, onEdit, onChanged, onDone }: {
+function ShareDialog({ reportId, policy, admin, reload, onEdit, onChanged, onHold, onDone }: {
   reportId: number
   policy: SharePolicy
   admin: boolean
   reload: number
   onEdit: (row: EditableShare) => void
   onChanged: () => void
+  onHold: (held: boolean) => void
   onDone: () => void
 }) {
   const { t, i18n } = useTranslation()
@@ -106,39 +110,45 @@ function ShareDialog({ reportId, policy, admin, reload, onEdit, onChanged, onDon
   }
   // The clipboard needs a secure context; the field it copies from selects itself on focus, so the value
   // stays recoverable by hand instead of being lost.
-  const copy = async (text: string) => {
+  const copy = async (text: string, done: 'share.copied' | 'share.copiedPasscode') => {
     try {
       await navigator.clipboard.writeText(text)
-      message.success(t('share.copied'))
+      message.success(t(done))
     } catch {
-      message.warning(t('share.copyFailed'))
+      message.warning(t(done === 'share.copied' ? 'share.copyFailed' : 'share.copyFailedPasscode'))
     }
   }
 
   return (
     <div className="rp-share-dialog">
       {created ? (
-        <Space orientation="vertical" size={12} style={{ width: '100%' }}>
-          <Typography.Text strong>{t('share.created.title')}</Typography.Text>
-          <Space.Compact style={{ width: '100%' }}>
-            <Input readOnly aria-label={t('share.created.url')} value={created.url} onFocus={(e) => e.currentTarget.select()} />
-            <Button icon={<CopyOutlined />} onClick={() => copy(created.url)}>{t('common.copy')}</Button>
-          </Space.Compact>
+        <div className="rp-share-created">
+          <Typography.Text strong className="rp-share-created__title">
+            <CheckCircleFilled className="rp-share-created__icon" aria-hidden="true" />{t('share.created.title')}
+          </Typography.Text>
+          <div className="rp-share-created__field">
+            <div className="rp-share-created__head">
+              <Typography.Text type="secondary">{t('share.created.url')}</Typography.Text>
+              <Button size="small" type="link" icon={<CopyOutlined />} aria-label={t('share.copyLink')} onClick={() => copy(created.url, 'share.copied')}>{t('common.copy')}</Button>
+            </div>
+            <Input.TextArea readOnly aria-label={t('share.created.url')} value={created.url} autoSize={{ minRows: 1, maxRows: 4 }}
+              className="rp-share-created__value" onFocus={(e) => e.currentTarget.select()} />
+          </div>
           {created.passcode && (
-            <div>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('share.created.passcode')}</Typography.Text>
-              <Space.Compact style={{ width: '100%' }}>
-                <Input readOnly aria-label={t('share.passcode')} value={created.passcode} onFocus={(e) => e.currentTarget.select()} />
-                <Button icon={<CopyOutlined />} onClick={() => copy(created.passcode ?? '')}>{t('common.copy')}</Button>
-              </Space.Compact>
+            <div className="rp-share-created__field">
+              <div className="rp-share-created__head">
+                <Typography.Text type="secondary">{t('share.created.passcode')}</Typography.Text>
+                <Button size="small" type="link" icon={<CopyOutlined />} aria-label={t('share.copyPasscode')} onClick={() => copy(created.passcode ?? '', 'share.copiedPasscode')}>{t('common.copy')}</Button>
+              </div>
+              <Input readOnly aria-label={t('share.passcode')} value={created.passcode} className="rp-share-created__value" onFocus={(e) => e.currentTarget.select()} />
             </div>
           )}
-          <Typography.Text type="warning" style={{ fontSize: 12 }}>{t('share.created.once')}</Typography.Text>
-          <Space>
-            <Button type="primary" onClick={onDone}>{t('common.done')}</Button>
+          <Alert type="warning" showIcon title={t('share.created.once')} className="rp-share-created__once" />
+          <div className="rp-share-created__actions">
             <Button onClick={another}>{t('share.created.another')}</Button>
-          </Space>
-        </Space>
+            <Button type="primary" onClick={onDone}>{t('common.done')}</Button>
+          </div>
+        </div>
       ) : (
         <Space orientation="vertical" size={12} style={{ width: '100%' }}>
           <div>
@@ -173,7 +183,7 @@ function ShareDialog({ reportId, policy, admin, reload, onEdit, onChanged, onDon
                 ].filter(Boolean).join(' · ')}
               </Typography.Text>
             </div>
-            <ShareRowActions row={row} admin={admin} onEdit={onEdit} onChanged={onChanged} />
+            <ShareRowActions row={row} admin={admin} compact onEdit={onEdit} onChanged={onChanged} onHold={onHold} />
           </div>
         ))}
         {admin && <Link to={`/manage/shares?report_id=${reportId}&state=all`}>{t('share.links.manageAll')}</Link>}
