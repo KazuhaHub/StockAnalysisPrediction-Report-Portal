@@ -69,10 +69,11 @@ export const MCP_CLIENTS: McpClient[] = [
     steps: keys('claude', 5),
     notes: note('claude', 'planNote', 'networkNote'),
     tokenSteps: keys('claude', 3, 't'),
-    // The custom connector form's own fields, not a file: the token goes in as an Authorization: Bearer header.
+    // The custom connector form's own fields, not a file. "Send as" is a choice, not a value: its
+    // "Authorization: Bearer" option adds the prefix itself, so the key field holds the bare token.
     tokenSnippet: (url, token) => ({
       kind: 'text',
-      text: `URL: ${url}\nSign-in method: API key\nAPI key: ${token}\nSend as: Authorization: ${bearer(token)}`,
+      text: `URL: ${url}\nSign-in method: API key\nAPI key: ${token}\nSend as: Authorization: Bearer`,
     }),
     docUrl: 'https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp',
   },
