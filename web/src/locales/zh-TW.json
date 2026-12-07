@@ -410,6 +410,7 @@
   "audit.t.group": "組織單元",
   "audit.t.quote_config": "行情源",
   "audit.t.report": "研報",
+  "audit.t.schedule": "計畫任務",
   "audit.t.security": "安全",
   "audit.t.settings": "設定",
   "audit.t.sso_allow_private": "SSO 內網放行",

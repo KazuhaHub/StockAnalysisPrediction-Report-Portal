@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -60,7 +61,7 @@ func (s *Server) mcpScheduleTools() []mcpTool {
 		}},
 		{name: "create_schedule", minLevel: mcpLevelAccount, needsRun: true, needsSchedule: true, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "create_schedule", Title: "Create a scheduled task",
-				Description: "Create a standing run: the rows (as start_run takes them) of a workflow from list_run_targets, fired on a " +
+				Description: "Create a standing run: the rows (as start_run takes them) of a workflow from list_run_targets (call it with surface recurring), fired on a " +
 					"daily, weekly or monthly cadence. at_time is HH:MM in the portal's panel time zone (see the timezone field of " +
 					"list_schedules), not UTC. weekly needs weekday (0 Sunday to 6 Saturday), monthly needs monthday (1 to 31, " +
 					"clamped to the month's length). It is enabled unless enabled is false. Each fire queues a run that spends run " +
@@ -106,7 +107,7 @@ type mcpScheduleIDIn struct {
 
 type mcpScheduleCreateIn struct {
 	Name        string              `json:"name" jsonschema:"a short name for the task"`
-	TargetID    int64               `json:"target_id" jsonschema:"the workflow id from list_run_targets"`
+	TargetID    int64               `json:"target_id" jsonschema:"the workflow id from list_run_targets with surface recurring"`
 	Rows        []map[string]string `json:"rows" jsonschema:"the run template, one object per run keyed by the workflow's input keys; at most 50 rows, each value at most 8000 bytes of UTF-8"`
 	Freq        string              `json:"freq" jsonschema:"daily, weekly or monthly"`
 	AtTime      string              `json:"at_time" jsonschema:"time of day as HH:MM (24-hour) in the portal's panel time zone, not UTC"`
@@ -121,7 +122,7 @@ type mcpScheduleCreateIn struct {
 type mcpScheduleUpdateIn struct {
 	ID          int64               `json:"id" jsonschema:"the schedule id from list_schedules"`
 	Name        string              `json:"name,omitempty" jsonschema:"a new name"`
-	TargetID    int64               `json:"target_id,omitempty" jsonschema:"a new workflow id from list_run_targets"`
+	TargetID    int64               `json:"target_id,omitempty" jsonschema:"a new workflow id from list_run_targets with surface recurring"`
 	Rows        []map[string]string `json:"rows,omitempty" jsonschema:"a new run template, replacing the whole one; at most 50 rows, each value at most 8000 bytes of UTF-8"`
 	Freq        string              `json:"freq,omitempty" jsonschema:"daily, weekly or monthly"`
 	AtTime      string              `json:"at_time,omitempty" jsonschema:"time of day as HH:MM (24-hour) in the portal's panel time zone, not UTC"`
@@ -227,6 +228,8 @@ type mcpScheduleResult struct {
 	Timezone string      `json:"timezone"`
 	Schedule mcpSchedule `json:"schedule"`
 	Note     string      `json:"note,omitempty"`
+	// Changed is set by set_schedule_enabled: false when the schedule already had the state asked for.
+	Changed *bool `json:"changed,omitempty"`
 }
 
 type mcpScheduleListOut struct {
@@ -237,10 +240,14 @@ type mcpScheduleListOut struct {
 }
 
 // mcpPanelTimezone names the panel time zone for a model: the IANA name when the portal has one set,
-// otherwise the host's current UTC offset (the host's own zone has no name worth quoting).
+// otherwise the server's own zone by name, and the UTC offset only when the host has no name for it.
 func (s *Server) mcpPanelTimezone() string {
 	loc := s.panelLocation()
 	if name := loc.String(); name != "" && name != "Local" {
+		return name
+	}
+	link, _ := os.Readlink("/etc/localtime")
+	if name := zoneNameFrom(os.Getenv("TZ"), link); name != "" {
 		return name
 	}
 	_, off := time.Now().In(loc).Zone()
@@ -249,6 +256,24 @@ func (s *Server) mcpPanelTimezone() string {
 		sign, off = "-", -off
 	}
 	return fmt.Sprintf("UTC%s%02d:%02d", sign, off/3600, off%3600/60)
+}
+
+// zoneNameFrom is the IANA name of the host's zone: the TZ variable when it names a loadable zone, else the
+// zone the /etc/localtime link points at ("" when neither gives one).
+func zoneNameFrom(tzEnv, localtimeLink string) string {
+	tzEnv = strings.TrimPrefix(tzEnv, ":")
+	if tzEnv != "" && tzEnv != "Local" {
+		if _, err := time.LoadLocation(tzEnv); err == nil {
+			return tzEnv
+		}
+	}
+	if i := strings.Index(localtimeLink, "zoneinfo/"); i >= 0 {
+		name := localtimeLink[i+len("zoneinfo/"):]
+		if _, err := time.LoadLocation(name); err == nil && name != "Local" {
+			return name
+		}
+	}
+	return ""
 }
 
 // mcpScheduleOf renders a task for the wire: the browser's own fields (recurringJSON), with the instants
@@ -287,27 +312,39 @@ func (s *Server) mcpScheduleResultOf(t RecurringTask, detail bool, note string) 
 }
 
 // mcpScheduleError words a failed schedule operation for a model.
-func mcpScheduleError(e *recurringErr) error {
+func mcpScheduleError(e *recurringErr, rows int) error {
+	if e.Refusal != nil {
+		return mcpSubmitError(e.Refusal, rows) // the wording start_run gives the same refusal
+	}
+	if e.Status == 404 {
+		return errMCPNotFound
+	}
 	if e.Status >= 500 {
 		return errors.New("the schedule could not be saved, try again")
 	}
 	return errors.New(e.Msg)
 }
 
-// mcpScheduleTarget is the check a model's workflow and rows must pass: the workflow is one the account may
-// run on the scheduled-task surface (the unit's allow-list applied, an agent-chat app excluded), and the rows
-// are valid for its declared inputs, as start_run requires. The browser's form offers the same list.
-func (s *Server) mcpScheduleTarget(user string, targetID int64, rows []map[string]string) error {
+// mcpScheduleTarget finds the workflow among those the account may run on the scheduled-task surface (the
+// unit's allow-list applied, an agent-chat app excluded; list_run_targets with surface recurring lists
+// them). The browser's form offers the same list.
+func (s *Server) mcpScheduleTarget(user string, targetID int64) (BatchTarget, error) {
 	for _, t := range s.runTargetsFor(user) {
-		if t.ID != targetID {
-			continue
+		if t.ID == targetID && targetServesSurface(t, SurfaceRecurring) {
+			return t, nil
 		}
-		if !targetServesSurface(t, SurfaceRecurring) {
-			break
-		}
-		return mcpValidateRows(t, rows)
 	}
-	return errors.New("that workflow is not available to this account for scheduled tasks; call list_run_targets for the workflows it may run")
+	return BatchTarget{}, errors.New("that workflow is not available to this account for scheduled tasks; call list_run_targets with surface recurring for the workflows it may schedule")
+}
+
+// mcpScheduleCheck is the check a model's workflow and rows must pass: the workflow is schedulable by the
+// account and the rows are valid for its declared inputs, as start_run requires.
+func (s *Server) mcpScheduleCheck(user string, targetID int64, rows []map[string]string) error {
+	t, err := s.mcpScheduleTarget(user, targetID)
+	if err != nil {
+		return err
+	}
+	return mcpValidateRows(t, rows)
 }
 
 // mcpPriorityIn maps the tool's priority words onto the stored values.
@@ -387,12 +424,12 @@ func (s *Server) mcpCreateSchedule(c *mcpCaller) mcp.ToolHandlerFor[mcpScheduleC
 		if in.Enabled != nil {
 			rin.Enabled = *in.Enabled
 		}
-		if err := s.mcpScheduleTarget(c.user, in.TargetID, in.Rows); err != nil {
+		if err := s.mcpScheduleCheck(c.user, in.TargetID, in.Rows); err != nil {
 			return nil, mcpScheduleResult{}, err
 		}
 		id, rerr := s.createRecurring(c.user, rin, s.mcpOrigin(c))
 		if rerr != nil {
-			return nil, mcpScheduleResult{}, mcpScheduleError(rerr)
+			return nil, mcpScheduleResult{}, mcpScheduleError(rerr, 0)
 		}
 		task, ok := s.st.GetRecurringTask(id)
 		if !ok {
@@ -409,11 +446,16 @@ func (s *Server) mcpUpdateSchedule(c *mcpCaller) mcp.ToolHandlerFor[mcpScheduleU
 			return nil, mcpScheduleResult{}, errMCPNotFound
 		}
 		// The task as it is, then the fields the call gives over it: the browser's PUT sends them all, a
-		// model sends what it means to change.
+		// model sends what it means to change. The stored priority is kept unless the call names one
+		// (KeepPriority), whoever the caller is, and the enabled state is the stored one.
 		rin := recurringIn{Name: existing.Name, TargetID: existing.TargetID, Rows: decodeRecurringRows(existing.Rows),
 			Concurrency: existing.Concurrency, Priority: existing.Priority, MaxRetries: existing.MaxRetries, Freq: existing.Freq,
-			AtTime: existing.AtTime, Weekday: existing.Weekday, Monthday: existing.Monthday, Enabled: existing.Enabled}
+			AtTime: existing.AtTime, Weekday: existing.Weekday, Monthday: existing.Monthday, Enabled: existing.Enabled,
+			KeepPriority: in.Priority == ""}
 		if in.Name != "" {
+			if len(in.Name) > mcpScheduleNameMax {
+				return nil, mcpScheduleResult{}, fmt.Errorf("the name is longer than %d bytes", mcpScheduleNameMax)
+			}
 			rin.Name = in.Name
 		}
 		if in.TargetID != 0 {
@@ -423,6 +465,13 @@ func (s *Server) mcpUpdateSchedule(c *mcpCaller) mcp.ToolHandlerFor[mcpScheduleU
 			rin.Rows = in.Rows
 		}
 		if in.Freq != "" {
+			// A change of cadence needs the day it runs on; the stored day belongs to the old cadence.
+			if in.Freq != existing.Freq && in.Freq == "weekly" && in.Weekday == nil {
+				return nil, mcpScheduleResult{}, errors.New("weekday is required to change a schedule to weekly (0 Sunday to 6 Saturday)")
+			}
+			if in.Freq != existing.Freq && in.Freq == "monthly" && in.Monthday == nil {
+				return nil, mcpScheduleResult{}, errors.New("monthday is required to change a schedule to monthly (1 to 31)")
+			}
 			rin.Freq = in.Freq
 		}
 		if in.AtTime != "" {
@@ -443,14 +492,20 @@ func (s *Server) mcpUpdateSchedule(c *mcpCaller) mcp.ToolHandlerFor[mcpScheduleU
 		if in.Concurrency != nil {
 			rin.Concurrency = *in.Concurrency
 		}
-		if err := mcpCheckScheduleShape(rin.Name, rin.Rows); err != nil {
-			return nil, mcpScheduleResult{}, err
+		// Only what changed is checked against the MCP's limits: a template made in the browser (more rows
+		// than a call may carry) must stay renamable. The workflow is checked when it or the rows change.
+		if in.Rows != nil {
+			if err := mcpCheckScheduleShape(rin.Name, in.Rows); err != nil {
+				return nil, mcpScheduleResult{}, err
+			}
 		}
-		if err := s.mcpScheduleTarget(c.user, rin.TargetID, rin.Rows); err != nil {
-			return nil, mcpScheduleResult{}, err
+		if (in.TargetID != 0 && in.TargetID != existing.TargetID) || in.Rows != nil {
+			if err := s.mcpScheduleCheck(c.user, rin.TargetID, rin.Rows); err != nil {
+				return nil, mcpScheduleResult{}, err
+			}
 		}
 		if rerr := s.updateRecurring(c.user, existing, rin, s.mcpOrigin(c)); rerr != nil {
-			return nil, mcpScheduleResult{}, mcpScheduleError(rerr)
+			return nil, mcpScheduleResult{}, mcpScheduleError(rerr, 0)
 		}
 		task, ok := s.st.GetRecurringTask(existing.ID)
 		if !ok {
@@ -468,11 +523,21 @@ func (s *Server) mcpSetScheduleEnabled(c *mcpCaller) mcp.ToolHandlerFor[mcpSched
 		if !ok {
 			return nil, mcpScheduleResult{}, errMCPNotFound
 		}
-		if rerr := s.setRecurringEnabled(c.user, task, in.Enabled, s.mcpOrigin(c)); rerr != nil {
-			return nil, mcpScheduleResult{}, mcpScheduleError(rerr)
+		changed, rerr := s.setRecurringEnabled(c.user, task, in.Enabled, s.mcpOrigin(c))
+		if rerr != nil {
+			return nil, mcpScheduleResult{}, mcpScheduleError(rerr, 0)
 		}
-		task.Enabled = in.Enabled
-		return nil, s.mcpScheduleResultOf(task, false, ""), nil
+		// The state after the call is the truth: a task toggled in between is read back, not assumed.
+		if t, ok := s.st.GetRecurringTask(task.ID); ok {
+			task = t
+		}
+		note := ""
+		if !changed {
+			note = "the schedule already had that state, so nothing was changed"
+		}
+		res := s.mcpScheduleResultOf(task, false, note)
+		res.Changed = &changed
+		return nil, res, nil
 	}
 }
 
@@ -490,12 +555,12 @@ func (s *Server) mcpRunScheduleNow(c *mcpCaller) mcp.ToolHandlerFor[mcpScheduleI
 		}
 		// The workflow must still be one the account may run: the allow-list can have narrowed since the
 		// schedule was made, and the cadence's own fires are the schedule's, not this call's.
-		if err := s.mcpScheduleTarget(c.user, task.TargetID, decodeRecurringRows(task.Rows)); err != nil {
+		if _, err := s.mcpScheduleTarget(c.user, task.TargetID); err != nil {
 			return nil, mcpScheduleRunOut{}, err
 		}
 		jobID, rerr := s.runRecurringNow(c.user, task, s.mcpOrigin(c))
 		if rerr != nil {
-			return nil, mcpScheduleRunOut{}, mcpScheduleError(rerr)
+			return nil, mcpScheduleRunOut{}, mcpScheduleError(rerr, len(decodeRecurringRows(task.Rows)))
 		}
 		job, ok := s.st.GetBatchJob(jobID)
 		if !ok {
@@ -523,7 +588,7 @@ func (s *Server) mcpDeleteSchedule(c *mcpCaller) mcp.ToolHandlerFor[mcpScheduleI
 			return nil, mcpScheduleDeleteOut{}, errMCPNotFound
 		}
 		if rerr := s.deleteRecurring(c.user, task, s.mcpOrigin(c)); rerr != nil {
-			return nil, mcpScheduleDeleteOut{}, mcpScheduleError(rerr)
+			return nil, mcpScheduleDeleteOut{}, mcpScheduleError(rerr, 0)
 		}
 		return nil, mcpScheduleDeleteOut{ID: task.ID, Name: strings.TrimSpace(task.Name), Deleted: true}, nil
 	}

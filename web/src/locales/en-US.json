@@ -410,6 +410,7 @@
   "audit.t.group": "OU",
   "audit.t.quote_config": "Quote sources",
   "audit.t.report": "Report",
+  "audit.t.schedule": "Scheduled task",
   "audit.t.security": "Security",
   "audit.t.settings": "Settings",
   "audit.t.sso_allow_private": "SSO private-network access",

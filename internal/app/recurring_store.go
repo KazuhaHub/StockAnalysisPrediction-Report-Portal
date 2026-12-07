@@ -1,5 +1,7 @@
 package app
 
+import "errors"
+
 // Persistence for recurring tasks (scheduled tasks; docs/adr/0018-recurring-tasks.md): a saved job template
 // + a daily/weekly/monthly cadence that a background loop fires into the run queue. recurring_tasks
 // holds the definitions; recurring_runs is the fire→job audit chain (trimmed to a per-task ring so
@@ -116,10 +118,42 @@ func (s *Store) UpdateRecurringTask(t RecurringTask) error {
 	return err
 }
 
-// SetRecurringEnabled flips just the enabled flag (the list's quick toggle).
-func (s *Store) SetRecurringEnabled(id int64, enabled bool) error {
-	_, err := s.exec(`UPDATE recurring_tasks SET enabled=? WHERE id=?`, boolInt(enabled), id)
-	return err
+// UpdateRecurringFields saves everything UpdateRecurringTask does except the enabled flag, so an edit
+// cannot overwrite a toggle made after the edit's caller read the task. The enabled flag has its own
+// writer, SetRecurringEnabled.
+func (s *Store) UpdateRecurringFields(t RecurringTask) error {
+	res, err := s.exec(`UPDATE recurring_tasks SET
+		name=?, target_id=?, rows=?, concurrency=?, priority=?, max_retries=?,
+		freq=?, at_time=?, weekday=?, monthday=? WHERE id=?`,
+		t.Name, t.TargetID, t.Rows, t.Concurrency, t.Priority, t.MaxRetries,
+		t.Freq, t.AtTime, t.Weekday, t.Monthday, t.ID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return errRecurringNotFound
+	}
+	return nil
+}
+
+// errRecurringNotFound is a write that matched no task (deleted since it was read).
+var errRecurringNotFound = errors.New("recurring task not found")
+
+// SetRecurringEnabled flips just the enabled flag (the list's quick toggle). changed is false when the
+// task already had that state (nothing is written); a task that does not exist is errRecurringNotFound.
+func (s *Store) SetRecurringEnabled(id int64, enabled bool) (changed bool, err error) {
+	res, err := s.exec(`UPDATE recurring_tasks SET enabled=? WHERE id=? AND COALESCE(enabled,1)<>?`,
+		boolInt(enabled), id, boolInt(enabled))
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err == nil && n > 0 {
+		return true, nil
+	}
+	if _, ok := s.GetRecurringTask(id); !ok {
+		return false, errRecurringNotFound
+	}
+	return false, nil
 }
 
 // MarkRecurringFired stamps the period the loop is about to fire, BEFORE creating the job, so a
@@ -129,11 +163,18 @@ func (s *Store) MarkRecurringFired(id int64, stamp string) error {
 	return err
 }
 
-// DeleteRecurringTask removes a task and its audit history.
+// DeleteRecurringTask removes a task and its audit history; a task that does not exist is
+// errRecurringNotFound.
 func (s *Store) DeleteRecurringTask(id int64) error {
 	s.exec(`DELETE FROM recurring_runs WHERE task_id=?`, id)
-	_, err := s.exec(`DELETE FROM recurring_tasks WHERE id=?`, id)
-	return err
+	res, err := s.exec(`DELETE FROM recurring_tasks WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return errRecurringNotFound
+	}
+	return nil
 }
 
 // InsertRecurringRun appends a fire→job audit row and trims the task's history to the newest

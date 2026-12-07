@@ -103,7 +103,9 @@ func (s *Server) mcpRunTools() []mcpTool {
 
 // ---------- input schemas ----------
 
-type mcpListTargetsIn struct{}
+type mcpListTargetsIn struct {
+	Surface string `json:"surface,omitempty" jsonschema:"run (default): workflows for start_run; recurring: workflows create_schedule and update_schedule accept"`
+}
 
 type mcpStartRunIn struct {
 	TargetID    int64               `json:"target_id" jsonschema:"the workflow id from list_run_targets"`
@@ -123,7 +125,11 @@ type mcpListRunsIn struct {
 	Offset int `json:"offset,omitempty" jsonschema:"how many runs to skip, for the next page"`
 }
 
-var mcpListTargetsSchema = sync.OnceValue(func() *jsonschema.Schema { return mcpSchemaOf[mcpListTargetsIn](nil) })
+var mcpListTargetsSchema = sync.OnceValue(func() *jsonschema.Schema {
+	return mcpSchemaOf[mcpListTargetsIn](func(p map[string]*jsonschema.Schema) {
+		p["surface"].Enum = []any{"run", "recurring"}
+	})
+})
 
 var mcpStartRunSchema = sync.OnceValue(func() *jsonschema.Schema {
 	return mcpSchemaOf[mcpStartRunIn](func(p map[string]*jsonschema.Schema) {
@@ -185,13 +191,24 @@ type mcpListTargetsOut struct {
 }
 
 func (s *Server) mcpListRunTargets(c *mcpCaller) mcp.ToolHandlerFor[mcpListTargetsIn, mcpListTargetsOut] {
-	return func(_ context.Context, _ *mcp.CallToolRequest, _ mcpListTargetsIn) (*mcp.CallToolResult, mcpListTargetsOut, error) {
+	return func(_ context.Context, _ *mcp.CallToolRequest, in mcpListTargetsIn) (*mcp.CallToolResult, mcpListTargetsOut, error) {
 		out := mcpListTargetsOut{Targets: []mcpRunTarget{}, MaxRowsPerRun: mcpRunMaxRows}
-		for _, t := range s.mcpRunnableTargets(c.user) {
+		targets, surfaces := s.mcpRunnableTargets(c.user), mcpRunSurfaces
+		if in.Surface == SurfaceRecurring {
+			// The scheduled-task surface: what create_schedule and update_schedule accept.
+			targets = nil
+			for _, t := range s.runTargetsFor(c.user) {
+				if targetServesSurface(t, SurfaceRecurring) {
+					targets = append(targets, t)
+				}
+			}
+			surfaces = func(BatchTarget) []string { return []string{SurfaceRecurring} }
+		}
+		for _, t := range targets {
 			m := s.targetJSON(t) // the run dialog's own rendering: never carries the target's config or key
 			mode, _ := m["mode"].(string)
 			out.Targets = append(out.Targets, mcpRunTarget{ID: t.ID, Name: t.Name, Mode: mode,
-				Surfaces: mcpRunSurfaces(t), Inputs: m["inputs"]})
+				Surfaces: surfaces(t), Inputs: m["inputs"]})
 		}
 		// The two balances the dialog shows beside its submit button.
 		if limit, used, _ := s.runQuotaCheck(c.user, 0); limit > 0 {

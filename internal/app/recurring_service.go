@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 )
 
@@ -15,6 +16,9 @@ import (
 type recurringErr struct {
 	Status int
 	Msg    string
+	// Refusal is set when a run-now was refused by the rules a run submission meets (quota, run window,
+	// active-run cap, allow-list); the browser answers with it exactly as the run dialog does.
+	Refusal *runSubmitErr
 }
 
 func (e *recurringErr) Error() string { return e.Msg }
@@ -92,7 +96,11 @@ func (s *Server) createRecurring(user string, in recurringIn, origin runOrigin) 
 }
 
 // updateRecurring validates in and rewrites the editable fields of an existing task the caller already
-// proved they may touch. The fire-guard stamp is not touched.
+// proved they may touch. The fire-guard stamp is not touched, and neither is the enabled flag by the
+// field write: a change of it goes through setRecurringEnabled, and only when in differs from the task as
+// the caller read it, so an edit cannot overwrite a toggle made in between. in.KeepPriority leaves the
+// stored priority and base untouched (the caller did not mention priority); only an explicit priority is
+// validated and applied.
 func (s *Server) updateRecurring(user string, existing RecurringTask, in recurringIn, origin runOrigin) *recurringErr {
 	task, msg := s.validateRecurring(in, s.isAdmin(user))
 	if msg != "" {
@@ -100,17 +108,37 @@ func (s *Server) updateRecurring(user string, existing RecurringTask, in recurri
 	}
 	task.ID = existing.ID
 	task.CreatedBy = existing.CreatedBy
-	if err := s.st.UpdateRecurringTask(task); err != nil {
+	if in.KeepPriority {
+		task.Priority = existing.Priority
+	}
+	task.Enabled = existing.Enabled
+	if err := s.st.UpdateRecurringFields(task); err != nil {
+		if errors.Is(err, errRecurringNotFound) {
+			return recurringFail(http.StatusNotFound, "task not found")
+		}
 		return recurringFail(http.StatusInternalServerError, err.Error())
 	}
 	s.auditSchedule(user, AuditScheduleUpdate, task, origin, nil)
+	if in.Enabled != existing.Enabled {
+		if _, rerr := s.setRecurringEnabled(user, task, in.Enabled, origin); rerr != nil {
+			return rerr
+		}
+	}
 	return nil
 }
 
-// setRecurringEnabled turns a task on or off.
-func (s *Server) setRecurringEnabled(user string, task RecurringTask, enabled bool, origin runOrigin) *recurringErr {
-	if err := s.st.SetRecurringEnabled(task.ID, enabled); err != nil {
-		return recurringFail(http.StatusInternalServerError, err.Error())
+// setRecurringEnabled turns a task on or off. changed is false (and nothing is audited) when the task
+// already had that state; a task that no longer exists is a 404 and is not audited.
+func (s *Server) setRecurringEnabled(user string, task RecurringTask, enabled bool, origin runOrigin) (bool, *recurringErr) {
+	changed, err := s.st.SetRecurringEnabled(task.ID, enabled)
+	if err != nil {
+		if errors.Is(err, errRecurringNotFound) {
+			return false, recurringFail(http.StatusNotFound, "task not found")
+		}
+		return false, recurringFail(http.StatusInternalServerError, err.Error())
+	}
+	if !changed {
+		return false, nil
 	}
 	task.Enabled = enabled
 	action := AuditScheduleDisable
@@ -118,13 +146,26 @@ func (s *Server) setRecurringEnabled(user string, task RecurringTask, enabled bo
 		action = AuditScheduleEnable
 	}
 	s.auditSchedule(user, action, task, origin, nil)
-	return nil
+	return true, nil
 }
 
 // runRecurringNow fires the task immediately, out of cadence, and returns the new job id. It does not
-// touch last_fired, so the next scheduled fire is unaffected. A create failure is a 500 (a real internal
-// error); a genuine no-op (missing target, empty template) is a 400.
+// touch last_fired, so the next scheduled fire is unaffected. A non-administrator's run-now meets the
+// refusals a run submission does (run window, active-run cap, workflow allow-list, run quota), because it
+// queues a run on their behalf like any other; same-day reuse is deliberately left out, since a run-now is
+// a deliberate re-run. The cadence's own fires (recurringTick) call fireRecurringTask directly and are
+// never refused. A create failure is a 500 (a real internal error); a genuine no-op (missing target,
+// empty template) is a 400.
 func (s *Server) runRecurringNow(user string, task RecurringTask, origin runOrigin) (int64, *recurringErr) {
+	if !s.isAdmin(user) {
+		e := s.checkRunGovernance(user, task.TargetID, SurfaceRecurring, "")
+		if e == nil {
+			e = s.checkRunQuota(user, len(decodeRecurringRows(task.Rows)))
+		}
+		if e != nil {
+			return 0, &recurringErr{Status: e.Status, Msg: e.Msg, Refusal: e}
+		}
+	}
 	jobID, err := s.fireRecurringTask(task)
 	if err != nil {
 		return 0, recurringFail(http.StatusInternalServerError, err.Error())
@@ -136,9 +177,13 @@ func (s *Server) runRecurringNow(user string, task RecurringTask, origin runOrig
 	return jobID, nil
 }
 
-// deleteRecurring removes a task and its fire history.
+// deleteRecurring removes a task and its fire history; a task that no longer exists is a 404 and is not
+// audited.
 func (s *Server) deleteRecurring(user string, task RecurringTask, origin runOrigin) *recurringErr {
 	if err := s.st.DeleteRecurringTask(task.ID); err != nil {
+		if errors.Is(err, errRecurringNotFound) {
+			return recurringFail(http.StatusNotFound, "task not found")
+		}
 		return recurringFail(http.StatusInternalServerError, err.Error())
 	}
 	s.auditSchedule(user, AuditScheduleDelete, task, origin, nil)

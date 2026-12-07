@@ -337,8 +337,23 @@ stays reserved for that.
   what the schedule has, so an administrator's pinned priority survives an edit through MCP.
   `update_schedule` takes only the fields to change and cannot change the enabled state (that is
   `set_schedule_enabled`); `create_schedule` creates it enabled unless `enabled` is false.
+- **Run-now meets the submit rules.** The tool and the browser's run-now button share `runRecurringNow`. For a
+  non-administrator it applies the checks `submitRun` applies, factored out of it (`checkRunGovernance`:
+  run window, active-run cap and the allow-list for the `recurring` surface; `checkRunQuota`), and refuses with
+  the same answer: the browser's status codes and bodies, `mcpSubmitError`'s wording over MCP. It
+  deliberately leaves out same-day reuse, because a run-now is a deliberate re-run. The cadence's own
+  fires (`recurringTick`) are not refused, as before.
+- **Edits.** The field update no longer writes `enabled` (`UpdateRecurringFields`); the flag is changed only
+  through `SetRecurringEnabled`, and an edit applies one only when it differs from the task as read, so
+  an edit does not undo a concurrent toggle. A request that does not mention priority keeps the stored
+  priority and base for every caller. A change of cadence to weekly or monthly needs its day. Only what
+  changed is validated against the MCP limits. `SetRecurringEnabled` and `DeleteRecurringTask` report rows
+  affected: a missing task is "not found" and writes no audit row; setting the state a task already has
+  writes none either (`changed: false`).
+- **Target discovery.** `list_run_targets` takes `surface` (`run` by default, or `recurring`), the list
+  `create_schedule` and `update_schedule` accept.
 - **Time.** The cadence is in the panel time zone, not UTC. Every tool description says so and every result
-  carries `timezone` (the IANA name, or the host's UTC offset when none is set). `at_time` is `HH:MM` in that
+  carries `timezone` (the IANA name; when none is set, the server's own zone by name, and its UTC offset only if the host has none). `at_time` is `HH:MM` in that
   zone, `weekday` is 0 (Sunday) to 6, `next_run` is the panel-zone wall clock as the browser shows it,
   `next_run_utc` and the instants `created_at` and `fired_at` are UTC RFC 3339. `last_fired` is the
   scheduler's period stamp, a panel-zone date.

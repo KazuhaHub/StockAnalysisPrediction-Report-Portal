@@ -27,6 +27,8 @@ type recurringIn struct {
 	Weekday     int                 `json:"weekday"`
 	Monthday    int                 `json:"monthday"`
 	Enabled     bool                `json:"enabled"`
+	// KeepPriority (never on the wire) leaves the stored priority untouched on an update.
+	KeepPriority bool `json:"-"`
 }
 
 // validateRecurring turns a request body into a stored task, returning a non-empty error message on
@@ -207,7 +209,7 @@ func (s *Server) apiRecurringEnable(w http.ResponseWriter, r *http.Request, user
 		jsonError(w, http.StatusBadRequest, "bad json")
 		return
 	}
-	if rerr := s.setRecurringEnabled(user, task, in.Enabled, runOrigin{IP: s.auditIP(r)}); rerr != nil {
+	if _, rerr := s.setRecurringEnabled(user, task, in.Enabled, runOrigin{IP: s.auditIP(r)}); rerr != nil {
 		jsonError(w, rerr.Status, rerr.Msg)
 		return
 	}
@@ -224,6 +226,10 @@ func (s *Server) apiRecurringRunNow(w http.ResponseWriter, r *http.Request, user
 	}
 	jobID, rerr := s.runRecurringNow(user, task, runOrigin{IP: s.auditIP(r)})
 	if rerr != nil {
+		if rerr.Refusal != nil {
+			rerr.Refusal.write(w)
+			return
+		}
 		jsonError(w, rerr.Status, rerr.Msg)
 		return
 	}
