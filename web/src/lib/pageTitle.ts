@@ -50,6 +50,7 @@ const EXACT: Record<string, string> = {
   '/account/security': 'nav.account',
   '/account/login-activity': 'account.loginActivityTab',
   '/review': 'nav.review',
+  '/oauth/consent': 'oauth.consent.pageTitle',
   '/exports': 'nav.exports',
   '/shares': 'nav.shares',
   '/apps': 'nav.apps',

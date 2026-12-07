@@ -4985,5 +4985,6 @@
   "oauth.consent.expiredTitle": "这个请求已过期",
   "oauth.consent.expired": "请回到应用，重新发起连接。",
   "oauth.consent.loadFailed": "无法加载这个请求。",
-  "err.oauth_request_expired": "这个请求已过期。请回到应用，重新开始。"
+  "err.oauth_request_expired": "这个请求已过期。请回到应用，重新开始。",
+  "oauth.consent.pageTitle": "连接应用"
 }

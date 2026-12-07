@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -198,27 +199,42 @@ func oauthRedirectKind(raw string) (string, bool) {
 	return "app", true
 }
 
-// oauthRedirectMatches is the exact-match rule, with the one exception RFC 8252 makes: on a loopback address
-// the port is chosen by the client at run time, so a registered loopback redirect matches the same host,
-// path and query on any port.
-func oauthRedirectMatches(registered []string, given string) bool {
+// oauthRegisteredRedirect is the exact-match rule, with the one exception RFC 8252 makes: on a loopback
+// address the port is chosen by the client at run time, so a registered loopback redirect matches the same
+// host, path and query on any port. It returns the address to redirect to, which is always built from a
+// registered value (never the request's own text): the registered string itself, or for a loopback match
+// that string with the port the client asked for.
+func oauthRegisteredRedirect(registered []string, given string) (string, bool) {
 	for _, r := range registered {
 		if r == given {
-			return true
+			return r, true
 		}
 	}
 	g, err := url.Parse(given)
 	if err != nil || g.Scheme != "http" || !oauthLoopbackHost(g.Hostname()) {
-		return false
+		return "", false
 	}
 	for _, r := range registered {
 		ru, err := url.Parse(r)
-		if err == nil && ru.Scheme == "http" && strings.EqualFold(ru.Hostname(), g.Hostname()) &&
-			ru.EscapedPath() == g.EscapedPath() && ru.RawQuery == g.RawQuery {
-			return true
+		if err != nil || ru.Scheme != "http" || !strings.EqualFold(ru.Hostname(), g.Hostname()) ||
+			ru.EscapedPath() != g.EscapedPath() || ru.RawQuery != g.RawQuery {
+			continue
 		}
+		host := ru.Hostname()
+		if strings.Contains(host, ":") {
+			host = "[" + host + "]"
+		}
+		if port := g.Port(); port != "" {
+			if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+				return "", false
+			}
+			host += ":" + port
+		}
+		out := *ru
+		out.Host = host
+		return out.String(), true
 	}
-	return false
+	return "", false
 }
 
 func cleanOAuthName(s string) string {
@@ -485,11 +501,14 @@ func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		consentError("invalid_client")
 		return
 	}
-	redirect := q.Get("redirect_uri")
-	if redirect == "" && len(client.RedirectURIs) == 1 {
-		redirect = client.RedirectURIs[0]
+	// Nothing below redirects to the client until the address is one it registered: an unknown client or
+	// address renders the consent page's error and never leaves the portal (RFC 6749, section 4.1.2.1).
+	given := q.Get("redirect_uri")
+	if given == "" && len(client.RedirectURIs) == 1 {
+		given = client.RedirectURIs[0]
 	}
-	if !oauthRedirectMatches(client.RedirectURIs, redirect) {
+	redirect, ok := oauthRegisteredRedirect(client.RedirectURIs, given)
+	if !ok {
 		consentError("invalid_redirect")
 		return
 	}

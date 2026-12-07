@@ -4985,5 +4985,6 @@
   "oauth.consent.expiredTitle": "This request has expired",
   "oauth.consent.expired": "Go back to the app and start the connection again.",
   "oauth.consent.loadFailed": "The request could not be loaded.",
-  "err.oauth_request_expired": "This request has expired. Go back to the app and start again."
+  "err.oauth_request_expired": "This request has expired. Go back to the app and start again.",
+  "oauth.consent.pageTitle": "Connect an app"
 }

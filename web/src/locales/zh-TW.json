@@ -4985,5 +4985,6 @@
   "oauth.consent.expiredTitle": "這個請求已過期",
   "oauth.consent.expired": "請回到應用，重新發起連接。",
   "oauth.consent.loadFailed": "無法載入這個請求。",
-  "err.oauth_request_expired": "這個請求已過期。請回到應用，重新開始。"
+  "err.oauth_request_expired": "這個請求已過期。請回到應用，重新開始。",
+  "oauth.consent.pageTitle": "連接應用"
 }
