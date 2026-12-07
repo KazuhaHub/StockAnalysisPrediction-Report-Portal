@@ -365,7 +365,7 @@ func (s *Server) apiAdminSharePolicySave(w http.ResponseWriter, r *http.Request,
 		// answers 500 rather than a save that withdrew no links.
 		now := shareInstant(s.shareNow())
 		for _, sid := range revokeIDs {
-			res, err := e.exec(`UPDATE shares SET revoked_at=? WHERE id=? AND revoked_at IS NULL`, now, sid)
+			res, err := e.exec(`UPDATE shares SET revoked_at=?,passcode_sealed=NULL WHERE id=? AND revoked_at IS NULL`, now, sid)
 			if err != nil {
 				return err
 			}

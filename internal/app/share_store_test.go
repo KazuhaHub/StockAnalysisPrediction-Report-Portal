@@ -90,7 +90,9 @@ func TestShareStoreNeverHoldsAPlaintextToken(t *testing.T) {
 		}
 		defer rows.Close()
 		cols, _ := rows.Columns()
-		if got, want := strings.Join(cols, ","), "id,token_hash,resource_type,resource_id,created_by,created_at,expires_at,revoked_at,passcode_hash,views,last_opened_at"; got != want {
+		// passcode_sealed (step 0028) is the sealed copy of a passcode, never a token: the intent of this check
+		// is that no raw token or token prefix has a column.
+		if got, want := strings.Join(cols, ","), "id,token_hash,resource_type,resource_id,created_by,created_at,expires_at,revoked_at,passcode_hash,views,last_opened_at,passcode_sealed"; got != want {
 			t.Fatalf("shares columns = %s, want %s: the row has no place for a raw token or a prefix of one", got, want)
 		}
 		if !rows.Next() {

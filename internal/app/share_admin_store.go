@@ -280,11 +280,14 @@ func (s *Store) liveShareCountsByOU(now time.Time) (map[int64]int, error) {
 // ShareEdit is one edit of a link: any of its expiry and its passcode. The fields are written together,
 // in one transaction, so an edit that fails part-way changes nothing.
 type ShareEdit struct {
-	SetExpiry     bool
-	Expiry        *time.Time // nil with SetExpiry is no expiry
-	SetPasscode   bool
-	PasscodeHash  string // required with SetPasscode; removing a passcode is ClearPasscode
-	ClearPasscode bool
+	SetExpiry    bool
+	Expiry       *time.Time // nil with SetExpiry is no expiry
+	SetPasscode  bool
+	PasscodeHash string // required with SetPasscode; removing a passcode is ClearPasscode
+	// PasscodeSealed is the sealed copy written with PasscodeHash (ADR 0049, amendment). Empty writes
+	// NULL, never the previous value: a stale sealed passcode would show one that no longer opens the link.
+	PasscodeSealed string
+	ClearPasscode  bool
 }
 
 // EditShare applies e to a link that has not been revoked. It reports false, having changed nothing, when
@@ -316,11 +319,15 @@ func (s *Store) EditShare(id int64, e ShareEdit) (bool, error) {
 		if e.PasscodeHash == "" {
 			return false, errors.New("an empty passcode hash cannot be stored")
 		}
-		if ok, err := step(`UPDATE shares SET passcode_hash=? WHERE id=? AND revoked_at IS NULL`, e.PasscodeHash, id); err != nil || !ok {
+		var sealed any
+		if e.PasscodeSealed != "" {
+			sealed = e.PasscodeSealed
+		}
+		if ok, err := step(`UPDATE shares SET passcode_hash=?,passcode_sealed=? WHERE id=? AND revoked_at IS NULL`, e.PasscodeHash, sealed, id); err != nil || !ok {
 			return false, err
 		}
 	case e.ClearPasscode:
-		if ok, err := step(`UPDATE shares SET passcode_hash=NULL WHERE id=? AND revoked_at IS NULL`, id); err != nil || !ok {
+		if ok, err := step(`UPDATE shares SET passcode_hash=NULL,passcode_sealed=NULL WHERE id=? AND revoked_at IS NULL`, id); err != nil || !ok {
 			return false, err
 		}
 	}
