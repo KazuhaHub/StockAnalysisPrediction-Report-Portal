@@ -20,13 +20,10 @@ import (
 // runTaskJSONs), never an HTTP endpoint of the portal itself, so the priority, urgent-ticket, run-window,
 // active-run, allow-list, quota and schedule rules cannot be missing from one path.
 //
-// A run tool is offered only to an `account` credential whose account holds PermRunBatch and whose OU has
-// the run app (builtin:batch) open (ADR 0048): a tool the caller cannot use is absent from tools/list.
-// The run app is a visibility switch for the browser, which has no server object to close; MCP is a new
-// entrance, so it enforces the switch.
-
-// appKeyBatch is the run app's key in the OU access table.
-const appKeyBatch = builtinAppPrefix + "batch"
+// A run tool is offered only to an `account` credential whose account holds PermRunBatch: a tool the caller
+// cannot use is absent from tools/list. That is the gate the browser's "Run analysis" button uses. The
+// batch console app (builtin:batch) is a different thing, the console's own entry, so its per-OU switch
+// does not decide whether the run tools exist. The per-OU workflow allow-list still applies on every call.
 
 // Result and input caps.
 const (
@@ -43,10 +40,22 @@ const (
 	mcpRunOffsetMax     = 10000 // list_my_runs offset ceiling
 )
 
-// mcpRunAvailable is whether the caller may use the run tools right now. Both halves are read on every
-// request: the role (PermRunBatch, as the browser's route check) and the OU's app switch (fail closed).
+// mcpRunAvailable is whether the caller may use the run tools right now: the role holds PermRunBatch, as the
+// browser's Run analysis button requires. It is read on every request.
 func (s *Server) mcpRunAvailable(c *mcpCaller) bool {
-	return s.hasPerm(c.user, PermRunBatch) && s.st.appOpenQuiet(c.user, appKeyBatch)
+	return s.hasPerm(c.user, PermRunBatch)
+}
+
+// mcpRunnableTargets is the workflows the caller may start a run of through MCP: the run dialog's list
+// (the per-OU allow-list applied) narrowed to those that can serve the run or batch surface.
+func (s *Server) mcpRunnableTargets(user string) []BatchTarget {
+	var out []BatchTarget
+	for _, t := range s.runTargetsFor(user) {
+		if targetServesSurface(t, SurfaceRun) || targetServesSurface(t, SurfaceBatch) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func (s *Server) mcpRunTools() []mcpTool {
@@ -67,14 +76,18 @@ func (s *Server) mcpRunTools() []mcpTool {
 					"account's run quota and, for priority urgent, an urgent ticket, exactly as the portal's run dialog does. It returns " +
 					"at once with the run id and its queue position; a run takes minutes. Do not wait: call get_run with the id again " +
 					"after about poll_after_seconds, until done is true, then read the reports it lists with get_report. The portal also " +
-					"notifies the account when the run finishes.",
+					"notifies the account when the run finishes. Starting a run is not idempotent: if you did not get the answer to a " +
+					"start_run (a timeout, a dropped connection), call list_my_runs before calling it again, or the run is submitted " +
+					"twice and spends the quota twice.",
 				InputSchema: mcpStartRunSchema(), Annotations: write(false)}, s.mcpStartRun(c))
 		}},
 		{name: "get_run", minLevel: mcpLevelAccount, needsRun: true, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "get_run", Title: "Check on a run",
 				Description: "A run's state: queued (with how many runs are ahead), scheduled, running or finished, per-row counts, " +
 					"errors, and, once done is true, the ids and titles of the reports it produced (only reports this account may " +
-					"read; read them with get_report). While done is false, call again after about poll_after_seconds.",
+					"read; read them with get_report). While done is false, call again after about poll_after_seconds. A finished run " +
+					"can list no reports even when it succeeded: the link from a run to its reports is best-effort, so fall back to " +
+					"search_reports by symbol and date.",
 				InputSchema: mcpRunIDSchema(), Annotations: mcpReadOnly()}, s.mcpGetRun(c))
 		}},
 		{name: "list_my_runs", minLevel: mcpLevelAccount, needsRun: true, register: func(srv *mcp.Server, c *mcpCaller) {
@@ -97,7 +110,7 @@ type mcpListTargetsIn struct{}
 
 type mcpStartRunIn struct {
 	TargetID    int64               `json:"target_id" jsonschema:"the workflow id from list_run_targets"`
-	Rows        []map[string]string `json:"rows" jsonschema:"one object per run, keyed by the workflow's input keys; one row is a single run, several rows a batch"`
+	Rows        []map[string]string `json:"rows" jsonschema:"one object per run, keyed by the workflow's input keys; one row is a single run, several rows a batch; at most 50 rows, each value at most 8000 bytes of UTF-8"`
 	Priority    string              `json:"priority,omitempty" jsonschema:"normal (default), urgent (spends an urgent ticket) or idle (runs when the queue is idle)"`
 	RunAt       string              `json:"run_at,omitempty" jsonschema:"start no earlier than this time, RFC 3339 for example 2026-12-07T09:00:00Z; leave out to run as soon as possible"`
 	MaxRetries  int                 `json:"max_retries,omitempty" jsonschema:"how many times a failed row is retried, 0 to 3 (default 0)"`
@@ -121,7 +134,8 @@ var mcpStartRunSchema = sync.OnceValue(func() *jsonschema.Schema {
 		p["rows"].MinItems, p["rows"].MaxItems = iptr(1), iptr(mcpRunMaxRows)
 		if it := p["rows"].Items; it != nil {
 			it.MaxProperties = iptr(mcpRunMaxInputKeys)
-			it.AdditionalProperties = &jsonschema.Schema{Type: "string", MaxLength: iptr(mcpRunValueMaxBytes)}
+			// No MaxLength: the schema counts characters, the server bytes (see the rows description).
+			it.AdditionalProperties = &jsonschema.Schema{Type: "string"}
 		}
 		p["priority"].Enum = []any{"normal", "urgent", "idle"}
 		p["run_at"].MaxLength = iptr(40)
@@ -176,11 +190,11 @@ type mcpListTargetsOut struct {
 func (s *Server) mcpListRunTargets(c *mcpCaller) mcp.ToolHandlerFor[mcpListTargetsIn, mcpListTargetsOut] {
 	return func(_ context.Context, _ *mcp.CallToolRequest, _ mcpListTargetsIn) (*mcp.CallToolResult, mcpListTargetsOut, error) {
 		out := mcpListTargetsOut{Targets: []mcpRunTarget{}, MaxRowsPerRun: mcpRunMaxRows}
-		for _, t := range s.runTargetsFor(c.user) {
+		for _, t := range s.mcpRunnableTargets(c.user) {
 			m := s.targetJSON(t) // the run dialog's own rendering: never carries the target's config or key
 			mode, _ := m["mode"].(string)
 			out.Targets = append(out.Targets, mcpRunTarget{ID: t.ID, Name: t.Name, Mode: mode,
-				Surfaces: TargetSurfaces(t.Surfaces), Inputs: m["inputs"]})
+				Surfaces: mcpRunSurfaces(t), Inputs: m["inputs"]})
 		}
 		// The two balances the dialog shows beside its submit button.
 		if limit, used, _ := s.runQuotaCheck(c.user, 0); limit > 0 {
@@ -196,6 +210,17 @@ func (s *Server) mcpListRunTargets(c *mcpCaller) mcp.ToolHandlerFor[mcpListTarge
 		}
 		return nil, out, nil
 	}
+}
+
+// mcpRunSurfaces is the run surfaces a workflow can serve for this caller (run: one row, batch: several).
+func mcpRunSurfaces(t BatchTarget) []string {
+	out := []string{}
+	for _, sf := range []string{SurfaceRun, SurfaceBatch} {
+		if targetServesSurface(t, sf) {
+			out = append(out, sf)
+		}
+	}
+	return out
 }
 
 // ---------- run state, shared by start_run and get_run ----------
@@ -277,7 +302,7 @@ func mcpPollAfter(j BatchJob, scheduled bool, ahead *int, now time.Time) int {
 // adds the produced reports once the run is done.
 func (s *Server) mcpRunStateOf(c *mcpCaller, j BatchJob, withReports bool) mcpRunState {
 	now := time.Now()
-	st := mcpRunState{ID: j.ID, Status: j.Status, Done: mcpJobDone(j.Status), Rows: j.Total, RunAt: j.RunAt,
+	st := mcpRunState{ID: j.ID, Status: j.Status, Done: mcpJobDone(j.Status), Rows: j.Total, RunAt: mcpLocalTime(j.RunAt),
 		CreatedAt: mcpLocalTime(j.CreatedAt), StartedAt: mcpLocalTime(j.StartedAt), FinishedAt: mcpLocalTime(j.FinishedAt)}
 	if tg, ok := s.st.GetTarget(j.TargetID); ok {
 		st.Workflow = tg.Name
@@ -302,41 +327,48 @@ func (s *Server) mcpRunStateOf(c *mcpCaller, j BatchJob, withReports bool) mcpRu
 		}
 	}
 	st.PollAfterSeconds = mcpPollAfter(j, st.Scheduled, st.Ahead, now)
-	for _, it := range s.st.BatchJobItems(j.ID) {
+	items := s.st.BatchJobItems(j.ID)
+	for _, it := range items {
 		if it.Error != "" && len(st.Errors) < mcpRunErrorsMax {
 			st.Errors = append(st.Errors, mcpRunError{Row: it.RowIndex, Error: clampRunes(strings.Join(strings.Fields(it.Error), " "), mcpRunErrorRunes)})
 		}
 	}
 	if withReports && st.Done {
-		st.Reports = s.mcpRunReports(c, j)
+		st.Reports = s.mcpRunReports(c, items)
 		if len(st.Reports) == 0 && st.Counts.Succeeded+st.Counts.Partial > 0 {
-			st.Note = "no report attached to this run is readable by this account yet; if the workflow publishes its report " +
-				"after finishing, call get_run again later or search_reports for the stock"
+			st.Note = "the run is finished, but no readable report could be linked to it (the link is best-effort, and a " +
+				"chat-mode row has no run id to link by); use search_reports with the stock symbol and date to find its reports"
 		}
+	} else if withReports && len(st.Reports) == 0 {
+		st.Note = "the run has not finished; its reports are listed once done is true"
 	}
 	return st
 }
 
-// mcpRunReports is the reports a finished run produced that the caller may read: those carrying the run's
-// handles as their run label (the label the workflow publishes them under), through the caller's own read
-// scope, so a report the account cannot open is simply absent.
-func (s *Server) mcpRunReports(c *mcpCaller, j BatchJob) []mcpReportRef {
+// mcpRunReports is the reports a finished run produced that the caller may read: those carrying one of the
+// items' Dify run ids as their run label (best-effort: the workflow decides what label it publishes under,
+// and a chat-mode item has no run id), through the caller's own read scope, so a report the account cannot
+// open is simply absent. One statement per chunk of run ids, stopping at the cap.
+func (s *Server) mcpRunReports(c *mcpCaller, items []BatchItem) []mcpReportRef {
+	const chunk = 200
 	scope := s.viewerScope(c.user)
-	seen := map[int64]bool{}
-	var refs []mcpReportRef
-	for _, it := range s.st.BatchJobItems(j.ID) {
-		if it.RunID == "" {
-			continue
+	seen := map[string]bool{}
+	var ids []string
+	for _, it := range items {
+		if it.RunID != "" && !seen[it.RunID] {
+			seen[it.RunID] = true
+			ids = append(ids, it.RunID)
 		}
-		reps, _, err := s.st.QueryReports(ReportQuery{RunID: it.RunID, Limit: mcpRunReportsMax, ExcludeInternal: true}, scope)
+	}
+	var refs []mcpReportRef
+	for len(ids) > 0 && len(refs) < mcpRunReportsMax {
+		n := min(chunk, len(ids))
+		reps, _, err := s.st.QueryReports(ReportQuery{RunIDs: ids[:n], Limit: mcpRunReportsMax - len(refs), ExcludeInternal: true}, scope)
+		ids = ids[n:]
 		if err != nil {
 			continue
 		}
 		for _, r := range reps {
-			if seen[r.ID] || len(refs) >= mcpRunReportsMax {
-				continue
-			}
-			seen[r.ID] = true
 			refs = append(refs, s.mcpRef(r))
 		}
 	}
@@ -432,7 +464,7 @@ func (s *Server) mcpStartRun(c *mcpCaller) mcp.ToolHandlerFor[mcpStartRunIn, mcp
 				break
 			}
 		}
-		if target == nil || !AllowsSurface(target.Surfaces, surface) {
+		if target == nil || !targetServesSurface(*target, surface) {
 			return nil, mcpStartRunOut{}, errors.New("that workflow is not available to this account for " + surface +
 				"s; call list_run_targets for the ones that are")
 		}
@@ -447,13 +479,15 @@ func (s *Server) mcpStartRun(c *mcpCaller) mcp.ToolHandlerFor[mcpStartRunIn, mcp
 			Priority: priority, RunAt: in.RunAt, Rows: in.Rows, Surface: surface},
 			runOrigin{IP: s.auditIP(c.req), Via: "mcp", TokenID: c.tokenID})
 		if serr != nil {
-			return nil, mcpStartRunOut{}, mcpSubmitError(serr)
+			return nil, mcpStartRunOut{}, mcpSubmitError(serr, len(in.Rows))
 		}
 		if out.Reused {
 			res := mcpStartRunOut{Reused: true, Note: "this exact analysis was already produced today, so nothing was queued and no run quota was spent; read the report with get_report"}
 			if rep, err := s.st.GetNew(out.ReportID, s.viewerScope(c.user)); err == nil && rep != nil && !isInternalReport(*rep) {
 				ref := s.mcpRef(*rep)
 				res.Report = &ref
+			} else {
+				res.Note += fmt.Sprintf(" (report %d could not be read back with this account's access; try get_report with that id)", out.ReportID)
 			}
 			return nil, res, nil
 		}
@@ -464,7 +498,7 @@ func (s *Server) mcpStartRun(c *mcpCaller) mcp.ToolHandlerFor[mcpStartRunIn, mcp
 		st := s.mcpRunStateOf(c, job, false)
 		res := mcpStartRunOut{Run: &st, Priority: out.Priority, Downgraded: out.Downgraded}
 		if out.Downgraded {
-			res.Note = "urgent priority was not available (no ticket left, or the urgent lane is off), so the run was queued at its normal priority"
+			res.Note = "urgent priority was not available (no ticket left, the urgent lane is off, or this account's unit does not allow urgent runs), so the run was queued at its normal priority"
 		}
 		return nil, res, nil
 	}
@@ -472,14 +506,17 @@ func (s *Server) mcpStartRun(c *mcpCaller) mcp.ToolHandlerFor[mcpStartRunIn, mcp
 
 // mcpSubmitError words a refused submission for a model: the portal's own sentence, and for a quota refusal
 // the numbers the run dialog shows.
-func mcpSubmitError(e *runSubmitErr) error {
+func mcpSubmitError(e *runSubmitErr, rows int) error {
 	switch e.Code {
 	case "quota_exceeded":
 		limit, _ := e.Extra["limit"].(int)
 		used, _ := e.Extra["used"].(int)
-		msg := fmt.Sprintf("the run quota is used up (%d of %d used this %v)", used, limit, e.Extra["period"])
+		msg := fmt.Sprintf("the run quota does not cover this call: %d row(s) requested, %d of %d used, %d left for the %v period",
+			rows, used, limit, max(limit-used, 0), e.Extra["period"])
 		if at, _ := e.Extra["resets_at"].(string); at != "" {
 			msg += "; it resets at " + at
+		} else {
+			msg += "; this quota does not reset"
 		}
 		return errors.New(msg)
 	case "ou_policy_unavailable":
@@ -506,18 +543,27 @@ func (s *Server) mcpGetRun(c *mcpCaller) mcp.ToolHandlerFor[mcpRunIDIn, mcpRunSt
 
 // ---------- list_my_runs ----------
 
+// mcpDoneCounts is the settled per-row outcomes a listing can give; the live queued and running counts
+// are get_run's.
+type mcpDoneCounts struct {
+	Succeeded int `json:"succeeded"`
+	Partial   int `json:"partial"`
+	Failed    int `json:"failed"`
+	Cancelled int `json:"cancelled"`
+}
+
 type mcpRunSummary struct {
-	ID         int64        `json:"id"`
-	Workflow   string       `json:"workflow"`
-	Detail     string       `json:"detail,omitempty"`
-	Status     string       `json:"status"`
-	Done       bool         `json:"done"`
-	Rows       int64        `json:"rows"`
-	Counts     mcpRunCounts `json:"counts"`
-	Ahead      *int         `json:"ahead,omitempty"`
-	Scheduled  bool         `json:"scheduled,omitempty"`
-	CreatedAt  string       `json:"created_at"`
-	FinishedAt string       `json:"finished_at,omitempty"`
+	ID         int64         `json:"id"`
+	Workflow   string        `json:"workflow"`
+	Detail     string        `json:"detail,omitempty"`
+	Status     string        `json:"status"`
+	Done       bool          `json:"done"`
+	Rows       int64         `json:"rows"`
+	Counts     mcpDoneCounts `json:"counts"`
+	Ahead      *int          `json:"ahead,omitempty"`
+	Scheduled  bool          `json:"scheduled,omitempty"`
+	CreatedAt  string        `json:"created_at"`
+	FinishedAt string        `json:"finished_at,omitempty"`
 }
 
 type mcpListRunsOut struct {
@@ -550,7 +596,7 @@ func (s *Server) mcpListMyRuns(c *mcpCaller) mcp.ToolHandlerFor[mcpListRunsIn, m
 				Ahead: t.Ahead, Scheduled: t.Scheduled, CreatedAt: mcpMillis(t.CreatedAt), FinishedAt: mcpMillis(t.FinishedAt)}
 			fmt.Sscan(t.ID, &sum.ID)
 			if t.Counts != nil {
-				sum.Counts = mcpRunCounts{Succeeded: t.Counts.Succeeded, Partial: t.Counts.Partial, Failed: t.Counts.Failed, Cancelled: t.Counts.Cancelled}
+				sum.Counts = mcpDoneCounts{Succeeded: t.Counts.Succeeded, Partial: t.Counts.Partial, Failed: t.Counts.Failed, Cancelled: t.Counts.Cancelled}
 			}
 			out.Items = append(out.Items, sum)
 		}
@@ -578,13 +624,23 @@ func (s *Server) mcpCancelRun(c *mcpCaller) mcp.ToolHandlerFor[mcpRunIDIn, mcpCa
 		if mcpJobDone(job.Status) {
 			return nil, mcpCancelRunOut{ID: job.ID, Status: job.Status, Note: "this run had already ended, so there was nothing to cancel"}, nil
 		}
-		if err := s.cancelRun(c.user, job, runOrigin{IP: s.auditIP(c.req), Via: "mcp", TokenID: c.tokenID}); err != nil {
+		changed, err := s.cancelRun(c.user, job, runOrigin{IP: s.auditIP(c.req), Via: "mcp", TokenID: c.tokenID})
+		if err != nil {
 			return nil, mcpCancelRunOut{}, errors.New("the run could not be cancelled, try again")
 		}
+		// The status after the call is the truth: a run that finished in between, or was already being
+		// cancelled, was not cancelled by this call.
 		status := job.Status
 		if j, ok := s.st.GetBatchJob(job.ID); ok {
 			status = j.Status
 		}
-		return nil, mcpCancelRunOut{ID: job.ID, Cancelled: true, Status: status}, nil
+		out := mcpCancelRunOut{ID: job.ID, Cancelled: changed, Status: status}
+		switch {
+		case !changed && mcpJobDone(status):
+			out.Note = "this run had already ended, so there was nothing to cancel"
+		case !changed:
+			out.Note = "this run was already being cancelled"
+		}
+		return nil, out, nil
 	}
 }

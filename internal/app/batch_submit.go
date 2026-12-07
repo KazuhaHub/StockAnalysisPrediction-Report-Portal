@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/KazuhaHub/StockAnalysisPrediction-Report-Portal/internal/batch"
@@ -89,11 +90,11 @@ func (e *runSubmitErr) write(w http.ResponseWriter) {
 // submitRun validates the target's plugin compiles, clamps concurrency to the admin cap, persists the
 // job and its queued rows, audits the submission and launches it in the background.
 func (s *Server) submitRun(user string, in runSubmitIn, origin runOrigin) (runSubmitOut, *runSubmitErr) {
-	// Resolve the stored priority: an explicit 加急 escalates (ticket-gated below);
+	// Resolve the stored priority: an explicit urgent request escalates (ticket-gated below);
 	// otherwise the base priority resolves from the submitter's group default / the
 	// system default (ADR 0008). Only admins may set an explicit base number — a
 	// non-admin can't hand themselves a higher priority to jump the queue. base is the
-	// fallback if 加急 is denied.
+	// fallback if urgent is denied.
 	base := s.resolveBasePriority(user)
 	stored := strconv.Itoa(base)
 	if in.Priority != "" {
@@ -120,7 +121,7 @@ func (s *Server) submitRun(user string, in runSubmitIn, origin runOrigin) (runSu
 	}
 	// Resolve the optional schedule up front so a bad time never leaves an orphan job. A preset
 	// window (preset_id) resolves to run_at + a run_preset snapshot in the panel timezone (ADR
-	// 0014); an explicit run_at is the plain 定时 path. They're mutually exclusive (preset wins).
+	// 0014); an explicit run_at is the plain scheduled path. They're mutually exclusive (preset wins).
 	runAt, runPreset := "", ""
 	if in.PresetID != 0 {
 		p, ok := s.st.GetRunPreset(in.PresetID)
@@ -208,7 +209,7 @@ func (s *Server) submitRun(user string, in runSubmitIn, origin runOrigin) (runSu
 	if maxRetries < 0 {
 		maxRetries = 0
 	}
-	// 加急 costs a ticket for non-admins; out of tickets → runs at its base priority.
+	// Urgent costs a ticket for non-admins; out of tickets → runs at its base priority.
 	priority, downgraded := s.urgentAllowed(user, stored, base)
 	jobID, err := s.st.CreateBatchJob(in.TargetID, conc, maxRetries, user, in.Rows, priority, in.Notify)
 	if err != nil {
@@ -235,10 +236,16 @@ func (s *Server) submitRun(user string, in runSubmitIn, origin runOrigin) (runSu
 }
 
 // cancelRun cancels a job the caller may cancel and records it. The ownership check is the caller's
-// (the browser lets an administrator cancel anyone's run; MCP only the caller's own).
-func (s *Server) cancelRun(user string, job BatchJob, origin runOrigin) error {
-	if err := s.st.CancelBatchJob(job.ID); err != nil {
-		return err
+// (the browser lets an administrator cancel anyone's run; MCP only the caller's own). It reports whether
+// this call changed the job: a run that finished between the caller's read and the cancel, or that is
+// already being cancelled, is left alone and writes no audit row.
+func (s *Server) cancelRun(user string, job BatchJob, origin runOrigin) (bool, error) {
+	changed, err := s.st.CancelBatchJobChanged(job.ID)
+	if err != nil {
+		return false, err
+	}
+	if !changed {
+		return false, nil
 	}
 	s.cancelRunningJob(job.ID) // abort the in-flight run so the cancel is immediate
 	// Close it out now: if the job had no in-flight run (its rows were parked behind a
@@ -255,7 +262,18 @@ func (s *Server) cancelRun(user string, job BatchJob, origin runOrigin) error {
 		Actor: user, ActorOU: s.st.PrimaryGroupOf(user), Action: AuditRunCancel,
 		TargetType: "batch_job", TargetID: itoa64(job.ID), Detail: auditJSON(detail), IP: origin.IP,
 	})
-	return nil
+	return true, nil
+}
+
+// targetServesSurface is whether a workflow can actually serve a surface the run tools use (run or
+// batch): the admin's policy lists the surface AND the app's capability allows it. An agent-chat app holds a
+// conversation and never posts a report, so it can serve neither whatever the policy says; this is the
+// server twin of the browser's surfaceSupportsMode and policyAllows (web/src/lib/batchUi.tsx).
+func targetServesSurface(t BatchTarget, surface string) bool {
+	if t.PluginSlug == difyPluginSlug && strings.Contains(difyTargetMode(t.Config), "agent") {
+		return false
+	}
+	return AllowsSurface(t.Surfaces, surface)
 }
 
 // runTargetsFor is the workflow list the run dialog offers: a restricted OU only ever sees the

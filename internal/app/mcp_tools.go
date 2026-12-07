@@ -27,8 +27,8 @@ import (
 type mcpTool struct {
 	name     string
 	minLevel string
-	// needsRun gates a run tool (ADR 0050, phase 2) on what the browser's run dialog needs: the role's
-	// run_batch permission and the run app open for the caller's OU. A tool that fails it is not listed.
+	// needsRun gates a run tool (ADR 0050, phase 2) on what the browser's Run analysis button needs: the
+	// role's run_batch permission. A tool that fails it is not listed.
 	needsRun bool
 	register func(*mcp.Server, *mcpCaller)
 }

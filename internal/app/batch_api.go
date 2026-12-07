@@ -805,7 +805,7 @@ func (s *Server) apiBatchJobCancel(w http.ResponseWriter, r *http.Request, user 
 	if !ok {
 		return
 	}
-	if err := s.cancelRun(user, job, runOrigin{IP: s.auditIP(r)}); err != nil {
+	if _, err := s.cancelRun(user, job, runOrigin{IP: s.auditIP(r)}); err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

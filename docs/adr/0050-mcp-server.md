@@ -70,7 +70,7 @@ then refused.
 | `find_symbol` | Codes and names matching a partial code or name | `GET /api/v1/symbols` |
 | `now` | The portal's clock: UTC instant and the panel-timezone date | `GET /api/v1/now` |
 
-**Phase 2 — run analyses** (level `account`, role `run_batch`, the run app open for the OU; shipped
+**Phase 2 — run analyses** (level `account`, role `run_batch`; shipped
 2026-12-06, see "Phase 2 as built"):
 
 | Tool | Does | Built on |
@@ -251,25 +251,43 @@ MCP is managed in three places, each where the thing it governs already lives:
   thin wrappers and `start_run`, `cancel_run`, `list_run_targets` and `list_my_runs` call the same
   functions, so a rule cannot exist in one entrance and be missing in the other. The audit row differs
   only by `via: "mcp"` and `token_id`.
-- **Availability.** A run tool is listed when the credential's effective level is `account`, the account's
-  role holds `run_batch` and the run app (`builtin:batch`) is open for the account's unit
-  (`appOpenForKey`, fail closed), all read on every request. The browser enforces the app switch only by
-  hiding the entry (ADR 0048: a built-in app has no server object to close); MCP is a new entrance and
-  enforces it, so closing the run app for a unit also takes the run tools from its assistants.
+- **Availability.** A run tool is listed when the credential's effective level is `account` and the
+  account's role holds `run_batch`, both read on every request; that is exactly what the browser's Run
+  analysis button checks. The per-unit workflow allow-list still applies on every call. The run tools do
+  **not** depend on the batch console app (`builtin:batch`) being open for the unit: that app is the
+  console's own entry, not the run entry point (owner decision, 2026-12-06; an earlier draft gated on it).
+  A workflow is offered and startable only when it can serve a run or batch surface: its app mode is not
+  an agent-chat app (which never posts a report; `targetServesSurface`, the server twin of the browser's
+  `surfaceSupportsMode`) and its surface setting lists `run` (one row) or `batch` (several).
 - **Narrower than the browser, deliberately.** Rows are validated against the workflow's declared inputs
   before submit (a model has no form to stop it); a workflow must be listed for the account and allow the
-  surface the call uses (`run` for one row, `batch` for several); at most 50 rows and 8000 bytes a value; no
+  surface the call uses (`run` for one row, `batch` for several); at most 50 rows and 8000 bytes a value
+  (the schema's `maxLength` would count characters, the server counts bytes, so the limit is stated in the
+  description) and a request body of at most 64 KiB; no
   explicit numeric priority (`normal`, `urgent`, `idle` only); no file inputs; and `get_run` and
   `cancel_run` reach only the caller's own runs even for an administrator.
-- **A run's reports** are the reports that carry the run's Dify run id as their `run_id` label (the one
-  the workflow publishes them under; `batch_items.run_id`), filtered through the caller's own read scope,
-  so a report the account cannot open is absent. A workflow that does not echo the run id publishes
-  reports `get_run` cannot attach; the answer then carries a note pointing at `search_reports`.
+- **A run's reports** are the reports whose `run_id` label equals the Dify run id of one of the run's items
+  (`batch_items.run_id`), filtered through the caller's own read scope, so a report the account cannot open
+  is absent. This link is best-effort and unverified: nothing enforces that a workflow publishes under the
+  run id it was started with (ADR 0022 calls the label "fragile, unenforced"), a chat-mode item has no
+  Dify run id at all, and a later ingest of the same report key overwrites `reports.run_id`, so a
+  re-generated report moves to the newer run. When a finished run has no linked report the answer says the
+  reports could not be linked and points at `search_reports` by symbol and date; it only says to check
+  again while the run is still going. The reports of all items are read with one `run_id IN (...)` query
+  per chunk of ids, stopping at 50.
+- **Retries are not idempotent.** A `start_run` whose answer was lost submits again if repeated, and spends
+  quota again. The tool description and docs/mcp.md tell the model to look at `list_my_runs` first. A
+  client-supplied idempotency key would need a stored column, so none is offered.
+- **Cancel.** `cancel_run` reports `cancelled: true` only when the call itself moved the run to cancelled
+  or cancelling (`CancelBatchJobChanged`); a run that finished in between, or was already cancelling,
+  answers `cancelled: false` with a note and writes no `run.cancel` audit row. The browser's cancel shares
+  `cancelRun`, so it has the same rule; its response is unchanged.
+- **Times.** Every instant the run tools return, `run_at` included, is UTC RFC 3339.
 - **Tasks decision.** `github.com/modelcontextprotocol/go-sdk` v1.9.0 (the pinned version) has no task
   support in either the server or the protocol types, so `start_run` is not task-capable and none is
   advertised. Delivery is by polling `get_run`: the tool descriptions say a run takes minutes and to ask
   again after about `poll_after_seconds`, a hint that grows with the runs ahead (60 s plus 30 s each, at
-  most 300 s) and is the time to `run_at` for a scheduled run. Revisit when a bump of the SDK brings the
+  most 300 s) and is the time to `run_at` for a scheduled run, clamped to 60-900 s. Revisit when a bump of the SDK brings the
   mechanism; the job id is already the natural task id.
 - **Notification.** The in-portal notification on finish keys on the job's owner (`notifyJobDone`), not on
   how it was submitted, so a run started through MCP notifies like a browser run. MCP offers no
@@ -336,8 +354,7 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
 5. A token's lifetime above the OU's longest lifetime is refused at creation.
 6. A disabled account's credential, a revoked one and an expired one are each refused on the next call.
 7. Every machine token (`ingest`, `query`, `all`) is refused on `/mcp` with 401, whatever its scope.
-8. (shipped) Phase 2: an `account` credential without `run_batch`, or in an OU where the run app is closed,
-    does not see `start_run` and is refused if it calls it anyway; with both, `start_run` spends the
+8. (shipped) Phase 2: an `account` credential without `run_batch` does not see `start_run` and is refused if it calls it anyway; with it, `start_run` spends the
     same run quota and urgent tickets as the run dialog (a second submit over quota is refused as in
     the browser), and the run appears in "My tasks" and the audit log naming the credential.
 9. Phase 2: `get_run` on another account's run answers "not found"; on the caller's finished run it

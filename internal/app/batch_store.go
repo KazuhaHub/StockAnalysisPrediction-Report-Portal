@@ -684,32 +684,49 @@ func (s *Store) DeleteFinishedJobs() int {
 // is dispatching it); a running job is asked to stop and its workers observe the
 // 'cancelling' status via Cancelled().
 func (s *Store) CancelBatchJob(jobID int64) error {
+	_, err := s.CancelBatchJobChanged(jobID)
+	return err
+}
+
+// CancelBatchJobChanged is CancelBatchJob that also says whether this call moved the job: false when it
+// had already finished or was already being cancelled, so a caller can skip the audit row and not claim
+// a cancellation it did not make.
+func (s *Store) CancelBatchJobChanged(jobID int64) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 	e := migExec{s: s, ex: tx}
 	res, err := e.exec("UPDATE batch_jobs SET status='cancelled', finished_at=? WHERE id=? AND status='queued'", nowStr(), jobID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return err
+		return false, err
 	}
-	if n == 1 {
+	changed := n == 1
+	if changed {
 		j, err := scanBatchJob(e.queryRow(`SELECT `+batchJobCols+` `+batchJobFrom+` WHERE b.id=?`, jobID).Scan)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err := recordJobNotificationOccurrence(e, j); err != nil {
-			return err
+			return false, err
 		}
-	} else if _, err := e.exec("UPDATE batch_jobs SET status='cancelling' WHERE id=? AND status='running'", jobID); err != nil {
-		return err
+	} else {
+		res, err := e.exec("UPDATE batch_jobs SET status='cancelling' WHERE id=? AND status='running'", jobID)
+		if err != nil {
+			return false, err
+		}
+		m, err := res.RowsAffected()
+		if err != nil {
+			return false, err
+		}
+		changed = m == 1
 	}
-	return tx.Commit()
+	return changed, tx.Commit()
 }
 
 // RequeueItems moves finished items of the given statuses back to queued and marks

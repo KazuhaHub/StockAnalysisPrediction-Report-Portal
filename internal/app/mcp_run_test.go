@@ -42,16 +42,12 @@ func (e *mcpEnv) setRole(user, role string) {
 	mustExec(e.t, e.s.st, `UPDATE users SET role=? WHERE username=?`, role, user)
 }
 
-// closeRunApp / openRunApp flip the run app's switch (ADR 0048) for the test unit.
-func (e *mcpEnv) closeRunApp() {
+// closeBatchConsole closes the batch console app (ADR 0048) for the test unit. It is the console's own entry,
+// not the run entry point, so it must not take the run tools away.
+func (e *mcpEnv) closeBatchConsole() {
 	e.t.Helper()
-	mustExec(e.t, e.s.st, `DELETE FROM app_ou_access WHERE app_key=? AND group_id=?`, appKeyBatch, e.ou)
-	mustExec(e.t, e.s.st, `INSERT INTO app_ou_access(app_key,group_id,enabled) VALUES(?,?,0)`, appKeyBatch, e.ou)
-}
-
-func (e *mcpEnv) openRunApp() {
-	e.t.Helper()
-	mustExec(e.t, e.s.st, `DELETE FROM app_ou_access WHERE app_key=? AND group_id=?`, appKeyBatch, e.ou)
+	mustExec(e.t, e.s.st, `DELETE FROM app_ou_access WHERE app_key=? AND group_id=?`, "builtin:batch", e.ou)
+	mustExec(e.t, e.s.st, `INSERT INTO app_ou_access(app_key,group_id,enabled) VALUES(?,?,0)`, "builtin:batch", e.ou)
 }
 
 // seedRunTarget makes a Dify workflow with a required "code" input and an optional "style" select.
@@ -134,8 +130,8 @@ func jobOf(t *testing.T, e *mcpEnv, id int64) BatchJob {
 	return j
 }
 
-// 8. Phase 2: an account credential without run_batch, or in an OU where the run app is closed, does not see
-// the run tools and is refused if it calls one anyway; below `account` they are absent whatever the role.
+// 8. Phase 2: an account credential without run_batch does not see the run tools and is refused if it calls
+// one anyway; below `account` they are absent whatever the role. The batch console's switch is not a gate.
 func TestMCPRunToolsAreListedOnlyWhenTheBrowserWouldAllowTheRun(t *testing.T) {
 	forMCPRunEnvs(t, func(t *testing.T, e *mcpEnv) {
 		target := e.seedRunTarget("Daily")
@@ -169,20 +165,13 @@ func TestMCPRunToolsAreListedOnlyWhenTheBrowserWouldAllowTheRun(t *testing.T) {
 		}
 		e.setUnit(mcpLevelAccount, 30)
 
-		// The run app closed for the OU removes the run tools, for an administrator too (ADR 0048 amendment);
-		// opening it brings them back on the next call.
+		// The batch console app closed for the OU does not take the run tools away: the browser's Run analysis
+		// button needs only run_batch, and so does MCP. An administrator likewise.
 		for _, role := range []string{"operator", "admin"} {
 			e.setRole("alice", role)
-			e.closeRunApp()
-			if got := sortedNames(e.toolNames(tok)); !slices.Equal(got, sortedNames(mcpReadTools)) {
-				t.Fatalf("%s with the run app closed sees %v", role, got)
-			}
-			if res := e.call(tok, "start_run", args); !res.IsError {
-				t.Fatalf("%s started a run with the run app closed", role)
-			}
-			e.openRunApp()
+			e.closeBatchConsole()
 			if got := sortedNames(e.toolNames(tok)); !slices.Equal(got, allMCPToolNames()) {
-				t.Fatalf("%s with the run app open sees %v", role, got)
+				t.Fatalf("%s with the batch console closed sees %v", role, got)
 			}
 		}
 		// Losing the role takes them away again on the next call.
@@ -474,8 +463,15 @@ func TestMCPStartRunSchedulesWithRunAt(t *testing.T) {
 	if out.Run == nil || !out.Run.Scheduled || out.Run.Ahead != nil || out.Run.RunAt == "" || out.Run.PollAfterSeconds < 60 {
 		t.Fatalf("a scheduled run: %+v", out.Run)
 	}
-	if got := jobOf(t, e, out.Run.ID).RunAt; got != out.Run.RunAt {
-		t.Fatalf("run_at stored %q, reported %q", got, out.Run.RunAt)
+	// Reported as a UTC instant (RFC 3339 with a zone), whatever zone the server stores wall-clock time in.
+	if _, err := time.Parse(time.RFC3339, out.Run.RunAt); err != nil || !strings.HasSuffix(out.Run.RunAt, "Z") {
+		t.Fatalf("run_at %q is not UTC RFC 3339: %v", out.Run.RunAt, err)
+	}
+	if want := mcpLocalTime(jobOf(t, e, out.Run.ID).RunAt); out.Run.RunAt != want {
+		t.Fatalf("run_at stored %q, reported %q", want, out.Run.RunAt)
+	}
+	if got, _ := time.Parse(time.RFC3339, out.Run.RunAt); got.Sub(time.Now().Add(3*time.Hour)).Abs() > time.Minute {
+		t.Fatalf("run_at %v is not the requested instant %s", got, at)
 	}
 }
 
@@ -680,7 +676,7 @@ func TestMCPGetRunWhileQueuedAndRunning(t *testing.T) {
 	e.callOK(tok, "start_run", map[string]any{"target_id": target, "rows": []map[string]string{{"code": "2"}}}, &second)
 	var st mcpRunState
 	e.callOK(tok, "get_run", map[string]any{"id": second.Run.ID}, &st)
-	if st.Status != "queued" || st.Done || st.Ahead == nil || *st.Ahead != 1 || len(st.Reports) != 0 {
+	if st.Status != "queued" || st.Done || st.Ahead == nil || *st.Ahead != 1 || len(st.Reports) != 0 || !strings.Contains(st.Note, "not finished") {
 		t.Fatalf("queued run: %+v", st)
 	}
 	if st.PollAfterSeconds <= first.Run.PollAfterSeconds {
@@ -702,7 +698,7 @@ func TestMCPGetRunWhileQueuedAndRunning(t *testing.T) {
 	e.s.st.FinishJob(first.Run.ID, false)
 	st = mcpRunState{}
 	e.callOK(tok, "get_run", map[string]any{"id": first.Run.ID}, &st)
-	if !st.Done || len(st.Reports) != 0 || st.Note == "" {
+	if !st.Done || len(st.Reports) != 0 || !strings.Contains(st.Note, "search_reports") || strings.Contains(st.Note, "later") {
 		t.Fatalf("finished without reports: %+v", st)
 	}
 }
@@ -880,4 +876,182 @@ func TestMCPRunToolsAreRateLimitedPerCredential(t *testing.T) {
 	if w := e.rpc(other, "tools/list", map[string]any{}); w.Code != 200 {
 		t.Fatalf("another credential: %d", w.Code)
 	}
+}
+
+// seedModeTarget makes a Dify target of the given app mode with surfaces set by the caller.
+func (e *mcpEnv) seedModeTarget(name, mode, surfaces string, inputs string) int64 {
+	e.t.Helper()
+	cfg := `{"base_url":"http://dify.invalid","api_key":"SECRET-KEY","mode":"` + mode + `","symbol_input":"code","inputs":` + inputs + `}`
+	id, err := e.s.st.CreateTarget(difyPluginSlug, name, cfg)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if surfaces != "" {
+		mustExec(e.t, e.s.st, `UPDATE batch_targets SET surfaces=? WHERE id=?`, surfaces, id)
+	}
+	return id
+}
+
+const mcpCodeInput = `[{"variable":"code","label":"Stock code","type":"text-input","required":true}]`
+
+// A run-only workflow refuses a multi-row call, an agent-chat app is neither listed nor startable, and a
+// required file input is refused.
+func TestMCPRunTargetsHonourModeSurfacesAndFiles(t *testing.T) {
+	forMCPRunEnvs(t, func(t *testing.T, e *mcpEnv) {
+		tok, _ := e.runner()
+		runOnly := e.seedModeTarget("RunOnly", "workflow", SurfaceRun, mcpCodeInput)
+		agent := e.seedModeTarget("Agent", "agent-chat", "", mcpCodeInput)
+		needsFile := e.seedModeTarget("NeedsFile", "workflow", "",
+			`[{"variable":"code","label":"Code","type":"text-input","required":false},{"variable":"doc","label":"Doc","type":"file","required":true}]`)
+
+		var lt mcpListTargetsOut
+		e.callOK(tok, "list_run_targets", map[string]any{}, &lt)
+		var listed []int64
+		for _, x := range lt.Targets {
+			listed = append(listed, x.ID)
+			if x.ID == runOnly && !slices.Equal(x.Surfaces, []string{SurfaceRun}) {
+				t.Fatalf("surfaces of the run-only workflow: %v", x.Surfaces)
+			}
+		}
+		if !slices.Contains(listed, runOnly) || slices.Contains(listed, agent) {
+			t.Fatalf("listed %v: want the run-only workflow %d and never the agent %d", listed, runOnly, agent)
+		}
+
+		one := []map[string]string{{"code": "600519"}}
+		if res := e.call(tok, "start_run", map[string]any{"target_id": runOnly, "rows": one}); res.IsError {
+			t.Fatalf("a single row on a run-only workflow: %s", res.text())
+		}
+		before := e.s.st.ActiveJobCount("alice")
+		if res := e.call(tok, "start_run", map[string]any{"target_id": runOnly, "rows": []map[string]string{{"code": "1"}, {"code": "2"}}}); !res.IsError {
+			t.Fatal("a multi-row run was accepted on a run-only workflow")
+		}
+		if res := e.call(tok, "start_run", map[string]any{"target_id": agent, "rows": one}); !res.IsError {
+			t.Fatal("an agent-chat app was started")
+		}
+		if res := e.call(tok, "start_run", map[string]any{"target_id": needsFile, "rows": one}); !res.IsError || !strings.Contains(res.text(), "file") {
+			t.Fatalf("a required file input: %v %s", res.IsError, res.text())
+		}
+		if e.s.st.ActiveJobCount("alice") != before {
+			t.Fatal("a refused call queued a run")
+		}
+	})
+}
+
+// An unreadable organizational policy refuses the submit with its own code and queues nothing, and the MCP
+// answer says to try again. (Called on the service function: with the tree broken the credential's own
+// level cannot be resolved either, so the tool is never reached.)
+func TestSubmitRunRefusesWhenThePolicyCannotBeRead(t *testing.T) {
+	t.Parallel()
+	e := newMCPEnv(t)
+	_, target := e.runner()
+	if _, err := e.s.st.EffectiveGroupSettingsErr("alice"); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, e.s.st, `UPDATE user_groups SET parent_id=id WHERE id=?`, e.ou) // a cycle: the tree cannot be resolved
+	if _, err := e.s.st.EffectiveGroupSettingsErr("alice"); err == nil {
+		t.Fatal("a cyclic OU tree was readable")
+	}
+	_, serr := e.s.submitRun("alice", runSubmitIn{TargetID: target, Rows: []map[string]string{{"code": "1"}}, Surface: SurfaceRun}, runOrigin{Via: "mcp"})
+	if serr == nil || serr.Code != "ou_policy_unavailable" || serr.Status != http.StatusServiceUnavailable {
+		t.Fatalf("policy unreadable: %+v", serr)
+	}
+	if e.s.st.ActiveJobCount("alice") != 0 {
+		t.Fatal("a refused submit queued a run")
+	}
+}
+
+// mcpSubmitError words the unavailable-policy refusal and the lifetime quota without a reset time.
+func TestMCPSubmitErrorWording(t *testing.T) {
+	t.Parallel()
+	if err := mcpSubmitError(refuse(503, "ou_policy_unavailable", "x"), 1); !strings.Contains(err.Error(), "organizational policy") {
+		t.Fatalf("unavailable: %v", err)
+	}
+	q := refuse(429, "quota_exceeded", "x")
+	q.Extra = map[string]any{"limit": 5, "used": 4, "period": QuotaTotal, "resets_at": ""}
+	msg := mcpSubmitError(q, 3).Error()
+	for _, want := range []string{"3 row(s) requested", "4 of 5 used", "1 left", "does not reset"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("quota message %q lacks %q", msg, want)
+		}
+	}
+}
+
+// Cancel racing completion: a run that finished after the caller read it is not reported cancelled and writes
+// no audit row; a run already being cancelled is the same. The browser's cancel shares the function.
+func TestCancelRunReportsWhetherItChangedTheJob(t *testing.T) {
+	t.Parallel()
+	e := newMCPEnv(t)
+	tok, target := e.runner()
+	var out mcpStartRunOut
+	e.callOK(tok, "start_run", map[string]any{"target_id": target, "rows": []map[string]string{{"code": "1"}}}, &out)
+	id := out.Run.ID
+	stale := jobOf(t, e, id) // read while queued
+
+	// It finishes before the cancel lands.
+	if err := e.s.st.FinishJob(id, false); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := e.s.cancelRun("alice", stale, runOrigin{Via: "mcp"})
+	if err != nil || changed {
+		t.Fatalf("cancel of a finished run: changed=%v err=%v", changed, err)
+	}
+	if n := len(e.runAuditRows("run.cancel", strconv.FormatInt(id, 10))); n != 0 {
+		t.Fatalf("a no-op cancel wrote %d audit rows", n)
+	}
+
+	// Through the tool, with a run that is running and then cancelling.
+	var run2 mcpStartRunOut
+	e.callOK(tok, "start_run", map[string]any{"target_id": target, "rows": []map[string]string{{"code": "2"}}}, &run2)
+	items := e.s.st.BatchJobItems(run2.Run.ID)
+	e.s.st.MarkItemRunning(items[0].ID)
+	e.s.st.MarkJobRunning(run2.Run.ID)
+	var c mcpCancelRunOut
+	e.callOK(tok, "cancel_run", map[string]any{"id": run2.Run.ID}, &c)
+	if !c.Cancelled || c.Status != "cancelling" {
+		t.Fatalf("first cancel of a running run: %+v", c)
+	}
+	c = mcpCancelRunOut{}
+	e.callOK(tok, "cancel_run", map[string]any{"id": run2.Run.ID}, &c)
+	if c.Cancelled || c.Status != "cancelling" || c.Note == "" {
+		t.Fatalf("cancelling a cancelling run: %+v", c)
+	}
+	if n := len(e.runAuditRows("run.cancel", strconv.FormatInt(run2.Run.ID, 10))); n != 1 {
+		t.Fatalf("a repeated cancel wrote %d audit rows, want 1", n)
+	}
+	// The browser's response shape is unchanged.
+	if w := e.do("alice", "POST", fmt.Sprintf("/api/admin/batch/jobs/%d/cancel", run2.Run.ID), ""); w.Code != 200 || !strings.Contains(w.Body.String(), "ok") {
+		t.Fatalf("browser cancel of a cancelling run: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// get_run reads every item's reports in one statement per chunk and stops at the cap.
+func TestMCPGetRunCollectsReportsOfAllItemsAndStopsAtTheCap(t *testing.T) {
+	forMCPRunEnvs(t, func(t *testing.T, e *mcpEnv) {
+		tok, target := e.runner()
+		st := e.s.st
+		rows := make([]map[string]string, 0, mcpRunReportsMax+5)
+		for i := 0; i < mcpRunReportsMax+5; i++ {
+			rows = append(rows, map[string]string{"code": strconv.Itoa(600000 + i)})
+		}
+		job, err := st.CreateBatchJob(target, 1, 0, "alice", rows, "normal")
+		if err != nil {
+			t.Fatal(err)
+		}
+		seq := time.Now().UnixNano()
+		for i, it := range st.BatchJobItems(job) {
+			label := fmt.Sprintf("multi-%d-%d", seq, i)
+			if err := st.FinishItem(it.ID, batch.Ok, 1, label, ""); err != nil {
+				t.Fatal(err)
+			}
+			e.seedLabelled(fmt.Sprintf("7%05d", i), fmt.Sprintf("Multi %d", i), "", label)
+		}
+		if err := st.FinishJob(job, false); err != nil {
+			t.Fatal(err)
+		}
+		var got mcpRunState
+		e.callOK(tok, "get_run", map[string]any{"id": job}, &got)
+		if len(got.Reports) != mcpRunReportsMax {
+			t.Fatalf("%d reports, want the cap %d", len(got.Reports), mcpRunReportsMax)
+		}
+	})
 }

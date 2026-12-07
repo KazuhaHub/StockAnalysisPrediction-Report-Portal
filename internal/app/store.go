@@ -1828,8 +1828,10 @@ func keysOf(m map[string]bool) []string {
 // ReportQuery is the filter for QueryReports (Dify /api/v1/reports search).
 type ReportQuery struct {
 	Symbol, Q, Kind, RType, Source, RunID, Since, Until string
-	Limit, Offset                                       int
-	WithBody                                            bool
+	// RunIDs matches any of several run labels in one statement (RunID, when set, still applies as well).
+	RunIDs        []string
+	Limit, Offset int
+	WithBody      bool
 	// ExcludeInternal leaves out the pipeline-internal report types (internalTypes) in the query itself, so
 	// the total and the paging count only what a reader may be shown.
 	ExcludeInternal bool
@@ -1864,6 +1866,12 @@ func (s *Store) QueryReports(f ReportQuery, sc *ownerScope) ([]Rep, int, error) 
 	if f.RunID != "" {
 		where = append(where, "r.run_id=?")
 		args = append(args, f.RunID)
+	}
+	if len(f.RunIDs) > 0 {
+		where = append(where, "r.run_id IN ("+strings.TrimSuffix(strings.Repeat("?,", len(f.RunIDs)), ",")+")")
+		for _, id := range f.RunIDs {
+			args = append(args, id)
+		}
 	}
 	if f.Since != "" {
 		where = append(where, "r.rdate>=?")

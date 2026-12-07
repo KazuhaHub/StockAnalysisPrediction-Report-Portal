@@ -29,11 +29,14 @@ Cursor are shown once, when it is created.
 
 ## Running analyses
 
-Five more tools are listed to an account whose token has the `account` level, whose role holds the
-`run_batch` permission and whose organizational unit has the run app open (Apps, access by unit). A tool the
-account cannot use is absent from the tool list, not listed and then refused. They call the same functions
-as the portal's run dialog and "My tasks" tray, so every rule of the browser applies: the unit's run
-window, active-run cap, workflow allow-list, daily run quota and urgent tickets.
+Five more tools are listed to an account whose token has the `account` level and whose role holds the
+`run_batch` permission, which is what the portal's Run analysis button needs. Whether the unit has the batch
+console app open does not matter. A tool the account cannot use is absent from the tool list, not listed and
+then refused. They call the same functions as the portal's run dialog and "My tasks" tray, so every rule of
+the browser applies: the unit's run window, active-run cap, workflow allow-list, run quota (per the
+configured period) and urgent tickets. Only workflows that can serve a run or batch are offered: an
+agent-chat app is never listed, and a workflow whose surfaces allow only a single run refuses a call with
+several rows.
 
 | Tool | Purpose |
 |---|---|
@@ -45,15 +48,23 @@ window, active-run cap, workflow allow-list, daily run quota and urgent tickets.
 
 `start_run` takes `target_id`, `rows` (one object per run, keyed by the workflow's input keys), and optionally
 `priority` (`normal`, `urgent` or `idle`), `run_at` (an RFC 3339 time to start no earlier than),
-`max_retries` and `concurrency`. It checks the rows against the workflow's declared inputs first (known keys,
+`max_retries` and `concurrency`. A call carries at most 50 rows, 8000 bytes (UTF-8, not characters) per
+value and 64 KiB of request body in all. It checks the rows against the workflow's declared inputs first (known keys,
 required inputs filled, a select's value among its choices); a workflow that needs a file cannot be run
 through MCP. Asking for `urgent` spends an urgent ticket as in the dialog; when none is left, or the urgent
-lane is off, the run is queued at its normal priority and the answer says so.
+lane is off, or the unit does not allow urgent runs, the run is queued at its normal priority and the answer
+says so.
+
+`start_run` is not idempotent. If the answer to a call never arrived (a timeout, a dropped connection), look
+at `list_my_runs` before calling it again: repeating it submits the run twice and spends the run quota twice.
 
 A run takes minutes, longer than a client holds a request open, so the tool never waits. Ask again with
 `get_run` after about `poll_after_seconds` until `done` is true; the answer then lists the ids and titles of
-the reports the run produced, and `get_report` reads them. The reports of a run are the ones published
-under the run's own identifier, as the workflow does; a report the account cannot read is left out. The
+the reports the run produced, and `get_report` reads them. The link from a run to its reports is
+best-effort: a report belongs to a run when it was published under the run's Dify run identifier, which the
+portal cannot verify a workflow does (a chat-mode run has none), and ingesting the same report again
+overwrites that label. A report the account cannot read is left out. When a finished run lists nothing,
+`get_run` says the reports could not be linked; use `search_reports` with the symbol and date. The
 portal also notifies the account in the portal when the run finishes, exactly as for a run started in the
 browser. The server does not use the protocol's task mechanism, because the SDK the portal pins does not
 implement it, and it takes no callback URL (a system that must be called back uses the `batch.job.finished`
