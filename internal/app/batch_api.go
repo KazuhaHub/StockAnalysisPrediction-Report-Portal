@@ -258,27 +258,8 @@ func (s *Server) targetJSON(t BatchTarget) map[string]any {
 }
 
 func (s *Server) apiBatchTargets(w http.ResponseWriter, r *http.Request, user string) {
-	// A restricted OU only ever sees the workflows its allow-list grants, with the surfaces
-	// intersected — so the run form cannot offer something the submit gate would refuse
-	// (ADR 0022 R3). Unrestricted callers get the full list exactly as before.
-	allowed := map[int64]string{}
-	restricted := s.viewerScope(user) != nil
-	if restricted {
-		for _, g := range s.st.resolveGroupTargets(user) {
-			allowed[g.TargetID] = g.Surfaces
-		}
-	}
 	out := make([]map[string]any, 0)
-	for _, t := range s.st.ListTargets() {
-		if restricted {
-			sub, ok := allowed[t.ID]
-			if !ok {
-				continue
-			}
-			if sub != "" {
-				t.Surfaces = intersectSurfaces(t.Surfaces, sub)
-			}
-		}
+	for _, t := range s.runTargetsFor(user) {
 		out = append(out, s.targetJSON(t))
 	}
 	writeJSON(w, map[string]any{"targets": out})
@@ -604,8 +585,7 @@ func (s *Server) apiBatchJobs(w http.ResponseWriter, r *http.Request, user strin
 	writeJSONIfChanged(w, r, map[string]any{"jobs": out, "total": total, "budget": s.batchBudget()})
 }
 
-// apiBatchJobCreate validates the target's plugin compiles, clamps concurrency to
-// the admin cap, persists the job + queued rows, and launches it in the background.
+// apiBatchJobCreate is the browser's submit; the rules live in submitRun, shared with MCP.
 func (s *Server) apiBatchJobCreate(w http.ResponseWriter, r *http.Request, user string) {
 	var in struct {
 		TargetID    int64               `json:"target_id"`
@@ -625,167 +605,18 @@ func (s *Server) apiBatchJobCreate(w http.ResponseWriter, r *http.Request, user 
 		jsonError(w, http.StatusBadRequest, "bad json")
 		return
 	}
-	// Resolve the stored priority: an explicit 加急 escalates (ticket-gated below);
-	// otherwise the base priority resolves from the submitter's group default / the
-	// system default (ADR 0008). Only admins may set an explicit base number — a
-	// non-admin can't hand themselves a higher priority to jump the queue. base is the
-	// fallback if 加急 is denied.
-	base := s.resolveBasePriority(user)
-	stored := strconv.Itoa(base)
-	if in.Priority != "" {
-		if b, urgent, idle := parsePriority(in.Priority); urgent {
-			stored = "urgent"
-		} else if idle {
-			stored = "idle" // run-when-queue-idle bottom lane; anyone may pick it (it only lowers priority, ADR 0014)
-		} else if s.isAdmin(user) {
-			base, stored = b, strconv.Itoa(b)
-		}
-	}
-	if len(in.Rows) == 0 {
-		jsonError(w, http.StatusBadRequest, "no rows to run")
+	out, serr := s.submitRun(user, runSubmitIn{TargetID: in.TargetID, Concurrency: in.Concurrency, MaxRetries: in.MaxRetries,
+		Priority: in.Priority, RunAt: in.RunAt, PresetID: in.PresetID, Notify: in.Notify, Rows: in.Rows, Surface: in.Surface},
+		runOrigin{IP: s.auditIP(r)})
+	if serr != nil {
+		serr.write(w)
 		return
 	}
-	// Reserved inputs belong to the portal. A client-supplied _rp_* value is dropped here, before it
-	// is stored, reused or audited — runInputs would ignore it anyway, but it must not be persisted as
-	// if it were part of the run (P39a).
-	for _, row := range in.Rows {
-		for k := range row {
-			if isReservedInput(k) {
-				delete(row, k)
-			}
-		}
-	}
-	// Resolve the optional schedule up front so a bad time never leaves an orphan job. A preset
-	// window (preset_id) resolves to run_at + a run_preset snapshot in the panel timezone (ADR
-	// 0014); an explicit run_at is the plain 定时 path. They're mutually exclusive (preset wins).
-	runAt, runPreset := "", ""
-	if in.PresetID != 0 {
-		p, ok := s.st.GetRunPreset(in.PresetID)
-		if !ok || !p.Enabled {
-			jsonError(w, http.StatusBadRequest, "unknown or disabled preset")
-			return
-		}
-		var intervals []presetInterval
-		json.Unmarshal([]byte(p.Intervals), &intervals)
-		ra, snap, ok := resolvePresetWindow(p.Freq, intervals, p.OnOverrun, p.Invert, time.Now(), s.panelLocation())
-		if !ok {
-			jsonError(w, http.StatusBadRequest, "preset window is misconfigured")
-			return
-		}
-		runAt, runPreset = ra, snap
-	} else if in.RunAt != "" {
-		rt, ok := normalizeRunAt(in.RunAt)
-		if !ok {
-			jsonError(w, http.StatusBadRequest, "bad run_at")
-			return
-		}
-		runAt = rt
-	}
-	// Per-group governance (group model B): non-admins are held to their group's run
-	// window and active-run cap. Admins are exempt (operational). allow-urgent is enforced
-	// separately, inside urgentAllowed. The window is checked against the effective run
-	// time — a scheduled job's run_at hour, not submit time — so a run can't be scheduled
-	// to slip outside the window (nor wrongly rejected for a submit that lands outside it).
-	if !s.isAdmin(user) {
-		hour := time.Now().In(s.panelLocation()).Hour()
-		policy, policyErr := s.st.EffectiveGroupSettingsErr(user)
-		if policyErr != nil {
-			jsonErrorCode(w, http.StatusServiceUnavailable, "ou_policy_unavailable", "the organizational policy could not be read")
-			return
-		}
-		if runAt != "" {
-			if rt, err := time.ParseInLocation("2006-01-02 15:04:05", runAt, time.Local); err == nil {
-				hour = rt.In(s.panelLocation()).Hour()
-			}
-		}
-		if open, win := s.runWindowOpenAt(user, hour); !open {
-			jsonError(w, http.StatusForbidden, "runs are only allowed during "+win+":00 (panel time)")
-			return
-		}
-		if cap := policy.MaxQueued; cap > 0 && s.st.ActiveJobCount(user) >= cap {
-			jsonError(w, http.StatusConflict, "you already have the maximum number of active runs; wait for one to finish")
-			return
-		}
-		// Per-OU run allow-list (ADR 0022 R3). Default-deny for a restricted OU, and the surface
-		// must be permitted too — this is the authoritative server-side gate, so a crafted request
-		// cannot reach a workflow the UI never offered.
-		if !s.runAllowed(user, in.TargetID, firstNonEmpty(in.Surface, SurfaceRun)) {
-			jsonError(w, http.StatusForbidden, "this workflow is not available to your group")
-			return
-		}
-		// Same-day reuse (ADR 0022 R1): if this exact request already produced a report today, hand
-		// it back instead of running. Deliberately BEFORE the quota check, so a reuse costs the
-		// caller nothing — that is the point of the rule.
-		if id, key, ok := s.reuseSameDayReport(user, in.TargetID, in.Rows); ok {
-			writeJSON(w, map[string]any{"ok": true, "reused": true, "report_id": id, "key": key})
-			return
-		}
-		// Run quota for a restricted OU (ADR 0022 R2). MaxQueued above caps CONCURRENCY (it clears
-		// as runs finish); this caps VOLUME over the OU's quota period. Rows are counted, so a
-		// multi-row submit can't dodge it, and every boundary is a panel-tz civil one.
-		if limit, used, ok := s.runQuotaCheck(user, len(in.Rows)); !ok {
-			// Shaped like jsonErrorCode — machine token in "code", human sentence in "error", which
-			// is what the toast prints — plus the numbers the run form needs. It used to send the
-			// token as the message, so an external user out of runs was shown "rate_limited".
-			period := s.st.EffectiveGroupSettings(user).QuotaPeriod
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.WriteHeader(http.StatusTooManyRequests)
-			json.NewEncoder(w).Encode(map[string]any{
-				"error": "已达到运行次数上限", "code": "quota_exceeded",
-				"limit": limit, "used": used,
-				"period": period, "resets_at": s.quotaResetsAt(period, time.Now()),
-			})
-			return
-		}
-	}
-	tgt, ok := s.st.GetTarget(in.TargetID)
-	if !ok {
-		jsonError(w, http.StatusNotFound, "target not found")
+	if out.Reused {
+		writeJSON(w, map[string]any{"ok": true, "reused": true, "report_id": out.ReportID, "key": out.Key})
 		return
 	}
-	// Dify-native targets have no manifest (they run via buildDifyProvider, ADR 0006);
-	// only generic plugin targets carry a manifest to validate.
-	if tgt.PluginSlug != difyPluginSlug {
-		plug, ok := s.st.GetPlugin(tgt.PluginSlug)
-		if !ok {
-			jsonError(w, http.StatusBadRequest, "target's plugin is missing")
-			return
-		}
-		if _, err := batch.Compile([]byte(plug.Spec)); err != nil {
-			jsonError(w, http.StatusBadRequest, "target's plugin manifest is invalid: "+err.Error())
-			return
-		}
-	}
-	conc := s.clampConcurrency(in.Concurrency)
-	maxRetries := in.MaxRetries
-	if maxRetries < 0 {
-		maxRetries = 0
-	}
-	// 加急 costs a ticket for non-admins; out of tickets → runs at its base priority.
-	priority, downgraded := s.urgentAllowed(user, stored, base)
-	jobID, err := s.st.CreateBatchJob(in.TargetID, conc, maxRetries, user, in.Rows, priority, in.Notify)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if runPreset != "" {
-		s.st.SetJobWindow(jobID, runAt, runPreset) // preset window: run_at + snapshot (ADR 0014)
-	} else if runAt != "" {
-		s.st.ScheduleJob(jobID, runAt) // hidden from admission until run_at passes
-	}
-	s.scheduleTick() // admit now if due + budget allows, else it waits (or waits for its schedule)
-	// The human decision, not the machine outcome: batch_items already records every row's fate and
-	// the console serves it, so a row per item would double the table to duplicate an existing one.
-	s.st.WriteAudit(AuditEntry{
-		Actor: user, ActorOU: s.st.PrimaryGroupOf(user), Action: AuditRunSubmit,
-		TargetType: "batch_job", TargetID: itoa64(jobID), IP: s.auditIP(r),
-		Detail: runSubmitDetail(runSubmitAudit{
-			TargetID: in.TargetID, TargetName: tgt.Name, Surface: in.Surface, Rows: in.Rows,
-			Priority: priority, Downgraded: downgraded, Retries: maxRetries, Notify: in.Notify,
-			RunAt: runAt, Preset: runPreset,
-		}),
-	})
-	writeJSON(w, map[string]any{"ok": true, "job_id": jobID, "concurrency": conc, "priority": priority, "downgraded": downgraded, "run_at": runAt})
+	writeJSON(w, map[string]any{"ok": true, "job_id": out.JobID, "concurrency": out.Concurrency, "priority": out.Priority, "downgraded": out.Downgraded, "run_at": out.RunAt})
 }
 
 // apiBatchTickets reports the caller's 加急 ticket balance for the run form. Users
@@ -974,17 +805,10 @@ func (s *Server) apiBatchJobCancel(w http.ResponseWriter, r *http.Request, user 
 	if !ok {
 		return
 	}
-	if err := s.st.CancelBatchJob(id); err != nil {
+	if err := s.cancelRun(user, job, runOrigin{IP: s.auditIP(r)}); err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.cancelRunningJob(id) // abort the in-flight run so the cancel is immediate
-	// Close it out now: if the job had no in-flight run (its rows were parked behind a
-	// saturated budget), no finishing run will ever finalize it — without this it would
-	// strand in 'cancelling'. finalizeJob is a no-op if runs are still in flight (their
-	// afterItem finalizes later) or the job was already terminal.
-	s.finalizeJob(id)
-	s.recordChange(r, user, AuditRunCancel, "batch_job", itoa64(id), map[string]any{"owner": job.CreatedBy})
 	writeJSON(w, okJSON)
 }
 

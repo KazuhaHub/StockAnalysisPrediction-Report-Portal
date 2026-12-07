@@ -234,12 +234,18 @@ func (s *Server) mcpServerFor(c *mcpCaller) *mcp.Server {
 		&mcp.ServerOptions{
 			Instructions: "Read the portal's research reports. Start with search_reports or find_symbol, " +
 				"then get_report for the full text. Reports are returned in pages when long. " +
-				"You see exactly the reports the signed-in account may read in the portal; anything else is reported as not found.",
+				"You see exactly the reports the signed-in account may read in the portal; anything else is reported as not found. " +
+				"If run tools are listed, an analysis is started with start_run (see list_run_targets for its inputs); it takes " +
+				"minutes, so poll get_run with the returned id instead of waiting.",
 			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 			SchemaCache:  mcpSchemaCache,
 		})
+	runOK := func() bool { return false }
+	if mcpLevelRank(c.level) >= mcpLevelRank(mcpLevelAccount) {
+		runOK = sync.OnceValue(func() bool { return s.mcpRunAvailable(c) }) // read once for the request's tools
+	}
 	for _, t := range s.mcpTools() {
-		if mcpLevelRank(c.level) >= mcpLevelRank(t.minLevel) {
+		if mcpLevelRank(c.level) >= mcpLevelRank(t.minLevel) && (!t.needsRun || runOK()) {
 			t.register(srv, c)
 		}
 	}

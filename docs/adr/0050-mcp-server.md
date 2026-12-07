@@ -70,7 +70,8 @@ then refused.
 | `find_symbol` | Codes and names matching a partial code or name | `GET /api/v1/symbols` |
 | `now` | The portal's clock: UTC instant and the panel-timezone date | `GET /api/v1/now` |
 
-**Phase 2 — run analyses** (level `account`, role `run_batch`, the run app open for the OU):
+**Phase 2 — run analyses** (level `account`, role `run_batch`, the run app open for the OU; shipped
+2026-12-06, see "Phase 2 as built"):
 
 | Tool | Does | Built on |
 | --- | --- | --- |
@@ -80,9 +81,9 @@ then refused.
 | `list_my_runs` | The caller's own runs, newest first | "My tasks" (ADR 0047) |
 | `cancel_run` | Cancels the caller's own queued or running run, as the browser's cancel does | the batch cancel path |
 
-Scheduled tasks (create, list, pause, delete a recurring run) follow in the same phase under the
-Scheduled tasks app's switch. Each write is audited exactly as the browser action is, with the
-credential named in the row.
+Scheduled tasks (create, list, pause, delete a recurring run) were to follow in the same phase under the
+Scheduled tasks app's switch; they did not (see "Phase 2 as built"). Each write is audited exactly as
+the browser action is, with the credential named in the row.
 
 **Phase 4 — the rest of the reader surface** (each under the permission and policy the browser
 already uses): favorites, notifications (list, mark read), reader export (submit, status, a
@@ -103,7 +104,8 @@ whichever of these the client supports, all built on what exists:
    handle the client later polls for status and result), `start_run` answers with a task whose id is
    the run's job id, and the task's result is what `get_run` returns once the run has finished. No
    new storage: the job row is the task. This is the preferred path; it is checked against the
-   protocol revision current at build time, since the mechanism is new.
+   protocol revision current at build time, since the mechanism is new. **Not available in the pinned
+   SDK (v1.9.0), so not built; see "Phase 2 as built".**
 2. **Polling `get_run`.** Every client can do this; the tool's description tells the model to call
    it again later, and the answer says roughly how long the queue ahead is.
 3. **Portal notification.** When a run started through MCP finishes, the person gets the same
@@ -240,6 +242,44 @@ MCP is managed in three places, each where the thing it governs already lives:
   credential across the portal (filter by account, OU, kind, last use) for bulk revocation. Machine
   tokens stay on the existing API tokens page.
 
+### Phase 2 as built (2026-12-06)
+
+- **One submit function.** The run dialog's handler was split: `submitRun` (batch_submit.go) holds the
+  priority, urgent-ticket, run-window, active-run cap, allow-list, same-day reuse, quota and schedule rules
+  and the `run.submit` audit row; `cancelRun` holds the cancel and its `run.cancel` row; `runTargetsFor`
+  is the dialog's workflow list; `runTaskJSONs` is the tray's shaping of a run. The browser handlers are
+  thin wrappers and `start_run`, `cancel_run`, `list_run_targets` and `list_my_runs` call the same
+  functions, so a rule cannot exist in one entrance and be missing in the other. The audit row differs
+  only by `via: "mcp"` and `token_id`.
+- **Availability.** A run tool is listed when the credential's effective level is `account`, the account's
+  role holds `run_batch` and the run app (`builtin:batch`) is open for the account's unit
+  (`appOpenForKey`, fail closed), all read on every request. The browser enforces the app switch only by
+  hiding the entry (ADR 0048: a built-in app has no server object to close); MCP is a new entrance and
+  enforces it, so closing the run app for a unit also takes the run tools from its assistants.
+- **Narrower than the browser, deliberately.** Rows are validated against the workflow's declared inputs
+  before submit (a model has no form to stop it); a workflow must be listed for the account and allow the
+  surface the call uses (`run` for one row, `batch` for several); at most 50 rows and 8000 bytes a value; no
+  explicit numeric priority (`normal`, `urgent`, `idle` only); no file inputs; and `get_run` and
+  `cancel_run` reach only the caller's own runs even for an administrator.
+- **A run's reports** are the reports that carry the run's Dify run id as their `run_id` label (the one
+  the workflow publishes them under; `batch_items.run_id`), filtered through the caller's own read scope,
+  so a report the account cannot open is absent. A workflow that does not echo the run id publishes
+  reports `get_run` cannot attach; the answer then carries a note pointing at `search_reports`.
+- **Tasks decision.** `github.com/modelcontextprotocol/go-sdk` v1.9.0 (the pinned version) has no task
+  support in either the server or the protocol types, so `start_run` is not task-capable and none is
+  advertised. Delivery is by polling `get_run`: the tool descriptions say a run takes minutes and to ask
+  again after about `poll_after_seconds`, a hint that grows with the runs ahead (60 s plus 30 s each, at
+  most 300 s) and is the time to `run_at` for a scheduled run. Revisit when a bump of the SDK brings the
+  mechanism; the job id is already the natural task id.
+- **Notification.** The in-portal notification on finish keys on the job's owner (`notifyJobDone`), not on
+  how it was submitted, so a run started through MCP notifies like a browser run. MCP offers no
+  e-mail option; the account's routes decide as for any run.
+- **Scheduled tasks are not built.** The service layer is nearly there (`validateRecurring`, the store
+  calls, the ownership check), but the browser writes no audit row for creating, enabling or deleting a
+  scheduled task, and does not check the workflow allow-list at create; "audited exactly as the browser
+  action is" would therefore be no audit at all. Doing it properly needs new audit actions (with their
+  console labels) and a decision on whether the browser path gets them too. Left for the owner.
+
 ## Data model (approved 2026-12-06, owner delegated the layout)
 
 Migration step `0027`, shaped like step `0013` (ADR 0046) and step `0026` (ADR 0049): nullable
@@ -296,7 +336,7 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
 5. A token's lifetime above the OU's longest lifetime is refused at creation.
 6. A disabled account's credential, a revoked one and an expired one are each refused on the next call.
 7. Every machine token (`ingest`, `query`, `all`) is refused on `/mcp` with 401, whatever its scope.
-8. Phase 2: an `account` credential without `run_batch`, or in an OU where the run app is closed,
+8. (shipped) Phase 2: an `account` credential without `run_batch`, or in an OU where the run app is closed,
     does not see `start_run` and is refused if it calls it anyway; with both, `start_run` spends the
     same run quota and urgent tickets as the run dialog (a second submit over quota is refused as in
     the browser), and the run appears in "My tasks" and the audit log naming the credential.

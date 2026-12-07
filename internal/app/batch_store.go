@@ -849,6 +849,14 @@ func (s *Store) ListOwnTaskJobs(owner string, termLimit int) []BatchJob {
 		ORDER BY COALESCE(NULLIF(b.finished_at,''), b.created_at) DESC, b.id DESC LIMIT ?`, owner, termLimit)...)
 }
 
+// ListOwnJobsPage pages one user's own jobs, newest first, with their total (MCP list_my_runs, ADR 0050).
+// Unlike ListOwnTaskJobs it is a plain offset page over every state, so a client can walk the history.
+func (s *Store) ListOwnJobsPage(owner string, limit, offset int) ([]BatchJob, int) {
+	var total int
+	s.queryRow(`SELECT COUNT(*) FROM batch_jobs WHERE created_by=?`, owner).Scan(&total)
+	return s.queryBatchJobs(`WHERE b.created_by=? ORDER BY b.id DESC LIMIT ? OFFSET ?`, owner, limit, offset), total
+}
+
 // listQueueJobs backs both forms; a non-empty owner restricts every query to that creator.
 func (s *Store) listQueueJobs(owner string, termLimit int, q string) ([]BatchJob, int) {
 	if termLimit <= 0 {
