@@ -222,6 +222,9 @@ const (
 	AuditShareDelete = "share.delete"
 	AuditShareLock   = "share.lock"
 	AuditShareRead   = "share.read"
+	// share.reveal is a manager reading a link's passcode back (ADR 0049, amendment): the owner, or an
+	// administrator (detail "by"). The passcode is never written to the row.
+	AuditShareReveal = "share.reveal"
 
 	// Account credentials for the MCP endpoint (ADR 0050), target type "mcp_token", target id the
 	// credential id. A revocation by an administrator names the administrator as the actor and the holder
@@ -555,7 +558,7 @@ var auditCategories = []auditCategory{
 	// Sharing sits with exports: both are ways of moving a report out of the portal. A category of its
 	// own would need a label in every language; the action labels it does need are in the locale files.
 	{"exports", []string{AuditExportCreate, AuditExportDownload,
-		AuditShareCreate, AuditShareUpdate, AuditShareRevoke, AuditShareDelete, AuditShareLock, AuditShareRead}},
+		AuditShareCreate, AuditShareUpdate, AuditShareRevoke, AuditShareDelete, AuditShareLock, AuditShareRead, AuditShareReveal}},
 	{"data", []string{AuditQuoteOrder}},
 }
 

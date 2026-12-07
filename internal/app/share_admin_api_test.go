@@ -67,8 +67,8 @@ func TestShareAdminRoutesAreGated(t *testing.T) {
 			t.Errorf("%s as a reader = %d, want 403", row.pattern, w.Code)
 		}
 	}
-	if checked != 12 {
-		t.Errorf("checked %d admin share routes, want 12", checked)
+	if checked != 13 {
+		t.Errorf("checked %d admin share routes, want 13", checked)
 	}
 	// The reader routes need a session and nothing more.
 	for _, p := range []string{"GET /api/shares", "GET /api/shares/policy"} {

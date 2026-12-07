@@ -195,6 +195,14 @@ func (s *Server) sealSecret(slug, purpose, plaintext string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return sealWithDEK(dek, slug, purpose, plaintext)
+}
+
+// sealWithDEK is sealSecret with the data key already in hand: pure crypto, no store access. A caller
+// that seals inside a database transaction must obtain the key first (Server.dek) and use this, because
+// dek may read or write the keyring and a single-connection pool would deadlock behind the open
+// transaction.
+func sealWithDEK(dek []byte, slug, purpose, plaintext string) (string, error) {
 	box, err := aesSeal(dek, []byte(plaintext), aad(slug, purpose))
 	if err != nil {
 		return "", err
