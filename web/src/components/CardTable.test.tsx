@@ -25,6 +25,37 @@ describe('CardTable', () => {
     expect(container.querySelector('.rp-card-table--cards')).toBeNull()
   })
 
+  // On a phone a controlled expanded row unfolds inside its own card: one box, one motion.
+  it('renders an expanded row inside its card on a phone', () => {
+    width(true)
+    const two: Row[] = [...rows, { id: 2, name: 'beta', size: 4 }]
+    const { container } = render(
+      <CardTable<Row>
+        rowKey="id"
+        columns={columns}
+        dataSource={two}
+        expandable={{ expandedRowKeys: [1], expandedRowRender: (r) => <div className="detail">detail {r.name}</div> }}
+      />,
+    )
+    const cards = container.querySelectorAll('.ant-table-tbody tr.ant-table-row')
+    expect(cards[0].querySelector('td.rp-card-detail .detail')?.textContent).toBe('detail alpha')
+    expect(cards[1].querySelector('td.rp-card-detail .detail')).toBeNull()
+    // antd's own expanded row carries nothing and is marked to stay hidden.
+    for (const tr of container.querySelectorAll('tr.ant-table-expanded-row')) {
+      expect(tr.classList.contains('rp-card-detail-host')).toBe(true)
+      expect(tr.querySelector('.detail')).toBeNull()
+    }
+  })
+
+  it('keeps antd\'s expanded row on a wide screen', () => {
+    width(false)
+    const { container } = render(
+      <CardTable<Row> rowKey="id" columns={columns} dataSource={rows} expandable={{ expandedRowKeys: [1], expandedRowRender: () => <div className="detail">d</div> }} />,
+    )
+    expect(container.querySelector('tr.ant-table-expanded-row .detail')).not.toBeNull()
+    expect(container.querySelector('td.rp-card-detail')).toBeNull()
+  })
+
   // On a phone each row is a card of label and value, so nothing needs a sideways scroll.
   it('turns rows into labelled cards on a phone, without a horizontal scroll', () => {
     width(true)

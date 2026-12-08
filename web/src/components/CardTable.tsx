@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, type Key } from 'react'
 import { Button, Empty, Grid, Skeleton, Table, type TableProps } from 'antd'
 import { useTranslation } from 'react-i18next'
 import type { ColumnType } from 'antd/es/table'
@@ -33,6 +33,26 @@ export default function CardTable<T>({
       onCell: (record: T, index?: number) => ({ ...(c.onCell?.(record, index) ?? {}), ...card }) as ReturnType<NonNullable<ColumnType<T>['onCell']>>,
     }
   })
+  // A controlled expandable row unfolds INSIDE its card on a phone: one box that grows, rather than
+  // a second box under the card that has to be joined to it (two boxes moving never read as one).
+  // The detail becomes a last, unlabelled cell of the row; antd's own expanded row stays empty and hidden.
+  const ex = props.expandable
+  const inCard = phone && !!ex?.expandedRowRender && !!ex.expandedRowKeys
+  const keyOf = (record: T, index: number): Key =>
+    typeof props.rowKey === 'function'
+      ? props.rowKey(record, index)
+      : ((record as Record<string, unknown>)[(props.rowKey as string) ?? 'key'] as Key)
+  if (inCard && columns) {
+    const render = ex.expandedRowRender!
+    const keys = ex.expandedRowKeys!
+    columns.push({
+      key: 'rp-card-detail',
+      className: 'rp-card-detail',
+      render: (_: unknown, record: T, index: number) =>
+        keys.includes(keyOf(record, index)) ? render(record, index, 0, true) : null,
+    } as (typeof columns)[number])
+  }
+  const expandable = inCard ? { ...ex, expandedRowRender: () => null, expandedRowClassName: 'rp-card-detail-host' } : ex
   const className = [props.className, 'rp-card-table', phone && 'rp-card-table--cards'].filter(Boolean).join(' ')
   // A vertical scroll still bounds a long list; only the sideways one goes.
   const scroll = phone ? (props.scroll?.y ? { y: props.scroll.y } : undefined) : props.scroll
@@ -67,7 +87,7 @@ export default function CardTable<T>({
         emptyText: <NoMatches onClear={onClearFilters} />,
       }
     : props.locale
-  return <Table<T> {...props} loading={loading} locale={locale} columns={columns} className={className} scroll={scroll} />
+  return <Table<T> {...props} expandable={expandable} loading={loading} locale={locale} columns={columns} className={className} scroll={scroll} />
 }
 
 /**

@@ -385,9 +385,6 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
                   onToggle={(e) => onExpand(it, e)}
                 />
               ),
-              // A row folding shut sheds its card padding and border in step with the fold, so nothing
-              // is left to snap away when the row unmounts.
-              expandedRowClassName: (it: BatchItem) => (openRows.includes(it.id) ? '' : 'rp-row-folded'),
               expandedRowRender: (it: BatchItem) => (
                 <Expand open={openRows.includes(it.id)}>
                   <div className="rp-job-row-detail">

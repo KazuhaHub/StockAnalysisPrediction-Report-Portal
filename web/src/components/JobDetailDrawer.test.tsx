@@ -139,6 +139,9 @@ describe('single-run layout', () => {
   })
 })
 
+// Where a row's detail unfolds: antd's expanded row on a wide screen, inside the card on a phone.
+const detailRow = () => document.querySelector('.ant-table-expanded-row:not(.rp-card-detail-host), td.rp-card-detail:not(:empty)') as HTMLElement | null
+
 describe('batch layout', () => {
   const two = () => detail({ total: 2 }, [item(), item({ id: 71, row_index: 1 })])
 
@@ -157,17 +160,6 @@ describe('batch layout', () => {
     mount()
     await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
     expect(document.querySelector('.ant-checkbox')).toBeNull()
-  })
-
-  it('marks a row that is folding shut so its card box folds with it', async () => {
-    store.detail = two()
-    mount()
-    await waitFor(() => expect(document.querySelectorAll('.rp-row-chevron').length).toBe(2))
-    const chevron = () => document.querySelectorAll<HTMLElement>('.rp-row-chevron')[0]
-    fireEvent.click(chevron())
-    await waitFor(() => expect(document.querySelector('tr.ant-table-expanded-row:not(.rp-row-folded)')).not.toBeNull())
-    fireEvent.click(chevron())
-    await waitFor(() => expect(document.querySelector('tr.ant-table-expanded-row.rp-row-folded')).not.toBeNull())
   })
 
   it('draws the per-row cancel as a close-circle, never the forbidden-looking stop icon', async () => {
@@ -425,7 +417,7 @@ describe('run details shown in place', () => {
     expect(document.querySelectorAll('.rp-row-chevron').length).toBe(2)
     fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
     const row = await waitFor(() => {
-      const r = document.querySelector('.ant-table-expanded-row') as HTMLElement | null
+      const r = detailRow()
       if (!r || !r.querySelector('.rp-fold')) throw new Error('not expanded')
       return r
     })
@@ -451,7 +443,7 @@ describe('run details shown in place', () => {
     await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
     fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
     const row = await waitFor(() => {
-      const r = document.querySelector('.ant-table-expanded-row') as HTMLElement | null
+      const r = detailRow()
       if (!r || !r.querySelector('.rp-fold')) throw new Error('not expanded')
       return r
     })
@@ -471,7 +463,7 @@ describe('run details shown in place', () => {
     expect(chevrons[0].getAttribute('aria-label')).toBeTruthy()
     fireEvent.click(chevrons[0])
     expect(document.querySelectorAll('.rp-row-chevron')[0].getAttribute('aria-expanded')).toBe('true')
-    await waitFor(() => expect(document.querySelector('.ant-table-expanded-row .rp-fold')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('.ant-table-expanded-row .rp-fold, td.rp-card-detail .rp-fold')).not.toBeNull())
     fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
     expect(document.querySelectorAll('.rp-row-chevron')[0].getAttribute('aria-expanded')).toBe('false')
   })
@@ -494,8 +486,8 @@ describe('run details shown in place', () => {
     await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
     const t0 = document.querySelectorAll('.rp-row-chevron')[0]
     fireEvent.click(t0)
-    await waitFor(() => expect(document.querySelector('.ant-table-expanded-row .rp-fold')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('.ant-table-expanded-row .rp-fold, td.rp-card-detail .rp-fold')).not.toBeNull())
     fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
-    await waitFor(() => expect(document.querySelector('.ant-table-expanded-row .rp-fold.is-closing, .ant-table-expanded-row-hidden') ?? document.querySelector('.ant-table-expanded-row')).toBeTruthy())
+    await waitFor(() => expect(document.querySelector('.rp-fold.is-closing') ?? document.querySelector('.ant-table-expanded-row')).toBeTruthy())
   })
 })

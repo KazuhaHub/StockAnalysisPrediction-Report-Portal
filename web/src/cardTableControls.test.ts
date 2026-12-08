@@ -22,35 +22,45 @@ describe('phone card row controls', () => {
   })
 
   it('shifts the row actions inward when a selection box shares the end corner', () => {
-    expect(css).toMatch(/:has\(> td\.ant-table-selection-column\)[^{]*td\[data-label=''\]:last-child[^{]*\{[^}]*inset-inline-end:\s*calc\(/)
+    expect(css).toMatch(/:has\(> td\.ant-table-selection-column\)[^{]*td\[data-label=''\]:nth-last-child\(1 of \[data-label\]\)[^{]*\{[^}]*inset-inline-end:\s*calc\(/)
   })
 
   it('leaves the title room on the leading side for the chevron', () => {
     expect(css).toMatch(/:has\(> td\.ant-table-row-expand-icon-cell\)[^{]*td\[data-primary\][^{]*\{[^}]*padding-inline-start/)
   })
 
-  it('joins an expanded row to the card it belongs to', () => {
-    expect(css).toMatch(/tr\.ant-table-row:has\(\+ tr\.ant-table-expanded-row[^{]*\{[^}]*border-bottom-(left|right)-radius:\s*0/)
-    expect(css).toMatch(/\.rp-card-table--cards[^{]*tr\.ant-table-expanded-row[^{]*\{[^}]*border-top:\s*0/)
+  it('unfolds an expanded row inside its card instead of joining a second box to it', () => {
+    expect(css).toMatch(/\.rp-card-table--cards[^{]*td\.rp-card-detail\s*\{[^}]*display:\s*block/)
+    expect(css).toMatch(/\.rp-card-table--cards[^{]*tr\.rp-card-detail-host\s*\{[^}]*display:\s*none/)
+    // No card is glued to a following expanded row any more: two boxes moving never read as one.
+    expect(css).not.toMatch(/\.rp-card-table--cards[^{]*:has\(\+ tr\.ant-table-expanded-row/)
   })
 
-  it('joins only an open expanded row, not the hidden one antd keeps after collapsing', () => {
-    // antd keeps a collapsed row's expanded <tr> in the DOM with style="display: none".
-    // A join selector that matched it would leave a collapsed card glued to the next one.
-    const joins = (css.match(/[^{}]*\{/g) ?? [])
-      .map((r) => r.slice(0, -1))
-      .filter((sel) => sel.includes('rp-card-table--cards') && sel.includes(':has(+ tr.ant-table-expanded-row'))
-    expect(joins.length).toBeGreaterThan(0)
-    for (const sel of joins) expect(sel).toContain(`:has(+ tr.ant-table-expanded-row:not([style*='display: none'], .rp-row-folded))`)
+  it('finds the row actions as the last labelled cell, so an in-card detail cell may follow it', () => {
+    expect(css).not.toMatch(/td\[data-label=''\]:last-child/)
+    expect(css).toMatch(/td\[data-label=''\]:nth-last-child\(1 of \[data-label\]\)/)
+  })
+
+  it('never nests :has(), which would void the whole rule', () => {
+    const nested = (sel: string) => {
+      // Depth of parentheses opened by :has( that are still open where the next :has( starts.
+      const open: boolean[] = []
+      for (let i = 0; i < sel.length; i++) {
+        if (sel.startsWith(':has(', i)) {
+          if (open.includes(true)) return true
+          open.push(true)
+          i += 4
+        } else if (sel[i] === '(') open.push(false)
+        else if (sel[i] === ')') open.pop()
+      }
+      return false
+    }
+    for (const sel of css.match(/[^{}]+\{/g) ?? []) expect(nested(sel), sel).toBe(false)
   })
 
   it('keeps a wide-screen detail row\'s padding inside the fold', () => {
     expect(css).toMatch(/\.rp-job-rows:not\(\.rp-card-table--cards\)[^{]*tr\.ant-table-expanded-row > td\s*\{[^}]*padding:\s*0/)
     expect(css).toMatch(/\.rp-job-row-detail\s*\{[^}]*padding:/)
-  })
-
-  it('folds the detail box away with the fold instead of dropping it on unmount', () => {
-    expect(css).toMatch(/tr\.ant-table-expanded-row\.rp-row-folded\s*\{[^}]*margin-bottom:\s*0[^}]*padding-block:\s*0/)
   })
 
   it('fades a clamped value only when it overflows', () => {
