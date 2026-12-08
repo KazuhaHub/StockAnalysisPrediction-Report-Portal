@@ -141,6 +141,18 @@ describe('CardTable', () => {
     expect(onExpand).toHaveBeenCalledTimes(1)
   })
 
+  // An open row and its detail read as one block: the row is marked so the line under it can go.
+  it('marks an open row on a wide screen', () => {
+    width(false)
+    const { container } = render(
+      <CardTable<Row> rowKey="id" columns={columns} dataSource={[...rows, { id: 2, name: 'beta', size: 4 }]} openRowKeys={[2]}
+        expandable={{ expandedRowKeys: [1, 2], onExpand: vi.fn(), expandedRowRender: () => <div>d</div> }} />,
+    )
+    const trs = container.querySelectorAll<HTMLElement>('tr.ant-table-row')
+    expect(trs[0].classList.contains('rp-row-open')).toBe(false)
+    expect(trs[1].classList.contains('rp-row-open')).toBe(true)
+  })
+
   // A drawer or modal around the table carries tabindex; that must not read as a control in the row.
   it('still toggles inside a focusable container such as a drawer', () => {
     for (const phone of [true, false]) {

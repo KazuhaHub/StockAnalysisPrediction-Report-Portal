@@ -51,7 +51,7 @@ export default function CardTable<T>({
         const open = (openRowKeys ?? ex!.expandedRowKeys!).includes(keyOf(record, index ?? 0))
         return {
           ...own,
-          className: [own.className, 'rp-row-toggle'].filter(Boolean).join(' '),
+          className: [own.className, 'rp-row-toggle', open && 'rp-row-open'].filter(Boolean).join(' '),
           onClick: (e: MouseEvent<HTMLElement>) => {
             own.onClick?.(e as never)
             if (onControl(e)) return

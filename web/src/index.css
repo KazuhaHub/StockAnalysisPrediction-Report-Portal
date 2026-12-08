@@ -3825,3 +3825,6 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 /* The +N / show-less tag of components/TagOverflow.tsx reads as a control, not a value. */
 .rp-tag-overflow.ant-tag { cursor: pointer; color: var(--ant-color-primary); }
 .rp-tag-overflow.ant-tag:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 1px; }
+
+/* An open row and the detail unfolded under it read as one block, so no line runs between them. */
+.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-open > td { border-bottom-color: transparent; }
