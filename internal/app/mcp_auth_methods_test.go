@@ -184,21 +184,18 @@ func TestMCPTokenCreationIsRefusedWhenTheTokenMethodIsOff(t *testing.T) {
 	})
 }
 
-func TestOAuthAuthorizeShowsASpecificErrorToASignedInAccountWithOAuthOff(t *testing.T) {
+func TestOAuthAuthorizeRefusesThroughTheConsentPageWhenOAuthIsOff(t *testing.T) {
 	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
 		client := e.registerClient("Claude", oauthTestRedirect)
 		_, challenge := pkcePair("f")
 		u := authorizeURL(client, oauthTestRedirect, challenge, "s", nil)
 		e.setMethods("token")
-		// Signed in: the client's own, already validated redirect gets access_denied with the original state
-		// (RFC 6749 section 4.1.2.1), so the assistant is not left waiting.
+		// Signed in or not, nothing is redirected to the client until a person chooses: the request goes to the
+		// consent page, which explains the refusal, and the policy is not revealed to anyone not signed in.
 		w := e.do("alice", "GET", u, "")
-		back, _ := url.Parse(w.Header().Get("Location"))
-		if w.Code != 302 || back == nil || back.Scheme+"://"+back.Host+back.Path != oauthTestRedirect ||
-			back.Query().Get("error") != "access_denied" || back.Query().Get("state") != "s" || back.Query().Get("error_description") == "" || back.Query().Get("code") != "" {
-			t.Fatalf("signed-in authorize = %d %q", w.Code, w.Header().Get("Location"))
+		if loc := w.Header().Get("Location"); w.Code != 302 || !strings.HasPrefix(loc, "/oauth/consent?request=") {
+			t.Fatalf("signed-in authorize = %d %q, want the ordinary consent redirect", w.Code, loc)
 		}
-		// Anonymous: nothing about the policy is revealed, the request proceeds to the sign-in-gated page.
 		w = e.get(u)
 		if loc := w.Header().Get("Location"); !strings.HasPrefix(loc, "/oauth/consent?request=") {
 			t.Fatalf("anonymous authorize = %d %q, want the ordinary consent redirect", w.Code, loc)

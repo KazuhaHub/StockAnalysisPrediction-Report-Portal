@@ -616,14 +616,13 @@ An organizational unit chooses which ways in its members' assistants may use: a 
   why. The policy is the one already resolved per request, so the check costs nothing extra.
 - **Creation.** `POST /api/me/mcp/tokens` answers 403 `mcp_token_method_off` when the unit does not allow
   personal tokens (after `mcp_off`, so a unit with MCP off still reports that). For OAuth, `GET /oauth/authorize`
-  answers a valid request from a signed-in person whose unit does not allow it at once, after the authorize rate
-  limit: it redirects to the client's own validated redirect address with `error=access_denied`, an
-  `error_description` and the original `state` (RFC 6749 section 4.1.2.1), so the assistant is not left waiting.
-  This tells any registered client, without interaction, that the visitor is signed in and that their unit
-  disallows OAuth; RFC 6749 permits the redirect and the disclosure is accepted as small. An anonymous caller is not told
-  anything about any unit's policy, and the request carries on to the sign-in-gated page, whose request
-  endpoint answers 403 `mcp_oauth_method_off`. That page explains and offers a "Return to the app" button,
-  which sends the same `access_denied` back to the client through the ordinary Deny decision. The token endpoint refuses both the code exchange and a refresh with
+  sends every request, signed in or not, to the consent page as usual: nothing is redirected to the client before
+  a person chooses, and nobody who is not signed in learns anything about any unit's policy. The sign-in-gated page's request
+  endpoint answers 403 `mcp_oauth_method_off`; the page explains why and offers a "Return to the app" button,
+  which sends `access_denied` back to the client through the ordinary Deny decision. (An immediate
+  `access_denied` redirect from the authorize endpoint was tried and dropped: it broke the rule that no
+  redirect reaches the client before a person chooses, told any client the visitor's sign-in state and unit
+  policy, and needed its own rate limiting.) The token endpoint refuses both the code exchange and a refresh with
   `invalid_grant`; a refused refresh does not rotate or spend the refresh token, so re-enabling resumes the
   chain while it is still inside its idle window.
 - **Status and counts.** A credential whose method is off still exists and is listed, with the status
