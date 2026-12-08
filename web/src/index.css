@@ -3813,6 +3813,9 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 :is(.ant-drawer, .ant-modal) .ant-table-thead > tr > td {
   background: linear-gradient(var(--ant-color-fill-alter), var(--ant-color-fill-alter)), var(--ant-color-bg-elevated);
 }
+:is(.ant-drawer, .ant-modal) .ant-table-tbody > tr.ant-table-expanded-row > td,
+:is(.ant-drawer, .ant-modal) .ant-table-tbody > tr.ant-table-expanded-row:hover > td { background: transparent; }
+:is(.ant-drawer, .ant-modal) .rp-card-table--cards .ant-table-tbody > tr.ant-table-row { background: var(--ant-color-bg-elevated); }
 :is(.ant-drawer, .ant-modal) .ant-table-tbody > tr > td:is(.ant-table-cell-fix-start, .ant-table-cell-fix-end, .ant-table-cell-fix-left, .ant-table-cell-fix-right) {
   background: var(--ant-color-bg-elevated);
 }

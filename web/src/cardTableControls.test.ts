@@ -85,4 +85,11 @@ describe('phone card row controls', () => {
     expect(css).toMatch(/:is\(\.ant-drawer, \.ant-modal\) \.ant-table\s*\{[^}]*background:\s*transparent/)
     expect(css).toMatch(/:is\(\.ant-drawer, \.ant-modal\) \.ant-table-thead > tr > th[^{]*\{[^}]*--ant-color-fill-alter[^}]*--ant-color-bg-elevated/)
   })
+
+  // The same surface carries on below a row: an expanded row's band and a phone card must not
+  // read as a different shade from the rows and the drawer around them.
+  it('keeps expanded rows and phone cards on the elevated surface', () => {
+    expect(css).toMatch(/:is\(\.ant-drawer, \.ant-modal\) \.ant-table-tbody > tr\.ant-table-expanded-row[^{]*\{[^}]*background:\s*transparent/)
+    expect(css).toMatch(/:is\(\.ant-drawer, \.ant-modal\) \.rp-card-table--cards \.ant-table-tbody > tr\.ant-table-row\s*\{[^}]*background:\s*var\(--ant-color-bg-elevated\)/)
+  })
 })
