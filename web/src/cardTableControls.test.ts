@@ -41,7 +41,16 @@ describe('phone card row controls', () => {
       .map((r) => r.slice(0, -1))
       .filter((sel) => sel.includes('rp-card-table--cards') && sel.includes(':has(+ tr.ant-table-expanded-row'))
     expect(joins.length).toBeGreaterThan(0)
-    for (const sel of joins) expect(sel).toContain(`:has(+ tr.ant-table-expanded-row:not([style*='display: none']))`)
+    for (const sel of joins) expect(sel).toContain(`:has(+ tr.ant-table-expanded-row:not([style*='display: none'], .rp-row-folded))`)
+  })
+
+  it('keeps a wide-screen detail row\'s padding inside the fold', () => {
+    expect(css).toMatch(/\.rp-job-rows:not\(\.rp-card-table--cards\)[^{]*tr\.ant-table-expanded-row > td\s*\{[^}]*padding:\s*0/)
+    expect(css).toMatch(/\.rp-job-row-detail\s*\{[^}]*padding:/)
+  })
+
+  it('folds the detail box away with the fold instead of dropping it on unmount', () => {
+    expect(css).toMatch(/tr\.ant-table-expanded-row\.rp-row-folded\s*\{[^}]*margin-bottom:\s*0[^}]*padding-block:\s*0/)
   })
 
   it('fades a clamped value only when it overflows', () => {

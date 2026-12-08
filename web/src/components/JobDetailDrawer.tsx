@@ -223,7 +223,9 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
       ),
     },
   ]
-  const rowSelection = canCancel
+  // Selection exists only to cancel rows in bulk, so it shows only while some row can still be cancelled;
+  // on a finished job every box would be a disabled control that does nothing.
+  const rowSelection = canCancel && (detail?.items ?? []).some((it) => itemActive(it.status))
     ? {
         selectedRowKeys: selected,
         onChange: setSelected,
@@ -363,6 +365,7 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
             <Alert type="info" showIcon title={t('queue.notInProcess')} description={t('queue.notInProcessHint')} />
           )}
           <CardTable
+            className="rp-job-rows"
             rowKey="id"
             size="small"
             rowSelection={rowSelection}
@@ -382,9 +385,14 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
                   onToggle={(e) => onExpand(it, e)}
                 />
               ),
+              // A row folding shut sheds its card padding and border in step with the fold, so nothing
+              // is left to snap away when the row unmounts.
+              expandedRowClassName: (it: BatchItem) => (openRows.includes(it.id) ? '' : 'rp-row-folded'),
               expandedRowRender: (it: BatchItem) => (
                 <Expand open={openRows.includes(it.id)}>
-                  <RunRowDetails item={it} />
+                  <div className="rp-job-row-detail">
+                    <RunRowDetails item={it} />
+                  </div>
                 </Expand>
               ),
             }}

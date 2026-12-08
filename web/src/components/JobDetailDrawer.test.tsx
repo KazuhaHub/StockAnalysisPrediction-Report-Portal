@@ -149,6 +149,27 @@ describe('batch layout', () => {
     expect(document.querySelector('.ant-checkbox')).not.toBeNull()
   })
 
+  it('offers no row selection once no row can be cancelled', async () => {
+    store.detail = detail({ status: 'finished', total: 2, succeeded: 1, failed: 1 }, [
+      item({ status: 'succeeded' }),
+      item({ id: 71, row_index: 1, status: 'failed' }),
+    ])
+    mount()
+    await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
+    expect(document.querySelector('.ant-checkbox')).toBeNull()
+  })
+
+  it('marks a row that is folding shut so its card box folds with it', async () => {
+    store.detail = two()
+    mount()
+    await waitFor(() => expect(document.querySelectorAll('.rp-row-chevron').length).toBe(2))
+    const chevron = () => document.querySelectorAll<HTMLElement>('.rp-row-chevron')[0]
+    fireEvent.click(chevron())
+    await waitFor(() => expect(document.querySelector('tr.ant-table-expanded-row:not(.rp-row-folded)')).not.toBeNull())
+    fireEvent.click(chevron())
+    await waitFor(() => expect(document.querySelector('tr.ant-table-expanded-row.rp-row-folded')).not.toBeNull())
+  })
+
   it('draws the per-row cancel as a close-circle, never the forbidden-looking stop icon', async () => {
     store.detail = two()
     mount()

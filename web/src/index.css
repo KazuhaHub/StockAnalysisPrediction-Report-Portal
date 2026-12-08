@@ -2544,7 +2544,7 @@ body {
 /* An expanded row's detail belongs to the card above it: the card's border runs on around it.
    antd keeps a collapsed row's expanded <tr> with an inline display: none, so the join must skip
    it, or a card that was opened and closed again stays glued to the next one. */
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(+ tr.ant-table-expanded-row:not([style*='display: none'])) {
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(+ tr.ant-table-expanded-row:not([style*='display: none'], .rp-row-folded)) {
   margin-bottom: 0;
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
@@ -2560,6 +2560,27 @@ body {
   background: var(--ant-color-bg-container);
 }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-expanded-row > td { padding: 0 !important; }
+/* Folding shut (or not yet open): the detail box and the card above it move together with the fold
+   (.rp-fold, 0.2s), so the row has nothing left to drop when it finally unmounts. */
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row,
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-expanded-row {
+  transition: margin-bottom 0.2s var(--ant-motion-ease-out, ease-out), padding 0.2s var(--ant-motion-ease-out, ease-out),
+    border-radius 0.2s var(--ant-motion-ease-out, ease-out), border-color 0.2s var(--ant-motion-ease-out, ease-out);
+}
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-expanded-row.rp-row-folded {
+  margin-bottom: 0;
+  padding-block: 0;
+  border-color: transparent;
+  border-bottom-width: 0;
+}
+/* On a wide screen the cell's own padding would outlive the fold and drop away on unmount; the
+   padding lives inside the fold instead, so it folds with the detail. */
+.rp-job-rows:not(.rp-card-table--cards) .ant-table-tbody > tr.ant-table-expanded-row > td { padding: 0 !important; }
+.rp-job-rows:not(.rp-card-table--cards) .rp-job-row-detail { padding: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  .rp-card-table--cards .ant-table-tbody > tr.ant-table-row,
+  .rp-card-table--cards .ant-table-tbody > tr.ant-table-expanded-row { transition: none; }
+}
 .rp-card-table--cards .ant-table-tbody > tr:not(.ant-table-row) { display: block; }
 .rp-card-table--cards .ant-table-tbody > tr:not(.ant-table-row) > td { display: block; border: 0; }
 .rp-card-table--cards .ant-table-container,
