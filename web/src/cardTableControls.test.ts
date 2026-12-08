@@ -78,4 +78,11 @@ describe('phone card row controls', () => {
     expect(mask.length).toBeGreaterThan(0)
     for (const r of mask) expect(r.split('{')[0]).toContain('rp-run-inputs__value--overflowing')
   })
+
+  // A table on a drawer or modal sits on the elevated surface: its body must not be a darker
+  // well under a header that matches the surface (the inverted look of a table in the job drawer).
+  it('lets a table on an elevated surface take that surface, with a header a step above it', () => {
+    expect(css).toMatch(/:is\(\.ant-drawer, \.ant-modal\) \.ant-table\s*\{[^}]*background:\s*transparent/)
+    expect(css).toMatch(/:is\(\.ant-drawer, \.ant-modal\) \.ant-table-thead > tr > th[^{]*\{[^}]*--ant-color-fill-alter[^}]*--ant-color-bg-elevated/)
+  })
 })

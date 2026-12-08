@@ -122,6 +122,43 @@ describe('CardTable', () => {
     expect(onExpand).not.toHaveBeenCalled()
   })
 
+  // On a wide screen the whole row toggles, except clicks on its own links and buttons.
+  it('toggles an expandable row from anywhere on it on a wide screen', () => {
+    width(false)
+    const onExpand = vi.fn()
+    const onRowClick = vi.fn()
+    const cols = [columns[0], { ...columns[1], render: (v: number) => <a href="#x">{v}</a> }]
+    const { container } = render(
+      <CardTable<Row> rowKey="id" columns={cols} dataSource={rows} openRowKeys={[]} onRow={() => ({ onClick: onRowClick })}
+        expandable={{ expandedRowKeys: [1], onExpand, expandedRowRender: () => <div>d</div> }} />,
+    )
+    const tr = container.querySelector<HTMLElement>('tr.ant-table-row')!
+    expect(tr.classList.contains('rp-row-toggle')).toBe(true)
+    fireEvent.click(tr.querySelector('td')!)
+    expect(onExpand).toHaveBeenLastCalledWith(true, rows[0])
+    expect(onRowClick).toHaveBeenCalledTimes(1)
+    fireEvent.click(tr.querySelector('a')!)
+    expect(onExpand).toHaveBeenCalledTimes(1)
+  })
+
+  // A drawer or modal around the table carries tabindex; that must not read as a control in the row.
+  it('still toggles inside a focusable container such as a drawer', () => {
+    for (const phone of [true, false]) {
+      width(phone)
+      const onExpand = vi.fn()
+      const { container, unmount } = render(
+        <div tabIndex={-1}>
+          <CardTable<Row> rowKey="id" columns={columns} dataSource={rows} openRowKeys={[]}
+            expandable={{ expandedRowKeys: [], onExpand, expandedRowRender: () => <div>d</div> }} />
+        </div>,
+      )
+      fireEvent.click(container.querySelector<HTMLElement>('tr.ant-table-row td[data-primary]')!)
+      expect(onExpand, phone ? 'phone' : 'wide').toHaveBeenLastCalledWith(true, rows[0])
+      unmount()
+      vi.restoreAllMocks()
+    }
+  })
+
   it('keeps antd\'s expanded row on a wide screen', () => {
     width(false)
     const { container } = render(

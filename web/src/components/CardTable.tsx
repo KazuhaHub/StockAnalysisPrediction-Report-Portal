@@ -34,6 +34,32 @@ export default function CardTable<T>({
     typeof props.rowKey === 'function'
       ? props.rowKey(record, index)
       : ((record as Record<string, unknown>)[(props.rowKey as string) ?? 'key'] as Key)
+  // A click on a control inside a row is that control's, never the row's toggle.
+  // Only a control INSIDE the row or cell counts: the search stops there, or an ancestor such as a
+  // drawer (which carries tabindex) would swallow every click.
+  const onControl = (e: MouseEvent<HTMLElement>) => {
+    const hit = (e.target as HTMLElement).closest('a, button, input, select, textarea, label, [role="button"], [tabindex]')
+    return !!hit && hit !== e.currentTarget && e.currentTarget.contains(hit)
+  }
+  // On a wide screen the whole row toggles a controlled expandable (the chevron stays the keyboard's
+  // way in); on a phone the card's title strip does, below.
+  const rowToggles = !phone && !!ex?.expandedRowRender && !!ex.expandedRowKeys && !ex.expandRowByClick
+  const onRow: TableProps<T>['onRow'] = rowToggles
+    ? (record, index) => {
+        const own = props.onRow?.(record, index) ?? {}
+        if (ex!.rowExpandable?.(record) === false) return own
+        const open = (openRowKeys ?? ex!.expandedRowKeys!).includes(keyOf(record, index ?? 0))
+        return {
+          ...own,
+          className: [own.className, 'rp-row-toggle'].filter(Boolean).join(' '),
+          onClick: (e: MouseEvent<HTMLElement>) => {
+            own.onClick?.(e as never)
+            if (onControl(e)) return
+            ex!.onExpand?.(!open, record)
+          },
+        }
+      }
+    : props.onRow
   // The first column names the row (the item); on a card it is the title rather than a labelled field.
   const columns = props.columns?.map((column, i) => {
     const c = column as CardColumn<T>
@@ -52,7 +78,7 @@ export default function CardTable<T>({
         className: [own.className, 'rp-card-toggle'].filter(Boolean).join(' '),
         onClick: (e: MouseEvent<HTMLElement>) => {
           ownClick?.(e)
-          if ((e.target as HTMLElement).closest('a, button, input, select, textarea, label, [role="button"], [tabindex]')) return
+          if (onControl(e)) return
           e.stopPropagation()
           ex!.onExpand?.(!open, record)
         },
@@ -122,7 +148,7 @@ export default function CardTable<T>({
         emptyText: <NoMatches onClear={onClearFilters} />,
       }
     : props.locale
-  return <Table<T> {...props} expandable={expandable} loading={loading} locale={locale} columns={columns} className={className} scroll={scroll} />
+  return <Table<T> {...props} onRow={onRow} expandable={expandable} loading={loading} locale={locale} columns={columns} className={className} scroll={scroll} />
 }
 
 /**

@@ -2554,6 +2554,8 @@ body {
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.rp-card-detail::before { content: none; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.rp-card-detail .rp-fold > div > * { margin-top: 6px; }
 .rp-card-table--cards .ant-table-tbody > tr.rp-card-detail-host { display: none !important; }
+/* A row that toggles from anywhere on it says so (wide screens). */
+.rp-card-table .ant-table-tbody > tr.rp-row-toggle { cursor: pointer; }
 /* The whole title strip toggles an expandable card. */
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.rp-card-toggle { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 /* On a wide screen the cell's own padding would outlive the fold and drop away on unmount; the
@@ -3802,3 +3804,15 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 }
 .rp-run-inputs__toggle.ant-btn { padding: 0; height: auto; }
 @media (max-width: 575px) { .rp-run-inputs__row { grid-template-columns: minmax(0, 1fr); } }
+
+/* A table on a drawer or modal sits on the elevated surface rather than in a darker well under it;
+   its header is a step above that surface (opaque, so a fixed header cell still covers what scrolls
+   beneath it). */
+:is(.ant-drawer, .ant-modal) .ant-table { background: transparent; }
+:is(.ant-drawer, .ant-modal) .ant-table-thead > tr > th,
+:is(.ant-drawer, .ant-modal) .ant-table-thead > tr > td {
+  background: linear-gradient(var(--ant-color-fill-alter), var(--ant-color-fill-alter)), var(--ant-color-bg-elevated);
+}
+:is(.ant-drawer, .ant-modal) .ant-table-tbody > tr > td:is(.ant-table-cell-fix-start, .ant-table-cell-fix-end, .ant-table-cell-fix-left, .ant-table-cell-fix-right) {
+  background: var(--ant-color-bg-elevated);
+}
