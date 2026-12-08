@@ -5159,7 +5159,7 @@
   "connect.client.roo.s2": "点击下方的“创建个人令牌”，创建后复制令牌。",
   "connect.client.roo.s3": "按示例添加服务器，并在 Authorization 请求头中填入令牌，然后保存。",
   "connect.client.roo.typeNote": "type 字段是必填的。",
-  "connect.client.kilo.s1": "打开 Kilo Code 的设置，进入“MCP”，点击“Add Server”并选择“Remote (HTTP)”。也可以编辑 ~/.config/kilo/kilo.jsonc（项目内为 kilo.json）。",
+  "connect.client.kilo.s1": "打开 Kilo Code 的设置，进入“MCP”，点击“Add Server”并选择“Remote (HTTP)”。也可以编辑 ~/.config/kilo/kilo.jsonc（项目内为 kilo.jsonc 或 .kilo/kilo.jsonc）。",
   "connect.client.kilo.s2": "按下方示例添加服务器。",
   "connect.client.kilo.s3": "Kilo Code 默认使用 OAuth 登录：会打开一个门户页面，如有提示请登录并点击允许。",
   "connect.client.kiro.s1": "打开 ~/.kiro/settings/mcp.json（项目内为 .kiro/settings/mcp.json）。",
@@ -5179,10 +5179,12 @@
   "connect.client.visualstudio.s3": "当文件中服务器上方出现“Authentication Required”（或“Manage Authentication”）时，点击它：会打开一个门户页面，如有提示请登录并点击允许。",
   "connect.client.visualstudio.policyNote": "需要 Visual Studio 2026，或 2022 的 17.14 及更高版本，并开启 GitHub Copilot 的 MCP 策略。",
   "connect.client.androidstudio.s1": "在 Android Studio 中打开 Settings，依次进入 Tools、AI、“MCP Servers”。",
-  "connect.client.androidstudio.s2": "点击下方的“创建个人令牌”，创建后复制令牌。",
-  "connect.client.androidstudio.s3": "按示例以 JSON 添加服务器，并在 Authorization 请求头中填入令牌，然后保存。",
-  "connect.client.androidstudio.oauthNote": "Android Studio 对 OAuth 的支持不完整，对部分服务器会失败，因此个人令牌是更可靠的方式。",
+  "connect.client.androidstudio.s2": "按下方示例以 JSON 添加服务器。",
+  "connect.client.androidstudio.s3": "点击“Start Login”发起登录：会打开一个门户页面，如有提示请登录并点击允许。",
+  "connect.client.androidstudio.oauthNote": "Android Studio 的 OAuth 登录对部分服务器会失败。如果失败，请改用个人令牌。",
   "connect.client.copilot-cli.s1": "在终端运行这条命令。在会话中输入“/mcp add”效果相同。",
   "connect.client.copilot-cli.s2": "如果要求登录，会打开一个门户页面：如有提示请登录并点击允许。",
-  "connect.client.copilot-cli.configNote": "服务器保存在 ~/.copilot/mcp-config.json。"
+  "connect.client.copilot-cli.configNote": "服务器保存在 ~/.copilot/mcp-config.json。",
+  "connect.client.androidstudio.t1": "点击下方的“创建个人令牌”，创建后复制令牌。",
+  "connect.client.androidstudio.t2": "按示例以 JSON 添加服务器，并在 Authorization 请求头中填入令牌，然后保存。"
 }

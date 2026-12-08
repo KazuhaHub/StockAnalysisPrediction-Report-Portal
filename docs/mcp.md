@@ -171,8 +171,18 @@ portal, `/connect`, walks through connecting each assistant and creates, lists a
 
 ## Connect by address only (OAuth)
 
-Clients that only ask for an address need no token. The connect page (`/connect`) has a guide for each of
-these, grouped as chat apps and developer tools, with the common ones featured and the rest behind a
+Clients that only ask for an address need no token. Paste `https://<portal-host>/mcp`. The client finds the rest by itself, opens
+the portal in the browser, you sign in and choose Allow, and the client is connected at the level your
+unit allows (`read` or `account`). Approving asks for your password or a second-factor code, like
+creating a token.
+
+The connection stays alive while it is used: each use renews it, and if it is not used for as long as
+your unit's token lifetime (90 days by default), you are asked again. A unit with no limit never asks again: the connection lasts until it is disconnected. On the connect page, **Connected & tokens**
+(`/connect?tab=manage`) lists each one with its level and last use, and Disconnect ends it at once.
+Administrators see and disconnect them in the same list as tokens. Nothing is pasted, so there is
+nothing to leak.
+
+The connect page (`/connect`) has a guide for each client, grouped as chat apps and developer tools, with the common ones featured and the rest behind a
 "More" toggle:
 
 - Chat apps: Claude, ChatGPT, WorkBuddy, Cherry Studio, Gemini (US-only, 18+, personal Google account,
@@ -185,16 +195,6 @@ these, grouped as chat apps and developer tools, with the common ones featured a
 
 A client that has only one sign-in path (for example LM Studio, token only, or Chatbox, OAuth only) is
 marked unavailable on the connect page when the unit disallows that method.
- Paste `https://<portal-host>/mcp`. The client finds the rest by itself, opens
-the portal in the browser, you sign in and choose Allow, and the client is connected at the level your
-unit allows (`read` or `account`). Approving asks for your password or a second-factor code, like
-creating a token.
-
-The connection stays alive while it is used: each use renews it, and if it is not used for as long as
-your unit's token lifetime (90 days by default), you are asked again. A unit with no limit never asks again: the connection lasts until it is disconnected. On the connect page, **Connected & tokens**
-(`/connect?tab=manage`) lists each one with its level and last use, and Disconnect ends it at once.
-Administrators see and disconnect them in the same list as tokens. Nothing is pasted, so there is
-nothing to leak.
 
 If an app reports that it cannot sign in, check the address it was given: the portal publishes https
 addresses in its metadata only when the Public URL is set (Manage, General) or the proxy in front of it is a

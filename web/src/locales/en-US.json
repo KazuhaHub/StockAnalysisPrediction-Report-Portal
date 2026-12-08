@@ -5159,7 +5159,7 @@
   "connect.client.roo.s2": "Click “Create a personal token” below, then copy the token.",
   "connect.client.roo.s3": "Add the server as in the example, with your token in the Authorization header, and save.",
   "connect.client.roo.typeNote": "The type field is required.",
-  "connect.client.kilo.s1": "Open Kilo Code Settings, then “MCP”, click “Add Server” and choose “Remote (HTTP)”. Or edit ~/.config/kilo/kilo.jsonc (or kilo.json in a project).",
+  "connect.client.kilo.s1": "Open Kilo Code Settings, then “MCP”, click “Add Server” and choose “Remote (HTTP)”. Or edit ~/.config/kilo/kilo.jsonc (or kilo.jsonc, or .kilo/kilo.jsonc, in a project).",
   "connect.client.kilo.s2": "Add the server as in the example below.",
   "connect.client.kilo.s3": "Kilo Code signs in with OAuth by default: a portal page opens, sign in if asked and click Allow.",
   "connect.client.kiro.s1": "Open ~/.kiro/settings/mcp.json (or .kiro/settings/mcp.json in a project).",
@@ -5179,10 +5179,12 @@
   "connect.client.visualstudio.s3": "When the file shows “Authentication Required” (or “Manage Authentication”) above the server, select it: a portal page opens, sign in if asked and click Allow.",
   "connect.client.visualstudio.policyNote": "Needs Visual Studio 2026, or 2022 version 17.14 or later, with the GitHub Copilot MCP policy turned on.",
   "connect.client.androidstudio.s1": "In Android Studio open Settings, then Tools, AI, “MCP Servers”.",
-  "connect.client.androidstudio.s2": "Click “Create a personal token” below, then copy the token.",
-  "connect.client.androidstudio.s3": "Add the server as JSON as in the example, with your token in the Authorization header, and save.",
-  "connect.client.androidstudio.oauthNote": "Android Studio’s OAuth support is partial and fails with some servers, so a personal token is the dependable way.",
+  "connect.client.androidstudio.s2": "Add the server as JSON as in the example below.",
+  "connect.client.androidstudio.s3": "Start the sign-in with “Start Login”: a portal page opens, sign in if asked and click Allow.",
+  "connect.client.androidstudio.oauthNote": "Android Studio’s OAuth sign-in fails with some servers. If it does, use a personal token instead.",
   "connect.client.copilot-cli.s1": "Run this command in your terminal. Inside a session, “/mcp add” does the same.",
   "connect.client.copilot-cli.s2": "If it asks you to sign in, a portal page opens: sign in if asked and click Allow.",
-  "connect.client.copilot-cli.configNote": "The server is stored in ~/.copilot/mcp-config.json."
+  "connect.client.copilot-cli.configNote": "The server is stored in ~/.copilot/mcp-config.json.",
+  "connect.client.androidstudio.t1": "Click “Create a personal token” below, then copy the token.",
+  "connect.client.androidstudio.t2": "Add the server as JSON as in the example, with your token in the Authorization header, and save."
 }
