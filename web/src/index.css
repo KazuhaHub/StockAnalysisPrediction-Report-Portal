@@ -2469,10 +2469,12 @@ body {
    table needs a sideways scroll. The !important lines undo widths, offsets and stickiness antd
    writes inline for columns and fixed cells, which a card has no use for. */
 .rp-card-table--cards .ant-table { background: transparent; }
+/* Only the card table's own table: a table rendered inside a card (an in-card detail's
+   Descriptions) keeps its normal table layout. */
 .rp-card-table--cards .ant-table-thead,
-.rp-card-table--cards colgroup { display: none; }
-.rp-card-table--cards table,
-.rp-card-table--cards tbody { display: block; width: 100% !important; min-width: 0 !important; table-layout: auto !important; }
+.rp-card-table--cards :is(.ant-table-content, .ant-table-body, .ant-table-header) > table > colgroup { display: none; }
+.rp-card-table--cards :is(.ant-table-content, .ant-table-body, .ant-table-header) > table,
+.rp-card-table--cards :is(.ant-table-content, .ant-table-body, .ant-table-header) > table > tbody { display: block; width: 100% !important; min-width: 0 !important; table-layout: auto !important; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row {
   display: block;
   margin-bottom: 8px;
@@ -2519,7 +2521,7 @@ body {
    none overlap. */
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row { position: relative; --rp-card-ctl: 32px; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.ant-table-selection-column,
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td[data-label='']:last-child:not([data-primary]) {
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td[data-label='']:is(:nth-last-child(1 of [data-label])):not([data-primary]) {
   position: absolute !important;
   inset: 10px auto auto auto !important;
   inset-inline-end: 10px !important;
@@ -2534,30 +2536,34 @@ body {
   width: auto !important;
   padding: 0 !important;
 }
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column) > td[data-label='']:last-child:not([data-primary], .ant-table-selection-column) {
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column) > td[data-label='']:is(:nth-last-child(1 of [data-label])):not([data-primary], .ant-table-selection-column) {
   inset-inline-end: calc(10px + var(--rp-card-ctl)) !important;
 }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-row-expand-icon-cell) > td[data-primary] { padding-inline-start: 36px !important; }
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column, > td[data-label='']:last-child:not([data-primary])) > td[data-primary] { padding-inline-end: 36px !important; }
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column):has(> td[data-label='']:last-child:not([data-primary])) > td[data-primary] { padding-inline-end: 100px !important; }
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column, > td[data-label='']:is(:nth-last-child(1 of [data-label])):not([data-primary])) > td[data-primary] { padding-inline-end: 36px !important; }
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column):has(> td[data-label='']:is(:nth-last-child(1 of [data-label])):not([data-primary])) > td[data-primary] { padding-inline-end: 100px !important; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row:hover > td { background: transparent !important; }
-/* An expanded row's detail belongs to the card above it: the card's border runs on around it. */
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(+ tr.ant-table-expanded-row) {
-  margin-bottom: 0;
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
-  border-bottom-style: dashed;
-}
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-expanded-row {
+/* The actions cell is the last LABELLED cell (nth-last-child(1 of [data-label])): an in-card detail
+   cell (unlabelled, below) may follow it. */
+/* An expanded row's detail unfolds inside its own card (CardTable moves it into a last cell), so
+   the card is one box that grows with the fold; antd's own expanded row is left empty and hidden. */
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.rp-card-detail {
   display: block;
-  margin-bottom: 8px;
-  padding: 8px 12px;
-  border: 1px solid var(--ant-color-border-secondary);
-  border-top: 0;
-  border-radius: 0 0 var(--ant-border-radius-lg) var(--ant-border-radius-lg);
-  background: var(--ant-color-bg-container);
+  padding: 0 !important;
 }
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-expanded-row > td { padding: 0 !important; }
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.rp-card-detail::before { content: none; }
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.rp-card-detail .rp-fold > div > * { margin-top: 6px; }
+.rp-card-table--cards .ant-table-tbody > tr.rp-card-detail-host { display: none !important; }
+/* A row that toggles from anywhere on it says so (wide screens). */
+.rp-card-table .ant-table-tbody > tr.rp-row-toggle { cursor: pointer; }
+/* The whole title strip toggles an expandable card. */
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.rp-card-toggle { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+/* On a wide screen the cell's own padding would outlive the fold and drop away on unmount; the
+   padding lives inside the fold instead, so it folds with the detail. */
+.rp-job-rows:not(.rp-card-table--cards) .ant-table-tbody > tr.ant-table-expanded-row > td { padding: 0 !important; }
+.rp-job-rows:not(.rp-card-table--cards) .rp-job-row-detail { padding: 4px 16px 12px 52px; }
+/* In a phone card the record sits under the card's own fields, past a divider, as the audit log's does. */
+.rp-job-rows.rp-card-table--cards .rp-job-row-detail .rp-audit-record { margin-top: 4px; padding: 10px 0 4px; border-top: 1px solid var(--ant-color-split); }
 .rp-card-table--cards .ant-table-tbody > tr:not(.ant-table-row) { display: block; }
 .rp-card-table--cards .ant-table-tbody > tr:not(.ant-table-row) > td { display: block; border: 0; }
 .rp-card-table--cards .ant-table-container,
@@ -3636,7 +3642,7 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
   flex: 1 1 320px;
 }
 .rp-user-detail__text { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.rp-user-detail__tags { display: flex; flex-wrap: wrap; gap: 4px 0; align-items: center; }
+.rp-user-detail__tags { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
 .rp-user-detail__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .rp-user-detail__overview {
   display: grid;
@@ -3800,3 +3806,38 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 }
 .rp-run-inputs__toggle.ant-btn { padding: 0; height: auto; }
 @media (max-width: 575px) { .rp-run-inputs__row { grid-template-columns: minmax(0, 1fr); } }
+
+/* A table on a drawer or modal sits on the elevated surface rather than in a darker well under it;
+   its header is a step above that surface (opaque, so a fixed header cell still covers what scrolls
+   beneath it). */
+:is(.ant-drawer, .ant-modal) .ant-table { background: transparent; }
+:is(.ant-drawer, .ant-modal) .ant-table-thead > tr > th,
+:is(.ant-drawer, .ant-modal) .ant-table-thead > tr > td {
+  background: linear-gradient(var(--ant-color-fill-alter), var(--ant-color-fill-alter)), var(--ant-color-bg-elevated);
+}
+:is(.ant-drawer, .ant-modal) .ant-table-tbody > tr.ant-table-expanded-row > td,
+:is(.ant-drawer, .ant-modal) .ant-table-tbody > tr.ant-table-expanded-row:hover > td { background: transparent; }
+:is(.ant-drawer, .ant-modal) .rp-card-table--cards .ant-table-tbody > tr.ant-table-row { background: var(--ant-color-bg-elevated); }
+:is(.ant-drawer, .ant-modal) .ant-table-tbody > tr > td:is(.ant-table-cell-fix-start, .ant-table-cell-fix-end, .ant-table-cell-fix-left, .ant-table-cell-fix-right) {
+  background: var(--ant-color-bg-elevated);
+}
+
+/* The +N / show-less tag of components/TagOverflow.tsx reads as a control, not a value. */
+.rp-tag-overflow.ant-tag { cursor: pointer; color: var(--ant-color-primary); }
+.rp-tag-overflow.ant-tag:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 1px; }
+
+/* An open row and the detail unfolded under it read as one block: one deeper shade across both, and
+   no line between them. The detail keeps its shade while it folds away. */
+:root { --rp-row-open-bg: rgb(0 0 0 / 3.5%); }
+:root[data-theme='dark'] { --rp-row-open-bg: rgb(0 0 0 / 22%); }
+/* The shade follows the reader's intent (rp-row-open), so it fades with the fold rather than outliving it; a
+   selected row keeps antd's selection colour. */
+.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-open:not(.ant-table-row-selected) > td,
+.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-open:not(.ant-table-row-selected):hover > td { background: var(--rp-row-open-bg); }
+.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-open > td { border-bottom-color: transparent; }
+.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-open + tr.ant-table-expanded-row > td,
+.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-open + tr.ant-table-expanded-row:hover > td { background: var(--rp-row-open-bg); }
+.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr:is(.rp-row-toggle, .ant-table-expanded-row) > td { transition: background 0.2s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr:is(.rp-row-toggle, .ant-table-expanded-row) > td { transition: none; }
+}

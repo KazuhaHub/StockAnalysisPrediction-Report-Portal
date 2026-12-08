@@ -1,15 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { App } from 'antd'
+import { App, Grid } from 'antd'
 import { MemoryRouter } from 'react-router'
 import type { BatchItem, BatchJob, BatchJobDetail } from '../api/types'
 import JobDetailDrawer from './JobDetailDrawer'
 
 const store = vi.hoisted(() => ({ detail: null as unknown, admin: true, user: 'alice' }))
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
-const poll = vi.hoisted(() => ({ stops: 0 }))
+const poll = vi.hoisted(() => ({ stops: 0, fn: null as null | (() => unknown) }))
 vi.mock('../api/client', () => ({ api: apiMock, errText: (e: unknown) => String(e) }))
-vi.mock('../lib/visiblePoll', () => ({ startVisiblePoll: (fn: () => unknown) => { void fn(); return () => { poll.stops++ } } }))
+vi.mock('../lib/visiblePoll', () => ({ startVisiblePoll: (fn: () => unknown) => { poll.fn = fn; void fn(); return () => { poll.stops++ } } }))
 vi.mock('../auth', () => ({ useAuth: () => ({ admin: store.admin, user: store.user }) }))
 vi.mock('react-i18next', () => {
   const t = (k: string, o?: unknown) => {
@@ -139,6 +139,9 @@ describe('single-run layout', () => {
   })
 })
 
+// Where a row's detail unfolds: antd's expanded row on a wide screen, inside the card on a phone.
+const detailRow = () => document.querySelector('.ant-table-expanded-row:not(.rp-card-detail-host), td.rp-card-detail:not(:empty)') as HTMLElement | null
+
 describe('batch layout', () => {
   const two = () => detail({ total: 2 }, [item(), item({ id: 71, row_index: 1 })])
 
@@ -147,6 +150,49 @@ describe('batch layout', () => {
     mount()
     await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
     expect(document.querySelector('.ant-checkbox')).not.toBeNull()
+  })
+
+  // The suite's matchMedia never matches, so everything else runs the phone path; this pins the wide one.
+  it('unfolds a row under it on a wide screen, padding inside the fold', async () => {
+    const bp = vi.spyOn(Grid, 'useBreakpoint').mockReturnValue({ xs: true, sm: true, md: true, lg: true } as ReturnType<typeof Grid.useBreakpoint>)
+    try {
+      store.detail = two()
+      mount()
+      await waitFor(() => expect(document.querySelectorAll('.rp-row-chevron').length).toBe(2))
+      expect(document.querySelector('.rp-card-table--cards')).toBeNull()
+      fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
+      await waitFor(() => expect(document.querySelector('tr.ant-table-expanded-row .rp-fold .rp-job-row-detail')).not.toBeNull())
+      expect(document.querySelector('td.rp-card-detail')).toBeNull()
+      // The audit log's record template (as in Cloudflare's log): a plain label/value list on the
+      // row's own surface, not a bordered table with a shaded label column.
+      const detailEl = document.querySelector('.rp-job-row-detail')!
+      expect(detailEl.querySelector('dl.rp-audit-record__fields')).not.toBeNull()
+      expect(detailEl.querySelector('.ant-descriptions-bordered')).toBeNull()
+    } finally {
+      bp.mockRestore()
+    }
+  })
+
+  it('drops the selection when the last cancellable row finishes', async () => {
+    store.detail = two()
+    mount()
+    await waitFor(() => expect(document.querySelectorAll('.ant-table-tbody .ant-checkbox-input').length).toBe(2))
+    fireEvent.click(document.querySelectorAll('.ant-table-tbody .ant-checkbox-input')[0])
+    expect(await screen.findByText(/queue\.cancelSelected/)).toBeTruthy()
+    store.detail = detail({ status: 'finished', total: 2, succeeded: 2 }, [item({ status: 'succeeded' }), item({ id: 71, row_index: 1, status: 'succeeded' })])
+    await act(async () => { await poll.fn?.() })
+    await waitFor(() => expect(document.querySelector('.ant-table-tbody .ant-checkbox')).toBeNull())
+    expect(screen.queryByText(/queue\.cancelSelected/)).toBeNull()
+  })
+
+  it('offers no row selection once no row can be cancelled', async () => {
+    store.detail = detail({ status: 'finished', total: 2, succeeded: 1, failed: 1 }, [
+      item({ status: 'succeeded' }),
+      item({ id: 71, row_index: 1, status: 'failed' }),
+    ])
+    mount()
+    await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
+    expect(document.querySelector('.ant-checkbox')).toBeNull()
   })
 
   it('draws the per-row cancel as a close-circle, never the forbidden-looking stop icon', async () => {
@@ -404,7 +450,7 @@ describe('run details shown in place', () => {
     expect(document.querySelectorAll('.rp-row-chevron').length).toBe(2)
     fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
     const row = await waitFor(() => {
-      const r = document.querySelector('.ant-table-expanded-row') as HTMLElement | null
+      const r = detailRow()
       if (!r || !r.querySelector('.rp-fold')) throw new Error('not expanded')
       return r
     })
@@ -430,7 +476,7 @@ describe('run details shown in place', () => {
     await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
     fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
     const row = await waitFor(() => {
-      const r = document.querySelector('.ant-table-expanded-row') as HTMLElement | null
+      const r = detailRow()
       if (!r || !r.querySelector('.rp-fold')) throw new Error('not expanded')
       return r
     })
@@ -450,7 +496,7 @@ describe('run details shown in place', () => {
     expect(chevrons[0].getAttribute('aria-label')).toBeTruthy()
     fireEvent.click(chevrons[0])
     expect(document.querySelectorAll('.rp-row-chevron')[0].getAttribute('aria-expanded')).toBe('true')
-    await waitFor(() => expect(document.querySelector('.ant-table-expanded-row .rp-fold')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('.ant-table-expanded-row .rp-fold, td.rp-card-detail .rp-fold')).not.toBeNull())
     fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
     expect(document.querySelectorAll('.rp-row-chevron')[0].getAttribute('aria-expanded')).toBe('false')
   })
@@ -473,8 +519,8 @@ describe('run details shown in place', () => {
     await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
     const t0 = document.querySelectorAll('.rp-row-chevron')[0]
     fireEvent.click(t0)
-    await waitFor(() => expect(document.querySelector('.ant-table-expanded-row .rp-fold')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('.ant-table-expanded-row .rp-fold, td.rp-card-detail .rp-fold')).not.toBeNull())
     fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
-    await waitFor(() => expect(document.querySelector('.ant-table-expanded-row .rp-fold.is-closing, .ant-table-expanded-row-hidden') ?? document.querySelector('.ant-table-expanded-row')).toBeTruthy())
+    await waitFor(() => expect(document.querySelector('.rp-fold.is-closing') ?? document.querySelector('.ant-table-expanded-row')).toBeTruthy())
   })
 })

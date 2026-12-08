@@ -768,6 +768,8 @@
   "common.loading": "加载中…",
   "common.waitingForConnection": "正在等待连接恢复…",
   "common.more": "更多",
+  "common.showAllCount": "显示全部 {{count}} 项",
+  "common.showLess": "收起",
   "common.name": "名称",
   "common.ok": "确定",
   "common.reorder": "拖动排序",

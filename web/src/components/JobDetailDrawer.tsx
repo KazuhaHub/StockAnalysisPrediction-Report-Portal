@@ -25,6 +25,7 @@ import CardTable from './CardTable'
 import Expand from './Expand'
 import RowExpandChevron from './RowExpandChevron'
 import { RunInputs, RunRowDetails, RunTechnicalSection } from './RunRecord'
+import { useFoldingRows } from './useFoldingRows'
 import { notifyError } from '../lib/notify'
 
 // itemActive reports whether a run (row) can still be cancelled: it hasn't reached a
@@ -61,23 +62,8 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
   const [selected, setSelected] = useState<Key[]>([])
   // A row's details unfold and fold (Expand): the table row stays mounted while the motion plays, and
   // is mounted closed first so opening animates too (the same pattern as the installation operations).
-  const [rendered, setRendered] = useState<number[]>([])
-  const [openRows, setOpenRows] = useState<number[]>([])
-  // What the reader asked for, at once; openRows follows a beat later so the row mounts closed first.
-  const [wanted, setWanted] = useState<number[]>([])
-  const rowTimers = useRef<ReturnType<typeof setTimeout>[]>([])
-  useEffect(() => () => rowTimers.current.forEach(clearTimeout), [])
-  const toggleRow = (expanded: boolean, it: BatchItem) => {
-    const key = it.id
-    setWanted((v) => (expanded ? (v.includes(key) ? v : [...v, key]) : v.filter((k) => k !== key)))
-    if (expanded) {
-      setRendered((v) => (v.includes(key) ? v : [...v, key]))
-      rowTimers.current.push(setTimeout(() => setOpenRows((v) => (v.includes(key) ? v : [...v, key])), 30))
-    } else {
-      setOpenRows((v) => v.filter((k) => k !== key))
-      rowTimers.current.push(setTimeout(() => setRendered((v) => v.filter((k) => k !== key)), 450))
-    }
-  }
+  const { wanted, rendered, open: openRows, toggle: foldRow, reset: resetRows } = useFoldingRows<number>()
+  const toggleRow = (expanded: boolean, it: BatchItem) => foldRow(expanded, it.id)
   const [targets, setTargets] = useState<BatchTarget[]>([])
   // The server answers 404 for a job that does not exist or is not the reader's; a deep link can name either.
   // The same answer for a job that is not there and one the caller may not open (403): either way polling
@@ -118,9 +104,7 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
     setNotFound(false)
     setLoadErr('')
     setSelected([])
-    setRendered([])
-    setOpenRows([])
-    setWanted([])
+    resetRows()
     current.current = jobId
     api.get<{ targets: BatchTarget[] }>('/api/admin/batch/targets').then((r) => setTargets(r?.targets || [])).catch(() => {})
     const stop = startVisiblePoll(load, 2500)
@@ -223,7 +207,15 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
       ),
     },
   ]
-  const rowSelection = canCancel
+  // Selection exists only to cancel rows in bulk, so it shows only while some row can still be cancelled;
+  // on a finished job every box would be a disabled control that does nothing.
+  const selectable = canCancel && (detail?.items ?? []).some((it) => itemActive(it.status))
+  // Once no row can be cancelled the selection column goes, and so must what was selected, or the
+  // header's bulk cancel would linger with nothing on screen to clear it.
+  useEffect(() => {
+    if (!selectable) setSelected((v) => (v.length ? [] : v))
+  }, [selectable])
+  const rowSelection = selectable
     ? {
         selectedRowKeys: selected,
         onChange: setSelected,
@@ -363,6 +355,8 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
             <Alert type="info" showIcon title={t('queue.notInProcess')} description={t('queue.notInProcessHint')} />
           )}
           <CardTable
+            className="rp-job-rows"
+            openRowKeys={wanted}
             rowKey="id"
             size="small"
             rowSelection={rowSelection}
@@ -384,7 +378,9 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
               ),
               expandedRowRender: (it: BatchItem) => (
                 <Expand open={openRows.includes(it.id)}>
-                  <RunRowDetails item={it} />
+                  <div className="rp-job-row-detail">
+                    <RunRowDetails item={it} />
+                  </div>
                 </Expand>
               ),
             }}

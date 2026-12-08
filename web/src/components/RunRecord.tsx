@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { Button, Collapse, Descriptions, Grid, Typography, type DescriptionsProps } from 'antd'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
@@ -130,10 +130,12 @@ export function RunTechnicalSection({ item }: { item: BatchItem }) {
   )
 }
 
-/** What a batch row's expanded line shows: its inputs, times, error, and the technical rows. */
+/** What a batch row's expanded line shows: its inputs, times, error, and the technical rows. It uses
+ *  the audit log's record template (a plain label/value list on the row's surface, as in Cloudflare's
+ *  log) rather than a bordered table, which read as a second panel of another shade under the row. */
 export function RunRowDetails({ item }: { item: BatchItem }) {
   const { t } = useTranslation()
-  const layout = useRecordLayout()
+  const compact = !Grid.useBreakpoint().sm
   const items: DescriptionsProps['items'] = [
     { key: 'inputs', label: t('batch.col.inputs'), children: <RunInputs inputs={item.inputs} /> },
     { key: 'started', label: t('queue.startedAt'), children: item.started_at || dash },
@@ -151,5 +153,16 @@ export function RunRowDetails({ item }: { item: BatchItem }) {
       : []),
     ...(technicalItems(t, item) ?? []),
   ]
-  return <Descriptions bordered size="small" column={1} {...layout} items={items} />
+  return (
+    <div className={`rp-audit-record${compact ? ' rp-audit-record--compact' : ''}`}>
+      <dl className="rp-audit-record__fields">
+        {items.map((it) => (
+          <Fragment key={it.key}>
+            <dt>{it.label}</dt>
+            <dd>{it.children}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    </div>
+  )
 }

@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, type Key, type MouseEvent } from 'react'
 import { Button, Empty, Grid, Skeleton, Table, type TableProps } from 'antd'
 import { useTranslation } from 'react-i18next'
 import type { ColumnType } from 'antd/es/table'
@@ -13,26 +13,111 @@ export type CardColumn<T> = ColumnType<T> & { phoneLabel?: string }
 export default function CardTable<T>({
   filtered,
   onClearFilters,
+  openRowKeys,
   ...props
 }: TableProps<T> & {
+  /** With a controlled expandable whose rows fold shut over time: the rows the reader has open now.
+   *  Defaults to expandedRowKeys. */
+  openRowKeys?: Key[]
   /** Filters or a search are narrowing the rows; an empty result then says so and offers to clear them. */
   filtered?: boolean
   onClearFilters?: () => void
 }) {
   const { t } = useTranslation()
   const phone = !Grid.useBreakpoint().sm
+  // A controlled expandable row unfolds INSIDE its card on a phone: one box that grows, rather than
+  // a second box under the card that has to be joined to it (two boxes moving never read as one).
+  // The detail becomes a last, unlabelled cell of the row; antd's own expanded row stays empty and hidden.
+  const ex = props.expandable
+  const inCard = phone && !!ex?.expandedRowRender && !!ex.expandedRowKeys
+  const keyOf = (record: T, index: number): Key =>
+    typeof props.rowKey === 'function'
+      ? props.rowKey(record, index)
+      : ((record as Record<string, unknown>)[(props.rowKey as string) ?? 'key'] as Key)
+  // A click on a control inside a row is that control's, never the row's toggle.
+  // Only a control INSIDE the row or cell counts: the search stops there, or an ancestor such as a
+  // drawer (which carries tabindex) would swallow every click.
+  // The selection cell counts as a control too, and so does a click that ends a text selection in the
+  // row (copying a run id must not fold the row).
+  const onControl = (e: MouseEvent<HTMLElement>) => {
+    const hit = (e.target as HTMLElement).closest('a, button, input, select, textarea, label, [role="button"], [tabindex], .ant-table-selection-column')
+    if (hit && hit !== e.currentTarget && e.currentTarget.contains(hit)) return true
+    const sel = typeof window !== 'undefined' ? window.getSelection() : null
+    return !!sel && !sel.isCollapsed && sel.toString().trim() !== '' && !!sel.anchorNode && e.currentTarget.contains(sel.anchorNode)
+  }
+  // On a wide screen the whole row toggles a controlled expandable (the chevron stays the keyboard's
+  // way in); on a phone the card's title strip does, below.
+  const rowToggles = !phone && !!ex?.expandedRowRender && !!ex.expandedRowKeys && !ex.expandRowByClick
+  const onRow: TableProps<T>['onRow'] = rowToggles
+    ? (record, index) => {
+        const own = props.onRow?.(record, index) ?? {}
+        if (ex!.rowExpandable?.(record) === false) return own
+        const open = (openRowKeys ?? ex!.expandedRowKeys!).includes(keyOf(record, index ?? 0))
+        return {
+          ...own,
+          className: [own.className, 'rp-row-toggle', open && 'rp-row-open'].filter(Boolean).join(' '),
+          onClick: (e: MouseEvent<HTMLElement>) => {
+            own.onClick?.(e as never)
+            if (onControl(e)) return
+            ex!.onExpand?.(!open, record)
+          },
+        }
+      }
+    : props.onRow
   // The first column names the row (the item); on a card it is the title rather than a labelled field.
   const columns = props.columns?.map((column, i) => {
     const c = column as CardColumn<T>
     const label = c.phoneLabel ?? (typeof c.title === 'string' ? c.title : '')
     const card = i === 0 ? { 'data-label': label, 'data-primary': '' } : { 'data-label': label }
+    // On a card, the title strip toggles an expandable row, as the chevron in its corner does; the
+    // chevron stays the keyboard's way in.
+    const toggle = (own: Record<string, unknown>, record: T, index?: number) => {
+      // antd's own row click already toggles under expandRowByClick; a second handler would undo it.
+      if (i !== 0 || !inCard || ex?.expandRowByClick || ex?.rowExpandable?.(record) === false) return {}
+      // What the reader last asked for, not what is still mounted while a fold plays out (a row
+      // folding shut stays in expandedRowKeys until its motion ends, and must reopen on a tap).
+      const open = (openRowKeys ?? ex!.expandedRowKeys!).includes(keyOf(record, index ?? 0))
+      const ownClick = own.onClick as ((e: MouseEvent<HTMLElement>) => void) | undefined
+      return {
+        className: [own.className, 'rp-card-toggle'].filter(Boolean).join(' '),
+        onClick: (e: MouseEvent<HTMLElement>) => {
+          ownClick?.(e)
+          if (onControl(e)) return
+          e.stopPropagation()
+          ex!.onExpand?.(!open, record)
+        },
+      }
+    }
     return {
       ...c,
       // Cards do not scroll sideways, so nothing needs pinning; antd's pin shadow would overhang the card.
       fixed: phone ? undefined : c.fixed,
-      onCell: (record: T, index?: number) => ({ ...(c.onCell?.(record, index) ?? {}), ...card }) as ReturnType<NonNullable<ColumnType<T>['onCell']>>,
+      onCell: (record: T, index?: number) => {
+        const own = (c.onCell?.(record, index) ?? {}) as Record<string, unknown>
+        return { ...own, ...card, ...toggle(own, record, index) } as ReturnType<NonNullable<ColumnType<T>['onCell']>>
+      },
     }
   })
+  if (inCard && columns) {
+    const render = ex.expandedRowRender!
+    const keys = ex.expandedRowKeys!
+    columns.push({
+      key: 'rp-card-detail',
+      className: 'rp-card-detail',
+      render: (_: unknown, record: T, index: number) =>
+        keys.includes(keyOf(record, index)) ? render(record, index, 0, true) : null,
+    } as (typeof columns)[number])
+  }
+  const expandable = inCard
+    ? {
+        ...ex,
+        expandedRowRender: () => null,
+        expandedRowClassName: (record: T, index: number, indent: number) => {
+          const own = typeof ex.expandedRowClassName === 'function' ? ex.expandedRowClassName(record, index, indent) : ex.expandedRowClassName
+          return [own, 'rp-card-detail-host'].filter(Boolean).join(' ')
+        },
+      }
+    : ex
   const className = [props.className, 'rp-card-table', phone && 'rp-card-table--cards'].filter(Boolean).join(' ')
   // A vertical scroll still bounds a long list; only the sideways one goes.
   const scroll = phone ? (props.scroll?.y ? { y: props.scroll.y } : undefined) : props.scroll
@@ -67,7 +152,7 @@ export default function CardTable<T>({
         emptyText: <NoMatches onClear={onClearFilters} />,
       }
     : props.locale
-  return <Table<T> {...props} loading={loading} locale={locale} columns={columns} className={className} scroll={scroll} />
+  return <Table<T> {...props} onRow={onRow} expandable={expandable} loading={loading} locale={locale} columns={columns} className={className} scroll={scroll} />
 }
 
 /**
