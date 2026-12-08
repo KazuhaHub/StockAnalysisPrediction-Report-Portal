@@ -24,7 +24,8 @@ import { AuditCategorySelect, AuditSearchInput, useAuditFilterRules } from './au
 import { AUDIT_PRESETS, auditConditionsFromParams, auditExportInput, auditLinkCarriesFilter, auditQueryParams, auditSourceOf, type AuditCondition, type AuditPreset, type AuditRange, type AuditSource } from '../../lib/auditQuery'
 import type { ColumnsType } from 'antd/es/table'
 import { useTableView } from '../../components/TableView'
-import { ExportOutlined, RightOutlined } from '@ant-design/icons'
+import { ExportOutlined } from '@ant-design/icons'
+import RowExpandChevron from '../../components/RowExpandChevron'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { api } from '../../api/client'
@@ -638,19 +639,11 @@ export default function AuditPage() {
   )
   // Leading the row, as in Cloudflare's and Workspace's logs: a small chevron that turns down when open.
   const expandIcon = (r: AuditEntry) => (
-    <Button
-      size="small"
-      type="text"
-      className={`rp-audit-expand${isOpen(r.id) ? ' is-open' : ''}`}
-      icon={<RightOutlined />}
+    <RowExpandChevron
+      open={isOpen(r.id)}
       title={t('audit.details')}
-      aria-label={t('audit.recordLabel', { action: t(`audit.a.${r.action}`, r.action), at: auditTime(r.at, data?.timezone ?? '').text })}
-      aria-expanded={isOpen(r.id)}
-      // The row expands on click too; this is the keyboard's way in, and must not count twice.
-      onClick={(e) => {
-        e.stopPropagation()
-        toggle(r.id)
-      }}
+      label={t('audit.recordLabel', { action: t(`audit.a.${r.action}`, r.action), at: auditTime(r.at, data?.timezone ?? '').text })}
+      onToggle={() => toggle(r.id)}
     />
   )
 

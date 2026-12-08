@@ -131,16 +131,6 @@ export function inputPairs(s?: string): Array<[string, string]> {
 
 const joinPair = (k: string, v: string) => (k ? `${k}=${v}` : v)
 
-// fmtInputs renders a run's first-row inputs JSON as "key=value  key=value",
-// dropping empty values (e.g. an unfilled optional field). Lossless — it backs the queue
-// search and the run-detail modal, which must show exactly what was submitted.
-export function fmtInputs(s?: string) {
-  if (!s) return ''
-  return inputPairs(s)
-    .map(([k, v]) => joinPair(k, v))
-    .join('  ')
-}
-
 // ---------------------------------------------------------------------------
 // Inputs preview budget
 // ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type Key, type ReactNode } from 'react'
-import { Alert, App, Button, Descriptions, Drawer, Grid, Modal, Space, Typography } from 'antd'
+import { Alert, App, Button, Descriptions, Drawer, Grid, Space, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { ArrowLeftOutlined, ArrowRightOutlined, CloseCircleOutlined, InfoCircleOutlined, SyncOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined, ArrowRightOutlined, CloseCircleOutlined, SyncOutlined } from '@ant-design/icons'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import Confirm from './Confirm'
@@ -11,9 +11,7 @@ import type { BatchItem, BatchJobDetail, BatchTarget } from '../api/types'
 import {
   clampText,
   executionTags,
-  fmtInputs,
   INPUT_TOTAL_MAX,
-  inputPairs,
   InputsPreview,
   isTerminal,
   statusTag,
@@ -24,6 +22,9 @@ import { loadFailure } from '../lib/loadFailure'
 import { startVisiblePoll } from '../lib/visiblePoll'
 import LoadGate from './LoadGate'
 import CardTable from './CardTable'
+import Expand from './Expand'
+import RowExpandChevron from './RowExpandChevron'
+import { RunInputs, RunRowDetails, RunTechnicalSection } from './RunRecord'
 import { notifyError } from '../lib/notify'
 
 // itemActive reports whether a run (row) can still be cancelled: it hasn't reached a
@@ -58,7 +59,25 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
   const fullWidth = !Grid.useBreakpoint().md // phone: the 680px drawer would overflow the screen
   const [detail, setDetail] = useState<BatchJobDetail | null>(null)
   const [selected, setSelected] = useState<Key[]>([])
-  const [detailItem, setDetailItem] = useState<BatchItem | null>(null)
+  // A row's details unfold and fold (Expand): the table row stays mounted while the motion plays, and
+  // is mounted closed first so opening animates too (the same pattern as the installation operations).
+  const [rendered, setRendered] = useState<number[]>([])
+  const [openRows, setOpenRows] = useState<number[]>([])
+  // What the reader asked for, at once; openRows follows a beat later so the row mounts closed first.
+  const [wanted, setWanted] = useState<number[]>([])
+  const rowTimers = useRef<ReturnType<typeof setTimeout>[]>([])
+  useEffect(() => () => rowTimers.current.forEach(clearTimeout), [])
+  const toggleRow = (expanded: boolean, it: BatchItem) => {
+    const key = it.id
+    setWanted((v) => (expanded ? (v.includes(key) ? v : [...v, key]) : v.filter((k) => k !== key)))
+    if (expanded) {
+      setRendered((v) => (v.includes(key) ? v : [...v, key]))
+      rowTimers.current.push(setTimeout(() => setOpenRows((v) => (v.includes(key) ? v : [...v, key])), 30))
+    } else {
+      setOpenRows((v) => v.filter((k) => k !== key))
+      rowTimers.current.push(setTimeout(() => setRendered((v) => v.filter((k) => k !== key)), 450))
+    }
+  }
   const [targets, setTargets] = useState<BatchTarget[]>([])
   // The server answers 404 for a job that does not exist or is not the reader's; a deep link can name either.
   // The same answer for a job that is not there and one the caller may not open (403): either way polling
@@ -99,6 +118,9 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
     setNotFound(false)
     setLoadErr('')
     setSelected([])
+    setRendered([])
+    setOpenRows([])
+    setWanted([])
     current.current = jobId
     api.get<{ targets: BatchTarget[] }>('/api/admin/batch/targets').then((r) => setTargets(r?.targets || [])).catch(() => {})
     const stop = startVisiblePoll(load, 2500)
@@ -147,15 +169,6 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
       notifyError(errText(e, t))
     }
   }
-  const idCell = (v: string) =>
-    v ? (
-      <Typography.Text copyable style={{ fontSize: 12 }}>
-        {v}
-      </Typography.Text>
-    ) : (
-      <Typography.Text type="secondary">—</Typography.Text>
-    )
-
   // The footer's button on a single run cancels the JOB, like the Tasks row's quick cancel, so it ends as
   // cancelled; cancelling just its row would leave a "finished" job and raise a "run finished" notification.
   const cancelButton = (it: BatchItem, labelled: boolean) =>
@@ -176,12 +189,12 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
     { title: t('batch.col.inputs'), render: (_: unknown, it) => <InputsPreview inputs={it.inputs} rows={3} secondary={false} /> },
     { title: t('batch.col.status'), dataIndex: 'status', width: 92, render: (s: string) => statusTag(t, s) },
     {
-      title: t('batch.col.error'),
+      title: t('batch.col.result'),
       render: (_: unknown, it) =>
         it.error ? (
           // Same bound as the inputs preview: a raw provider error can run to thousands of
           // characters, and an overlay that tall gets clipped by the viewport and flickers.
-          // The full text is in this row's detail modal.
+          // The full text is in the row's expanded detail.
           <Typography.Paragraph
             type="danger"
             ellipsis={{ rows: 3, tooltip: { title: clampText(it.error, INPUT_TOTAL_MAX), styles: TOOLTIP_STYLES } }}
@@ -197,10 +210,9 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
     },
     {
       title: '',
-      width: 96,
+      width: 72,
       render: (_: unknown, it) => (
         <Space size={0}>
-          <Button size="small" type="text" icon={<InfoCircleOutlined />} title={t('queue.itemDetails')} onClick={() => setDetailItem(it)} />
           {canReconcile(it) ? (
             <Confirm title={t('queue.reconcileConfirm')} onConfirm={() => reconcile(it)} okText={t('queue.reconcileAction')} danger={false}>
               <Button size="small" type="text" icon={<SyncOutlined />} title={t('queue.reconcile')} />
@@ -226,7 +238,6 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
     const j = d.job
     const dash = <Typography.Text type="secondary">—</Typography.Text>
     const target = targets.find((tg) => tg.id === j.target_id)?.name || `#${j.target_id}`
-    const pairs = inputPairs(it.inputs)
     const started = it.started_at || j.started_at
     const finished = it.finished_at || j.finished_at
     // Durations are measured between instants: the strings above are zoneless, server-zone wall-clock.
@@ -257,23 +268,7 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
         <Descriptions bordered size="small" column={1} styles={{ label: { width: 120 } }}>
           <Descriptions.Item label={t('queue.detail.workflow')}>{target}</Descriptions.Item>
           <Descriptions.Item label={t('batch.col.inputs')}>
-            {pairs.length === 0 ? (
-              dash
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 12px' }}>
-                {pairs.map(([k, v], i) => (
-                  <div key={`${k}-${i}`} style={{ display: 'contents' }}>
-                    <Typography.Text type="secondary">{k}</Typography.Text>
-                    <Typography.Paragraph
-                      ellipsis={{ rows: 4, tooltip: { title: clampText(v, INPUT_TOTAL_MAX), styles: TOOLTIP_STYLES } }}
-                      style={{ marginBottom: 0, wordBreak: 'break-word' }}
-                    >
-                      {v}
-                    </Typography.Paragraph>
-                  </div>
-                ))}
-              </div>
-            )}
+            <RunInputs inputs={it.inputs} />
           </Descriptions.Item>
           <Descriptions.Item label={t('queue.detail.submitted')}>{j.created_at || dash}</Descriptions.Item>
           <Descriptions.Item label={t('queue.startedAt')}>{started || dash}</Descriptions.Item>
@@ -292,6 +287,7 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
             </Descriptions.Item>
           ) : null}
         </Descriptions>
+        <RunTechnicalSection item={it} />
       </>
     )
   }
@@ -306,9 +302,6 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
     ) : null
   const rowActions = single && (
     <Space wrap>
-      <Button icon={<InfoCircleOutlined />} onClick={() => setDetailItem(single)}>
-        {t('queue.itemDetails')}
-      </Button>
       {canReconcile(single) && (
         <Confirm title={t('queue.reconcileConfirm')} onConfirm={() => reconcile(single)} okText={t('queue.reconcileAction')} danger={false}>
           <Button icon={<SyncOutlined />}>{t('queue.reconcile')}</Button>
@@ -377,31 +370,27 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
             columns={cols}
             pagination={{ pageSize: 20, size: 'small' }}
             scroll={{ x: 560 }}
+            expandable={{
+              expandedRowKeys: rendered,
+              onExpand: toggleRow,
+              expandRowByClick: false,
+              columnWidth: 36,
+              expandIcon: ({ record: it, onExpand }: { record: BatchItem; onExpand: (r: BatchItem, e: React.MouseEvent<HTMLElement>) => void }) => (
+                <RowExpandChevron
+                  open={wanted.includes(it.id)}
+                  label={t('queue.detail.rowDetails', { row: it.row_index + 1 })}
+                  onToggle={(e) => onExpand(it, e)}
+                />
+              ),
+              expandedRowRender: (it: BatchItem) => (
+                <Expand open={openRows.includes(it.id)}>
+                  <RunRowDetails item={it} />
+                </Expand>
+              ),
+            }}
           />
         </>
       )}
-      <Modal open={detailItem != null} title={t('queue.itemDetails')} footer={null} width={560} onCancel={() => setDetailItem(null)}>
-        {detailItem && (
-          <Descriptions bordered size="small" column={1}>
-            <Descriptions.Item label={t('batch.col.row')}>{detailItem.row_index}</Descriptions.Item>
-            <Descriptions.Item label={t('batch.col.status')}>{statusTag(t, detailItem.status)}</Descriptions.Item>
-            <Descriptions.Item label={t('queue.attempts')}>{detailItem.attempts}</Descriptions.Item>
-            <Descriptions.Item label="run_id">{idCell(detailItem.run_id)}</Descriptions.Item>
-            <Descriptions.Item label="conversation_id">{idCell(detailItem.conversation_id)}</Descriptions.Item>
-            <Descriptions.Item label="task_id">{idCell(detailItem.task_id)}</Descriptions.Item>
-            <Descriptions.Item label={t('queue.startedAt')}>{detailItem.started_at || '—'}</Descriptions.Item>
-            <Descriptions.Item label={t('queue.finishedAt')}>{detailItem.finished_at || '—'}</Descriptions.Item>
-            <Descriptions.Item label={t('batch.col.inputs')}>{fmtInputs(detailItem.inputs)}</Descriptions.Item>
-            {detailItem.error ? (
-              <Descriptions.Item label={t('batch.col.error')}>
-                <Typography.Text type="danger" style={{ fontSize: 12 }}>
-                  {detailItem.error}
-                </Typography.Text>
-              </Descriptions.Item>
-            ) : null}
-          </Descriptions>
-        )}
-      </Modal>
     </Drawer>
   )
 }

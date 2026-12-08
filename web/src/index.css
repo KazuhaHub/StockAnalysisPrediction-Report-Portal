@@ -2513,19 +2513,51 @@ body {
 }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td[data-primary]::before { content: none; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td[data-primary]:last-child { border-bottom: 0 !important; }
-/* Row controls sit in the card's top corner, not on a line of their own: antd's expand arrow and
-   selection box, and an unlabelled trailing column (an open arrow or the row's actions). */
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row { position: relative; }
+/* Row controls sit in the card's top corners, not on a line of their own. An expand chevron leads
+   (start corner, beside the title, as on the desktop row); the selection box and an unlabelled
+   trailing column (an open arrow or the row's actions) trail in the end corner, side by side, so
+   none overlap. */
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row { position: relative; --rp-card-ctl: 32px; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.ant-table-selection-column,
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td[data-label='']:last-child:not([data-primary]),
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.ant-table-row-expand-icon-cell {
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td[data-label='']:last-child:not([data-primary]) {
   position: absolute !important;
-  inset: 10px 10px auto auto !important;
+  inset: 10px auto auto auto !important;
+  inset-inline-end: 10px !important;
   width: auto !important;
   padding: 0 !important;
 }
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-row-expand-icon-cell, > td.ant-table-selection-column, > td[data-label='']:last-child) > td[data-primary] { padding-inline-end: 36px !important; }
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.ant-table-row-expand-icon-cell {
+  position: absolute !important;
+  inset: 8px auto auto auto !important;
+  inset-inline-start: 10px !important;
+  inset-inline-end: auto !important;
+  width: auto !important;
+  padding: 0 !important;
+}
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column) > td[data-label='']:last-child:not([data-primary], .ant-table-selection-column) {
+  inset-inline-end: calc(10px + var(--rp-card-ctl)) !important;
+}
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-row-expand-icon-cell) > td[data-primary] { padding-inline-start: 36px !important; }
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column, > td[data-label='']:last-child:not([data-primary])) > td[data-primary] { padding-inline-end: 36px !important; }
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column):has(> td[data-label='']:last-child:not([data-primary])) > td[data-primary] { padding-inline-end: 100px !important; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row:hover > td { background: transparent !important; }
+/* An expanded row's detail belongs to the card above it: the card's border runs on around it. */
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(+ tr.ant-table-expanded-row) {
+  margin-bottom: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom-style: dashed;
+}
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-expanded-row {
+  display: block;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-top: 0;
+  border-radius: 0 0 var(--ant-border-radius-lg) var(--ant-border-radius-lg);
+  background: var(--ant-color-bg-container);
+}
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-expanded-row > td { padding: 0 !important; }
 .rp-card-table--cards .ant-table-tbody > tr:not(.ant-table-row) { display: block; }
 .rp-card-table--cards .ant-table-tbody > tr:not(.ant-table-row) > td { display: block; border: 0; }
 .rp-card-table--cards .ant-table-container,
@@ -2787,10 +2819,10 @@ body {
 .rp-id__tail { flex: none; white-space: nowrap; }
 .rp-id .ant-typography-copy { flex: none; }
 /* The leading chevron: small and quiet, turning down to point at its open record. */
-.rp-audit-expand.ant-btn { width: 24px; height: 24px; color: var(--ant-color-text-tertiary); }
-.rp-audit-expand.ant-btn:hover { color: var(--ant-color-text); }
-.rp-audit-expand .anticon { font-size: 11px; transition: transform var(--ant-motion-duration-mid, 0.2s); }
-.rp-audit-expand.is-open .anticon { transform: rotate(90deg); }
+.rp-row-chevron.ant-btn { width: 24px; height: 24px; color: var(--ant-color-text-tertiary); }
+.rp-row-chevron.ant-btn:hover { color: var(--ant-color-text); }
+.rp-row-chevron .anticon { font-size: 11px; transition: transform var(--ant-motion-duration-mid, 0.2s); }
+.rp-row-chevron.is-open .anticon { transform: rotate(90deg); }
 /* A record unfolds from its row and folds back into it: the grid row grows from 0fr to 1fr while it
    fades in, and the reverse on close, before the record is unmounted. */
 .rp-expand {
@@ -2809,7 +2841,7 @@ body {
   to { grid-template-rows: 0fr; opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rp-audit-expand .anticon { transition: none; }
+  .rp-row-chevron .anticon { transition: none; }
   .rp-expand, .rp-expand.is-closing { animation: none; }
 }
 /* Expand: the same fold, as transitions, so a toggle pressed again mid-fold turns back from where
@@ -3740,3 +3772,31 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 @media (prefers-reduced-motion: reduce) {
   .rp-connect-chip { transition: none; }
 }
+
+/* A run's inputs (RunInputs): one labelled value per field, line breaks kept, first lines shown until expanded. */
+.rp-run-inputs { display: grid; gap: 8px; }
+.rp-run-inputs__row { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; align-items: start; }
+.rp-run-inputs__cell { min-width: 0; }
+.rp-run-inputs__value {
+  font-family: var(--ant-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  transition: max-height 0.2s var(--ant-motion-ease-out, ease-out);
+}
+/* The clamp is a max-height, not -webkit-line-clamp, so unfolding is a transition rather than a jump;
+   the cut edge fades instead of ending in an ellipsis. */
+.rp-run-inputs__value--clamped {
+  max-height: calc(var(--rp-clamp-lines, 4) * 1.5em);
+}
+.rp-run-inputs__value--clamped.rp-run-inputs__value--overflowing {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5em), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5em), transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-run-inputs__value { transition: none; }
+}
+.rp-run-inputs__toggle.ant-btn { padding: 0; height: auto; }
+@media (max-width: 575px) { .rp-run-inputs__row { grid-template-columns: minmax(0, 1fr); } }
