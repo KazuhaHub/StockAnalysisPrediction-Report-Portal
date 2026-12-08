@@ -1,26 +1,72 @@
-import { useState } from 'react'
-import { Button, Collapse, Descriptions, Typography } from 'antd'
+import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { Button, Collapse, Descriptions, Grid, Typography, type DescriptionsProps } from 'antd'
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import type { BatchItem } from '../api/types'
 import { inputPairs } from '../lib/batchUi'
 import LongId from './LongId'
 
-// A value shows its first lines and unfolds in place past this much text.
+// A value shows its first CLAMP_LINES lines and unfolds in place when it really is taller than that.
 const CLAMP_LINES = 4
-const CLAMP_CHARS = 320
 
-const needsClamp = (v: string) => v.split('\n').length > CLAMP_LINES || v.length > CLAMP_CHARS
+const reducedMotion = () =>
+  typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-function InputValue({ value }: { value: string }) {
+function InputValue({ field, value }: { field: string; value: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const clampable = needsClamp(value)
-  const clamped = clampable && !open
+  // Whether the text is taller than its clamped box. Measured while clamped; kept while open, when
+  // the box shows everything and cannot tell any more.
+  const [overflowing, setOverflowing] = useState(false)
+  const [full, setFull] = useState(0)
+  const id = useId()
+  const cell = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const openRef = useRef(open)
+  openRef.current = open
+  const measure = useCallback(() => {
+    const node = box.current
+    if (!node) return
+    setFull(node.scrollHeight)
+    if (!openRef.current) setOverflowing(node.scrollHeight > node.clientHeight)
+  }, [])
+  useLayoutEffect(() => {
+    measure()
+    const watched = cell.current
+    if (!watched || typeof ResizeObserver === 'undefined') return
+    // The cell's width is what re-wraps the text; the clamped box's own size would hide it.
+    const ro = new ResizeObserver(measure)
+    ro.observe(watched)
+    return () => ro.disconnect()
+  }, [measure, value])
+  const toggle = () => {
+    if (!open) setFull(box.current?.scrollHeight ?? 0)
+    setOpen(!open)
+  }
+  const label = field ? t(open ? 'queue.detail.showLessFor' : 'queue.detail.showAllFor', { field }) : undefined
+  // The open height is explicit so the fold between it and the clamp is a transition; without
+  // motion there is nothing to play, so the box is simply unbounded.
+  const style: CSSProperties | undefined = open && !reducedMotion() ? { maxHeight: full } : open ? { maxHeight: 'none' } : undefined
   return (
-    <div className="rp-run-inputs__cell">
-      <div className={`rp-run-inputs__value${clamped ? ' rp-run-inputs__value--clamped' : ''}`}>{value}</div>
-      {clampable && (
-        <Button type="link" size="small" className="rp-run-inputs__toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+    <div className="rp-run-inputs__cell" ref={cell}>
+      <div
+        id={id}
+        ref={box}
+        className={`rp-run-inputs__value${open ? '' : ' rp-run-inputs__value--clamped'}`}
+        style={{ ...style, ['--rp-clamp-lines' as string]: CLAMP_LINES }}
+      >
+        {value}
+      </div>
+      {(overflowing || open) && (
+        <Button
+          type="link"
+          size="small"
+          className="rp-run-inputs__toggle"
+          onClick={toggle}
+          aria-expanded={open}
+          aria-controls={id}
+          aria-label={label}
+        >
           {open ? t('queue.detail.showLess') : t('queue.detail.showAll')}
         </Button>
       )}
@@ -37,25 +83,39 @@ export function RunInputs({ inputs }: { inputs: string }) {
       {pairs.map(([k, v], i) => (
         <div key={`${k}-${i}`} className="rp-run-inputs__row">
           <Typography.Text type="secondary">{k}</Typography.Text>
-          <InputValue value={v} />
+          <InputValue field={k} value={v} />
         </div>
       ))}
     </div>
   )
 }
 
+const dash = <Typography.Text type="secondary">—</Typography.Text>
+
+/** Descriptions layout: label beside value where there is room, stacked on a phone (a fixed label column is cramped there). */
+function useRecordLayout() {
+  const wide = Grid.useBreakpoint().sm
+  return wide
+    ? ({ layout: 'horizontal', styles: { label: { width: 140 } } } as const)
+    : ({ layout: 'vertical', styles: undefined } as const)
+}
+
+/** The rows both the single run's technical section and a batch row's expansion show: attempts and the three Dify handles. */
+function technicalItems(t: TFunction, item: BatchItem): DescriptionsProps['items'] {
+  const id = (v: string) => (v ? <LongId value={v} /> : dash)
+  return [
+    { key: 'attempts', label: t('queue.attempts'), children: item.attempts },
+    { key: 'run_id', label: 'run_id', children: id(item.run_id) },
+    { key: 'conversation_id', label: 'conversation_id', children: id(item.conversation_id) },
+    { key: 'task_id', label: 'task_id', children: id(item.task_id) },
+  ]
+}
+
 /** Attempt count and the three Dify handles of one run; identifiers shortened, copyable in full. */
 export function RunTechnical({ item }: { item: BatchItem }) {
   const { t } = useTranslation()
-  const id = (v: string) => (v ? <LongId value={v} /> : <Typography.Text type="secondary">—</Typography.Text>)
-  return (
-    <Descriptions bordered size="small" column={1} styles={{ label: { width: 140 } }}>
-      <Descriptions.Item label={t('queue.attempts')}>{item.attempts}</Descriptions.Item>
-      <Descriptions.Item label="run_id">{id(item.run_id)}</Descriptions.Item>
-      <Descriptions.Item label="conversation_id">{id(item.conversation_id)}</Descriptions.Item>
-      <Descriptions.Item label="task_id">{id(item.task_id)}</Descriptions.Item>
-    </Descriptions>
-  )
+  const layout = useRecordLayout()
+  return <Descriptions bordered size="small" column={1} {...layout} items={technicalItems(t, item)} />
 }
 
 /** The collapsed-by-default technical section of a single run (antd Collapse: animated, reduced-motion aware). */
@@ -70,25 +130,26 @@ export function RunTechnicalSection({ item }: { item: BatchItem }) {
   )
 }
 
-/** What a batch row's expanded line shows: its inputs, error, and technical details. */
+/** What a batch row's expanded line shows: its inputs, times, error, and the technical rows. */
 export function RunRowDetails({ item }: { item: BatchItem }) {
   const { t } = useTranslation()
-  return (
-    <Descriptions bordered size="small" column={1} styles={{ label: { width: 140 } }}>
-      <Descriptions.Item label={t('batch.col.inputs')}>
-        <RunInputs inputs={item.inputs} />
-      </Descriptions.Item>
-      {item.error ? (
-        <Descriptions.Item label={t('batch.col.error')}>
-          <Typography.Text type="danger" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-            {item.error}
-          </Typography.Text>
-        </Descriptions.Item>
-      ) : null}
-      <Descriptions.Item label={t('queue.attempts')}>{item.attempts}</Descriptions.Item>
-      <Descriptions.Item label="run_id">{item.run_id ? <LongId value={item.run_id} /> : '—'}</Descriptions.Item>
-      <Descriptions.Item label="conversation_id">{item.conversation_id ? <LongId value={item.conversation_id} /> : '—'}</Descriptions.Item>
-      <Descriptions.Item label="task_id">{item.task_id ? <LongId value={item.task_id} /> : '—'}</Descriptions.Item>
-    </Descriptions>
-  )
+  const layout = useRecordLayout()
+  const items: DescriptionsProps['items'] = [
+    { key: 'inputs', label: t('batch.col.inputs'), children: <RunInputs inputs={item.inputs} /> },
+    { key: 'started', label: t('queue.startedAt'), children: item.started_at || dash },
+    { key: 'finished', label: t('queue.finishedAt'), children: item.finished_at || dash },
+    ...(item.error
+      ? [{
+          key: 'error',
+          label: t('batch.col.error'),
+          children: (
+            <Typography.Text type="danger" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+              {item.error}
+            </Typography.Text>
+          ),
+        }]
+      : []),
+    ...(technicalItems(t, item) ?? []),
+  ]
+  return <Descriptions bordered size="small" column={1} {...layout} items={items} />
 }

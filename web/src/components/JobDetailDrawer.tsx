@@ -22,6 +22,8 @@ import { loadFailure } from '../lib/loadFailure'
 import { startVisiblePoll } from '../lib/visiblePoll'
 import LoadGate from './LoadGate'
 import CardTable from './CardTable'
+import Expand from './Expand'
+import RowExpandChevron from './RowExpandChevron'
 import { RunInputs, RunRowDetails, RunTechnicalSection } from './RunRecord'
 import { notifyError } from '../lib/notify'
 
@@ -57,6 +59,25 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
   const fullWidth = !Grid.useBreakpoint().md // phone: the 680px drawer would overflow the screen
   const [detail, setDetail] = useState<BatchJobDetail | null>(null)
   const [selected, setSelected] = useState<Key[]>([])
+  // A row's details unfold and fold (Expand): the table row stays mounted while the motion plays, and
+  // is mounted closed first so opening animates too (the same pattern as the installation operations).
+  const [rendered, setRendered] = useState<number[]>([])
+  const [openRows, setOpenRows] = useState<number[]>([])
+  // What the reader asked for, at once; openRows follows a beat later so the row mounts closed first.
+  const [wanted, setWanted] = useState<number[]>([])
+  const rowTimers = useRef<ReturnType<typeof setTimeout>[]>([])
+  useEffect(() => () => rowTimers.current.forEach(clearTimeout), [])
+  const toggleRow = (expanded: boolean, it: BatchItem) => {
+    const key = it.id
+    setWanted((v) => (expanded ? (v.includes(key) ? v : [...v, key]) : v.filter((k) => k !== key)))
+    if (expanded) {
+      setRendered((v) => (v.includes(key) ? v : [...v, key]))
+      rowTimers.current.push(setTimeout(() => setOpenRows((v) => (v.includes(key) ? v : [...v, key])), 30))
+    } else {
+      setOpenRows((v) => v.filter((k) => k !== key))
+      rowTimers.current.push(setTimeout(() => setRendered((v) => v.filter((k) => k !== key)), 450))
+    }
+  }
   const [targets, setTargets] = useState<BatchTarget[]>([])
   // The server answers 404 for a job that does not exist or is not the reader's; a deep link can name either.
   // The same answer for a job that is not there and one the caller may not open (403): either way polling
@@ -97,6 +118,9 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
     setNotFound(false)
     setLoadErr('')
     setSelected([])
+    setRendered([])
+    setOpenRows([])
+    setWanted([])
     current.current = jobId
     api.get<{ targets: BatchTarget[] }>('/api/admin/batch/targets').then((r) => setTargets(r?.targets || [])).catch(() => {})
     const stop = startVisiblePoll(load, 2500)
@@ -165,7 +189,7 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
     { title: t('batch.col.inputs'), render: (_: unknown, it) => <InputsPreview inputs={it.inputs} rows={3} secondary={false} /> },
     { title: t('batch.col.status'), dataIndex: 'status', width: 92, render: (s: string) => statusTag(t, s) },
     {
-      title: t('batch.col.error'),
+      title: t('batch.col.result'),
       render: (_: unknown, it) =>
         it.error ? (
           // Same bound as the inputs preview: a raw provider error can run to thousands of
@@ -346,7 +370,24 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
             columns={cols}
             pagination={{ pageSize: 20, size: 'small' }}
             scroll={{ x: 560 }}
-            expandable={{ expandedRowRender: (it: BatchItem) => <RunRowDetails item={it} /> }}
+            expandable={{
+              expandedRowKeys: rendered,
+              onExpand: toggleRow,
+              expandRowByClick: false,
+              columnWidth: 36,
+              expandIcon: ({ record: it, onExpand }: { record: BatchItem; onExpand: (r: BatchItem, e: React.MouseEvent<HTMLElement>) => void }) => (
+                <RowExpandChevron
+                  open={wanted.includes(it.id)}
+                  label={t('queue.detail.rowDetails', { row: it.row_index + 1 })}
+                  onToggle={(e) => onExpand(it, e)}
+                />
+              ),
+              expandedRowRender: (it: BatchItem) => (
+                <Expand open={openRows.includes(it.id)}>
+                  <RunRowDetails item={it} />
+                </Expand>
+              ),
+            }}
           />
         </>
       )}

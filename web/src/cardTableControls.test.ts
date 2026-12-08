@@ -1,0 +1,31 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const css = readFileSync(join(__dirname, 'index.css'), 'utf8')
+const block = (needle: string) =>
+  (css.match(/\.rp-card-table--cards[^{}]*\{[^}]*\}/g) ?? []).filter((r) => r.split('{')[0].includes(needle))
+
+// On a phone a card's row controls sit in its top corners: the expand chevron leads (start corner,
+// beside the row title) and the selection box and row actions trail (end corner), each in its own slot.
+describe('phone card row controls', () => {
+  it('puts the expand chevron at the start corner, away from the end-corner controls', () => {
+    const expand = block('td.ant-table-row-expand-icon-cell').filter((r) => r.includes('inset-inline-start'))
+    expect(expand.length).toBeGreaterThan(0)
+    const endRule = block('td.ant-table-selection-column').find((r) => r.includes('inset-inline-end'))
+    expect(endRule).toBeTruthy()
+    // The expand cell is never in a rule that anchors it to the end corner.
+    for (const r of block('td.ant-table-row-expand-icon-cell')) {
+      expect(r.split('{')[0]).not.toMatch(/ant-table-selection-column|data-label/)
+      expect(r).not.toMatch(/inset-inline-end:\s*(?!\s|auto)/)
+    }
+  })
+
+  it('shifts the row actions inward when a selection box shares the end corner', () => {
+    expect(css).toMatch(/:has\(> td\.ant-table-selection-column\)[^{]*td\[data-label=''\]:last-child[^{]*\{[^}]*inset-inline-end:\s*calc\(/)
+  })
+
+  it('leaves the title room on the leading side for the chevron', () => {
+    expect(css).toMatch(/:has\(> td\.ant-table-row-expand-icon-cell\)[^{]*td\[data-primary\][^{]*\{[^}]*padding-inline-start/)
+  })
+})

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { MemoryRouter } from 'react-router'
@@ -313,12 +313,25 @@ describe('footer', () => {
 describe('run details shown in place', () => {
   const ids = { run_id: 'run-0123456789abcdef', conversation_id: 'conv-0123456789abcdef', task_id: 'task-0123456789abcdef' }
   const manyLines = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n')
+  // jsdom has no layout: a clamped box "overflows" when the test says its content is taller than the box.
+  const measure = (scroll: number, client: number) => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(scroll)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(client)
+  }
+  afterEach(() => vi.restoreAllMocks())
+  const noModal = () => {
+    expect(document.querySelector('.ant-modal')).toBeNull()
+    // The drawer is the only dialog; no second one (a modal over it) opens.
+    expect(document.querySelectorAll('[role="dialog"]').length).toBeLessThanOrEqual(1)
+  }
 
-  it('has no Details button and no modal on a single run', async () => {
+  it('opens nothing modal from a single run', async () => {
     mount()
     await screen.findByText('Deep Research')
-    expect(screen.queryByRole('button', { name: 'queue.itemDetails' })).toBeNull()
-    expect(document.querySelector('.ant-modal')).toBeNull()
+    for (const b of screen.getAllByRole('button')) {
+      if (b.getAttribute('aria-haspopup') === 'dialog') throw new Error('a button opens a dialog')
+    }
+    noModal()
   })
 
   it('keeps technical details collapsed until opened, then shows attempts and the three ids through LongId', async () => {
@@ -346,44 +359,119 @@ describe('run details shown in place', () => {
     expect(screen.queryByText('batch.col.row')).toBeNull()
   })
 
-  it('labels the inputs and lets a long one expand in place', async () => {
+  it('offers the toggle only when the clamped value really overflows, and wires it for assistive tech', async () => {
+    measure(300, 80)
     store.detail = detail({}, [item({ inputs: JSON.stringify({ query: manyLines }) })])
     mount()
     expect(await screen.findByText('batch.col.inputs')).toBeTruthy()
-    const toggle = await screen.findByRole('button', { name: 'queue.detail.showAll' })
-    expect(document.querySelector('.rp-run-inputs__value--clamped')).not.toBeNull()
+    const toggle = await screen.findByRole('button', { name: /queue\.detail\.showAll.*query/ })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    const value = document.querySelector('.rp-run-inputs__value') as HTMLElement
+    expect(value.classList.contains('rp-run-inputs__value--clamped')).toBe(true)
+    expect(toggle.getAttribute('aria-controls')).toBe(value.id)
+    expect(value.id).not.toBe('')
     fireEvent.click(toggle)
-    expect(document.querySelector('.rp-run-inputs__value--clamped')).toBeNull()
-    expect(screen.getByRole('button', { name: 'queue.detail.showLess' })).toBeTruthy()
-    expect(document.querySelector('.ant-modal')).toBeNull()
+    const less = screen.getByRole('button', { name: /queue\.detail\.showLess.*query/ })
+    expect(less.getAttribute('aria-expanded')).toBe('true')
+    expect(value.classList.contains('rp-run-inputs__value--clamped')).toBe(false)
+    noModal()
+  })
+
+  it('does not offer the toggle for many short lines that fit, nor for a short input', async () => {
+    measure(80, 80)
+    store.detail = detail({}, [item({ inputs: JSON.stringify({ query: manyLines }) })])
+    mount()
+    await screen.findByText('line 0', { exact: false })
+    expect(screen.queryByRole('button', { name: /queue\.detail\.showAll/ })).toBeNull()
   })
 
   it('offers no expand toggle for a short input', async () => {
     mount()
     await screen.findByText('002432')
-    expect(screen.queryByRole('button', { name: 'queue.detail.showAll' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /queue\.detail\.showAll/ })).toBeNull()
   })
 
-  it('makes batch rows expandable with the same content and no info button or modal', async () => {
+  it('makes batch rows expandable in place, with times, outcome and technical rows, animated', async () => {
     store.detail = detail({ total: 2 }, [
-      item({ attempts: 2, error: 'row blew up', ...ids }),
+      item({ attempts: 2, error: 'row blew up', started_at: '2026-10-29 09:02:11', finished_at: '2026-10-29 09:05:42', status: 'failed', ...ids }),
       item({ id: 71, row_index: 1, inputs: JSON.stringify({ query: manyLines }) }),
     ])
     mount()
     await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
-    expect(screen.queryByRole('button', { name: 'queue.itemDetails' })).toBeNull()
-    const toggles = document.querySelectorAll('.ant-table-row-expand-icon')
-    expect(toggles.length).toBe(2)
-    fireEvent.click(toggles[0])
+    expect(document.querySelectorAll('.rp-row-chevron').length).toBe(2)
+    fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
     const row = await waitFor(() => {
       const r = document.querySelector('.ant-table-expanded-row') as HTMLElement | null
-      if (!r) throw new Error('not expanded')
+      if (!r || !r.querySelector('.rp-fold')) throw new Error('not expanded')
       return r
     })
     expect(within(row).getByText('queue.attempts')).toBeTruthy()
     expect(row.querySelectorAll('.rp-id').length).toBe(3)
     expect(within(row).getByText('row blew up')).toBeTruthy()
     expect(within(row).getByText('batch.col.inputs')).toBeTruthy()
-    expect(document.querySelector('.ant-modal')).toBeNull()
+    expect(within(row).getByText('queue.startedAt')).toBeTruthy()
+    expect(within(row).getByText('2026-10-29 09:02:11')).toBeTruthy()
+    expect(within(row).getByText('queue.finishedAt')).toBeTruthy()
+    expect(within(row).getByText('2026-10-29 09:05:42')).toBeTruthy()
+    // Opened through the shared fold, so it animates and honours reduced motion.
+    expect(row.querySelector('.rp-fold')).not.toBeNull()
+    noModal()
+  })
+
+  it('shows a dash for a row that has not started or finished', async () => {
+    store.detail = detail({ total: 2 }, [
+      item({ started_at: '', finished_at: '', status: 'queued' }),
+      item({ id: 71, row_index: 1 }),
+    ])
+    mount()
+    await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
+    fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
+    const row = await waitFor(() => {
+      const r = document.querySelector('.ant-table-expanded-row') as HTMLElement | null
+      if (!r || !r.querySelector('.rp-fold')) throw new Error('not expanded')
+      return r
+    })
+    expect(within(row).getByText('queue.startedAt')).toBeTruthy()
+    // started, finished, run_id, conversation_id, task_id all empty -> same dash styling as the single run's section
+    expect(row.querySelectorAll('.ant-typography-secondary').length).toBeGreaterThanOrEqual(5)
+  })
+
+  it('expands from the shared leading chevron, not antd\'s plus/minus', async () => {
+    store.detail = detail({ total: 2 }, [item(), item({ id: 71, row_index: 1 })])
+    mount()
+    await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
+    expect(document.querySelector('.ant-table-row-expand-icon')).toBeNull()
+    const chevrons = document.querySelectorAll('.rp-row-chevron')
+    expect(chevrons.length).toBe(2)
+    expect(chevrons[0].getAttribute('aria-expanded')).toBe('false')
+    expect(chevrons[0].getAttribute('aria-label')).toBeTruthy()
+    fireEvent.click(chevrons[0])
+    expect(document.querySelectorAll('.rp-row-chevron')[0].getAttribute('aria-expanded')).toBe('true')
+    await waitFor(() => expect(document.querySelector('.ant-table-expanded-row .rp-fold')).not.toBeNull())
+    fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
+    expect(document.querySelectorAll('.rp-row-chevron')[0].getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('captions the outcome column neutrally, since a success row shows a report link there', async () => {
+    store.detail = detail({ total: 2 }, [
+      item({ status: 'succeeded' }),
+      item({ id: 71, row_index: 1, status: 'failed', error: 'boom' }),
+    ])
+    mount()
+    await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
+    const heads = Array.from(document.querySelectorAll('.ant-table-thead th')).map((h) => h.textContent)
+    expect(heads).toContain('batch.col.result')
+    expect(heads).not.toContain('batch.col.error')
+  })
+
+  it('closes an expanded row again', async () => {
+    store.detail = detail({ total: 2 }, [item(), item({ id: 71, row_index: 1 })])
+    mount()
+    await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
+    const t0 = document.querySelectorAll('.rp-row-chevron')[0]
+    fireEvent.click(t0)
+    await waitFor(() => expect(document.querySelector('.ant-table-expanded-row .rp-fold')).not.toBeNull())
+    fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
+    await waitFor(() => expect(document.querySelector('.ant-table-expanded-row .rp-fold.is-closing, .ant-table-expanded-row-hidden') ?? document.querySelector('.ant-table-expanded-row')).toBeTruthy())
   })
 })

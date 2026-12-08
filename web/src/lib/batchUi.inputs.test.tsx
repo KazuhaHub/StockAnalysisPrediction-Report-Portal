@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
 
-import { INPUT_ENTRY_MAX, INPUT_TOTAL_MAX, INPUT_VALUE_MAX, InputsPreview, fmtInputs, summarizeInputs } from './batchUi'
+import { INPUT_ENTRY_MAX, INPUT_TOTAL_MAX, INPUT_VALUE_MAX, InputsPreview, summarizeInputs } from './batchUi'
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (k: string, o?: Record<string, unknown>) => (o ? `${k}:${JSON.stringify(o)}` : k) }),
@@ -75,13 +75,6 @@ describe('summarizeInputs — edge cases', () => {
   it('clamps a body that is not JSON instead of dumping it whole', () => {
     const { entries } = summarizeInputs(long(4000))
     expect(entries).toEqual([`${long(INPUT_VALUE_MAX)}…`])
-  })
-})
-
-describe('fmtInputs stays lossless', () => {
-  it('is untouched by the preview caps — search and the detail modal read the full text', () => {
-    const full = fmtInputs(json({ query: long(4000), symbol: '301539' }))
-    expect(full).toBe(`query=${long(4000)}  symbol=301539`)
   })
 })
 
