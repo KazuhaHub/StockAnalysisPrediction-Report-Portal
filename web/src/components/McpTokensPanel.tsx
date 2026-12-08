@@ -6,7 +6,7 @@ import { api } from '../api/client'
 import { useAuth } from '../auth'
 import { MCP_DAYS_CEILING, MCP_DEFAULT_DAYS, MCP_NO_LIMIT, MCP_TOKEN_NAME_MAX, mcpRank, methodAllows, type McpToken, type McpTokenCreate, type McpTokenCreated, type McpTokenLevel } from '../api/mcp'
 import { copyText, mcpEndpoint, mcpErrText } from '../lib/mcp'
-import type { McpClient } from '../lib/mcpClients'
+import { clientName, type McpClient } from '../lib/mcpClients'
 import { useMcpTokenSource, type McpTokenSource } from '../lib/useMcpTokenSource'
 import { notifyError } from '../lib/notify'
 import useFormDraft from '../pages/manage/useFormDraft'
@@ -260,7 +260,7 @@ function CreatedModal({ created, base, client, onClose }: { created: McpTokenCre
           </Space.Compact>
           {client && own ? (
             <>
-              <Typography.Text strong>{t('mcp.me.setupFor', { name: client.name })}</Typography.Text>
+              <Typography.Text strong>{t('mcp.me.setupFor', { name: clientName(client, t) })}</Typography.Text>
               <CodeSnippet label={t(`connect.snippet.${own.kind}`)} text={own.text} />
             </>
           ) : (

@@ -21,6 +21,9 @@ const codeText = async () => {
 }
 /** Shows the current query string, so a test can see what the address keeps. */
 function Where() { return <output data-testid="where">{useLocation().search}</output> }
+/** The "More" toggle of a group (0 chat apps, 1 developer tools). */
+const moreButton = (group: 0 | 1) => within(screen.getAllByRole('radiogroup')[group]).queryByRole('button', { name: /connect\.(more|less)/ })
+const names = (group: 0 | 1) => within(screen.getAllByRole('radiogroup')[group]).getAllByRole('radio').map((r) => [...r.childNodes].filter((n) => !(n as Element).classList?.contains('rp-connect-icon')).map((n) => n.textContent).join(''))
 const mount = (at = '/connect') => render(<MemoryRouter initialEntries={[at]}><ConfigProvider theme={{ token: { motion: false } }}><App><ConnectPage /><Where /></App></ConfigProvider></MemoryRouter>)
 
 describe('ConnectPage', () => {
@@ -135,7 +138,7 @@ describe('ConnectPage', () => {
   })
 
   it('opens the token path straight away for a client that has no other, and its button leads to the tokens tab', async () => {
-    mount()
+    mount('/connect?client=cline')
     fireEvent.click(await screen.findByRole('radio', { name: /Cline/ }))
     expect(screen.getByText('connect.tokenOnly:{"name":"Cline"}')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /connect\.tokenCreate/ }))
@@ -204,7 +207,7 @@ describe('ConnectPage', () => {
 
     it('marks a token-only client unavailable with the reason, and shows no steps or create button for it', async () => {
       withMethods('oauth')
-      mount()
+      mount('/connect?client=cline')
       const chip = await screen.findByRole('radio', { name: /Cline/ })
       expect(chip.getAttribute('title')).toBe('connect.unavailable.tokenOff')
       fireEvent.click(chip)
@@ -265,6 +268,72 @@ describe('ConnectPage', () => {
       mount()
       const chip = await screen.findByRole('radio', { name: /^Claude$/ })
       expect(chip.getAttribute('title')).toBe('connect.unavailable.none')
+    })
+  })
+
+  describe('the expanded assistant list', () => {
+    it('shows a short featured list per group, with the hidden count on the More toggle', async () => {
+      mount()
+      await screen.findByDisplayValue('https://portal.example.com/mcp')
+      expect(names(0)).toEqual(['Claude', 'ChatGPT', 'WorkBuddy', 'Cherry Studio', 'Gemini', 'connect.client.other.name'])
+      expect(names(1)).toEqual(['Claude Code', 'VS Code (Copilot)', 'OpenAI Codex', 'Cursor (Grok Build)', 'Gemini CLI', 'Trae', 'connect.client.other.name'])
+      expect(moreButton(0)!.textContent).toBe('connect.more:{"count":7}')
+      expect(moreButton(1)!.textContent).toBe('connect.more:{"count":16}')
+      expect(moreButton(0)!.getAttribute('aria-expanded')).toBe('false')
+    })
+
+    it('expands and collapses the rest of a group, keeping Other last', async () => {
+      mount()
+      await screen.findByDisplayValue('https://portal.example.com/mcp')
+      fireEvent.click(moreButton(0)!)
+      await waitFor(() => expect(names(0)).toHaveLength(13))
+      expect(names(0).slice(5, 12)).toEqual(['Mistral Le Chat', 'Perplexity', 'Chatbox', 'Msty Studio', 'Open WebUI', 'LM Studio', 'AnythingLLM'])
+      expect(names(0).slice(-1)[0]).toBe('connect.client.other.name')
+      expect(moreButton(0)!.textContent).toBe('connect.less')
+      expect(moreButton(0)!.getAttribute('aria-expanded')).toBe('true')
+      expect(names(1)).toHaveLength(7)
+      fireEvent.click(moreButton(0)!)
+      await waitFor(() => expect(names(0)).toHaveLength(6))
+    })
+
+    it('starts a group expanded when the address names a hidden assistant', async () => {
+      mount('/connect?client=kilo')
+      expect((await screen.findByRole('radio', { name: /Kilo Code/ })).getAttribute('aria-checked')).toBe('true')
+      expect(moreButton(1)!.textContent).toBe('connect.less')
+      expect(moreButton(0)!.textContent).toBe('connect.more:{"count":7}')
+      expect(names(1).slice(-1)[0]).toBe('connect.client.other.name')
+    })
+
+    it('keeps Other visible and chooses it like any assistant', async () => {
+      mount()
+      const other = (await screen.findAllByRole('radio', { name: /connect\.client\.other\.name/ }))[1]
+      fireEvent.click(other)
+      expect(screen.getByTestId('where').textContent).toBe('?client=other-dev')
+      expect(await codeText()).toContain('"type": "streamable-http"')
+    })
+
+    it('shows Gemini\'s restrictions and the Cursor label in the guide', async () => {
+      mount('/connect?client=gemini')
+      expect(await screen.findByText('connect.client.gemini.restrictionsNote')).toBeTruthy()
+      fireEvent.click(screen.getByRole('radio', { name: /Cursor \(Grok Build\)/ }))
+      expect(screen.getByText('connect.stepsTitle:{"name":"Cursor (Grok Build)"}')).toBeTruthy()
+    })
+
+    it('draws the generic icon for an assistant without its own mark', async () => {
+      mount('/connect?client=chatbox')
+      const chip = await screen.findByRole('radio', { name: /Chatbox/ })
+      expect(chip.querySelector('.rp-connect-icon svg, .rp-connect-icon .anticon')).toBeTruthy()
+      expect(screen.getByRole('radio', { name: /Gemini$/ }).querySelector('.rp-connect-icon svg')).toBeTruthy()
+    })
+
+    it('marks LM Studio unavailable without tokens and Chatbox unavailable without OAuth', async () => {
+      apiMock.get.mockResolvedValue({ ...list, policy: { ...list.policy, auth_methods: 'oauth' } })
+      mount('/connect?client=lmstudio')
+      expect((await screen.findByRole('radio', { name: /LM Studio/ })).getAttribute('title')).toBe('connect.unavailable.tokenOff')
+      cleanup()
+      apiMock.get.mockResolvedValue({ ...list, policy: { ...list.policy, auth_methods: 'token' } })
+      mount('/connect?client=chatbox')
+      expect((await screen.findByRole('radio', { name: /Chatbox/ })).getAttribute('title')).toBe('connect.unavailable.oauthOff')
     })
   })
 })

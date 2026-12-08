@@ -3657,6 +3657,25 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
   border-radius: 999px;
   transition: border-color 0.2s, background-color 0.2s, color 0.2s;
 }
+.rp-connect-more { flex: 0 0 100%; min-width: 0; }
+.rp-connect-more:empty { display: none; }
+.rp-connect-more .rp-connect-chips { padding-bottom: 2px; }
+.rp-connect-more-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 8px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ant-color-primary);
+  background: none;
+  border: 0;
+  border-radius: 999px;
+}
+.rp-connect-more-toggle:hover { color: var(--ant-color-primary-hover); }
+.rp-connect-more-toggle:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
 .rp-connect-chip:hover { border-color: var(--ant-color-primary-hover); color: var(--ant-color-primary-hover); }
 /* An assistant the unit's sign-in methods leave no way to connect: still choosable, so the reason can be read. */
 .rp-connect-chip--off { border-style: dashed; color: var(--ant-color-text-secondary); }
