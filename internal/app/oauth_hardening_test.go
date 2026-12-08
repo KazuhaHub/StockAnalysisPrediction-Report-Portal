@@ -372,7 +372,7 @@ func TestOAuthGrantLivenessFollowsItsRefreshToken(t *testing.T) {
 		now := time.Now()
 		// The access token ended an hour ago but the refresh token lives: still counted and still listed active.
 		mustExec(t, e.s.st, `UPDATE account_tokens SET expires_at=? WHERE id=?`, mcpInstant(now.Add(-time.Hour)), g.ID)
-		if n, err := e.s.st.CountLiveAccountTokens("alice", now, 0); err != nil || n != 1 {
+		if n, err := e.s.st.CountLiveAccountTokens("alice", now, 0, mcpAuthBoth); err != nil || n != 1 {
 			t.Fatalf("live count with a living refresh token = %d, %v, want 1", n, err)
 		}
 		rows, total, err := e.s.st.ListAllAccountTokens(AccountTokenFilter{ActiveOnly: true, Now: now, Limit: 50})
@@ -382,7 +382,7 @@ func TestOAuthGrantLivenessFollowsItsRefreshToken(t *testing.T) {
 		// The refresh token ended while the access token still has minutes: no longer live.
 		mustExec(t, e.s.st, `UPDATE account_tokens SET expires_at=? WHERE id=?`, mcpInstant(now.Add(30*time.Minute)), g.ID)
 		mustExec(t, e.s.st, `UPDATE oauth_refresh_tokens SET expires_at=? WHERE account_token_id=?`, mcpInstant(now.Add(-time.Minute)), g.ID)
-		if n, _ := e.s.st.CountLiveAccountTokens("alice", now, 0); n != 0 {
+		if n, _ := e.s.st.CountLiveAccountTokens("alice", now, 0, mcpAuthBoth); n != 0 {
 			t.Errorf("a grant with an ended refresh token still counts: %d", n)
 		}
 		if _, total, _ := e.s.st.ListAllAccountTokens(AccountTokenFilter{ActiveOnly: true, Now: now, Limit: 50}); total != 0 {
@@ -529,7 +529,7 @@ func TestOAuthGrantInANoLimitUnitNeverExpiresWhenIdle(t *testing.T) {
 			}
 		}
 		g := e.s.st.ListAccountTokensOf(t, "alice")[0]
-		if n, err := e.s.st.CountLiveAccountTokens("alice", now, mcpTokenNoLimit); err != nil || n != 1 {
+		if n, err := e.s.st.CountLiveAccountTokens("alice", now, mcpTokenNoLimit, mcpAuthBoth); err != nil || n != 1 {
 			t.Errorf("a no-limit grant counts as %d live (%v), want 1", n, err)
 		}
 		listed := []AccountToken{g}
@@ -563,7 +563,7 @@ func TestOAuthGrantIsNotCutOffByThePersonalTokenLifetimeClamp(t *testing.T) {
 		if got := g.EffectiveExpiry(10); got != g.ExpiresAt {
 			t.Errorf("a grant's effective expiry is %q, want its own %q: only personal tokens are clamped", got, g.ExpiresAt)
 		}
-		if n, err := e.s.st.CountLiveAccountTokens("alice", now, 10); err != nil || n != 1 {
+		if n, err := e.s.st.CountLiveAccountTokens("alice", now, 10, mcpAuthBoth); err != nil || n != 1 {
 			t.Errorf("a grant refreshed for 30 days counts as %d live (%v), want 1", n, err)
 		}
 		rows, total, err := e.s.st.ListAllAccountTokens(AccountTokenFilter{ActiveOnly: true, Now: now, Limit: 50})

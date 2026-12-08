@@ -645,6 +645,8 @@ func oauthRedirectWith(redirect string, params map[string]string) string {
 // page: nothing is redirected to the client's address until a signed-in person has chosen Allow or Deny (the
 // only redirects there are the answers to that choice). A request that fails validation has proved nothing
 // about the address it names, and an unauthenticated visitor must not be able to bounce the browser anywhere.
+// A unit that does not allow OAuth is no exception: its refusal is explained on the consent page, whose
+// "Return to the app" button sends access_denied back through the ordinary Deny decision.
 func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	if !s.oauthGate(w, r) {
 		return
@@ -789,6 +791,10 @@ func (s *Server) apiOAuthRequestInfo(w http.ResponseWriter, r *http.Request, use
 		jsonError(w, http.StatusInternalServerError, "database error")
 		return
 	}
+	if !pol.allows(mcpKindOAuth) {
+		mcpRefusal(w, http.StatusForbidden, "mcp_oauth_method_off")
+		return
+	}
 	allowed := []string{}
 	if s.mcpEnabled() {
 		allowed = allowedOAuthLevels(pol.Access)
@@ -863,6 +869,10 @@ func (s *Server) apiOAuthDecision(w http.ResponseWriter, r *http.Request, user s
 	}
 	if mcpLevelRank(pol.Access) == 0 {
 		mcpRefusal(w, http.StatusForbidden, "mcp_off")
+		return
+	}
+	if !pol.allows(mcpKindOAuth) {
+		mcpRefusal(w, http.StatusForbidden, "mcp_oauth_method_off")
 		return
 	}
 	if in.Level != mcpLevelRead && in.Level != mcpLevelAccount {
@@ -1009,6 +1019,10 @@ func (s *Server) oauthExchangeCode(w http.ResponseWriter, r *http.Request, clien
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "MCP access is not enabled for this account")
 		return
 	}
+	if !pol.allows(mcpKindOAuth) {
+		oauthError(w, http.StatusBadRequest, "invalid_grant", "OAuth sign-in is not allowed for this account")
+		return
+	}
 	i, err := newOAuthIssue()
 	if err != nil {
 		oauthError(w, http.StatusInternalServerError, "server_error", "could not issue the tokens")
@@ -1017,7 +1031,7 @@ func (s *Server) oauthExchangeCode(w http.ResponseWriter, r *http.Request, clien
 	tok := AccountToken{Username: c.user, Name: client.Name, Kind: mcpKindOAuth, Prefix: i.accessPrefix, Level: c.level, ClientID: client.ID,
 		CreatedAt: mcpInstant(now), ExpiresAt: mcpInstant(now.Add(oauthAccessTTL))}
 	refreshEnds := mcpGrantEnds(now, pol.MaxDays)
-	id, replaced, err := s.st.CreateOAuthGrant(tok, i.accessHash, i.refreshHash, refreshEnds, now, mcpLiveTokensMax, pol.MaxDays)
+	id, replaced, err := s.st.CreateOAuthGrant(tok, i.accessHash, i.refreshHash, refreshEnds, now, mcpLiveTokensMax, pol.MaxDays, pol.Methods)
 	if errors.Is(err, errMCPTokenCap) {
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "this account holds too many access tokens; revoke one first")
 		return
@@ -1115,6 +1129,12 @@ func (s *Server) oauthRefreshGrant(w http.ResponseWriter, r *http.Request, clien
 	level := minMCPLevel(grant.Level, pol.Access)
 	if mcpLevelRank(level) == 0 {
 		invalid("MCP access is not enabled for this account")
+		return
+	}
+	// Refused before anything is rotated: the refresh token stays as it is and works again when OAuth is
+	// switched back on.
+	if !pol.allows(mcpKindOAuth) {
+		invalid("OAuth sign-in is not allowed for this account")
 		return
 	}
 	// Idle expiry follows the unit's limit as it is now: a grant last used longer ago than the limit allows is

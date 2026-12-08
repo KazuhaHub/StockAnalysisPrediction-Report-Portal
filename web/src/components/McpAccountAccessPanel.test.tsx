@@ -50,6 +50,16 @@ describe('McpAccountAccessPanel', () => {
     expect(apiMock.get).toHaveBeenCalledWith('/api/admin/users/alice/mcp/tokens')
   })
 
+  it('shows the sign-in methods the account\'s unit allows, and a suspended token with its status', async () => {
+    own.policy = { access: 'account', max_days: 90, auth_methods: 'oauth', ou: 8 }
+    own.tokens = [tok({ id: 1, status: 'suspended', effective_level: '' })]
+    mount()
+    expect(await screen.findByText('mcp.authMethods.oauth')).toBeTruthy()
+    expect(screen.getByText('mcp.status.suspended')).toBeTruthy()
+    // A suspended token can still be revoked.
+    expect(screen.getByRole('button', { name: 'mcp.revoke laptop' })).toBeTruthy()
+  })
+
   it('never offers to create a token and never shows a value', async () => {
     mount()
     await screen.findByText('laptop')

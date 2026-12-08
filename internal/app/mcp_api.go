@@ -32,12 +32,14 @@ func mcpRefusal(w http.ResponseWriter, status int, code string) {
 }
 
 // mcpTokenJSON is one credential as a response shows it: never the value, never the hash. effective is the
-// level it acts at right now (the lower of its own and its OU's), and is empty once it has ended.
-func mcpTokenJSON(t AccountToken, ouAccess string, maxDays int, now time.Time) map[string]any {
-	status := t.StatusUnder(now, maxDays)
+// level it acts at right now (the lower of its own and its OU's), and is empty once it has ended or is suspended
+// (its unit has switched its sign-in method off).
+func mcpTokenJSON(t AccountToken, pol mcpPolicy, now time.Time) map[string]any {
+	status := t.StatusFor(now, pol)
+	maxDays := pol.MaxDays
 	effective := ""
 	if status == "active" {
-		effective = minMCPLevel(t.Level, ouAccess)
+		effective = minMCPLevel(t.Level, pol.Access)
 	}
 	return map[string]any{
 		"id": t.ID, "username": t.Username, "name": t.Name, "kind": t.Kind, "prefix": t.Prefix, "level": t.Level,
@@ -49,7 +51,7 @@ func mcpTokenJSON(t AccountToken, ouAccess string, maxDays int, now time.Time) m
 }
 
 func mcpPolicyJSON(p mcpPolicy) map[string]any {
-	return map[string]any{"access": p.Access, "max_days": p.MaxDays, "ou": p.OU}
+	return map[string]any{"access": p.Access, "max_days": p.MaxDays, "auth_methods": p.Methods, "ou": p.OU}
 }
 
 // ---------- the account's own credentials ----------
@@ -72,7 +74,7 @@ func (s *Server) apiMCPTokenList(w http.ResponseWriter, _ *http.Request, user st
 	now := time.Now()
 	out := make([]map[string]any, 0, len(toks))
 	for _, t := range toks {
-		out = append(out, mcpTokenJSON(t, pol.Access, pol.MaxDays, now))
+		out = append(out, mcpTokenJSON(t, pol, now))
 	}
 	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "public_url": s.publicBaseURL(), "policy": mcpPolicyJSON(pol), "tokens": out})
 }
@@ -123,6 +125,10 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 		mcpRefusal(w, http.StatusForbidden, "mcp_off")
 		return
 	}
+	if !pol.allows(mcpKindPersonal) {
+		mcpRefusal(w, http.StatusForbidden, "mcp_token_method_off")
+		return
+	}
 	if mcpLevelRank(level) > mcpLevelRank(pol.Access) {
 		mcpRefusal(w, http.StatusForbidden, "mcp_level_over_policy")
 		return
@@ -165,7 +171,7 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 	}
 	tok := AccountToken{Username: user, Name: name, Kind: mcpKindPersonal, Prefix: prefix, Level: level,
 		CreatedAt: mcpInstant(now), ExpiresAt: expiresAt}
-	id, err := s.st.CreateAccountTokenCapped(tok, hash, now, mcpLiveTokensMax, pol.MaxDays)
+	id, err := s.st.CreateAccountTokenCapped(tok, hash, now, mcpLiveTokensMax, pol.MaxDays, pol.Methods)
 	if errors.Is(err, errMCPTokenCap) {
 		mcpRefusal(w, http.StatusConflict, "mcp_too_many_tokens")
 		return
@@ -184,7 +190,7 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 	s.recordChange(r, user, AuditMCPTokenCreate, "mcp_token", itoa64(id),
 		map[string]any{"name": name, "kind": tok.Kind, "level": level, "days": auditDays, "expires_at": tok.ExpiresAt})
 	w.Header().Set("Cache-Control", "no-store")
-	body := mcpTokenJSON(tok, pol.Access, pol.MaxDays, now)
+	body := mcpTokenJSON(tok, pol, now)
 	body["token"] = raw // shown once; every later read shows the prefix
 	writeJSON(w, map[string]any{"ok": true, "token": raw, "item": body})
 }
@@ -249,7 +255,7 @@ func (s *Server) apiAdminMCPUserTokens(w http.ResponseWriter, r *http.Request, _
 	now := time.Now()
 	out := make([]map[string]any, 0, len(toks))
 	for _, t := range toks {
-		out = append(out, mcpTokenJSON(t, pol.Access, pol.MaxDays, now))
+		out = append(out, mcpTokenJSON(t, pol, now))
 	}
 	writeJSON(w, map[string]any{"username": name, "enabled": s.mcpEnabled(), "policy": mcpPolicyJSON(pol), "tokens": out})
 }
@@ -346,15 +352,16 @@ func (s *Server) apiAdminMCPTokens(w http.ResponseWriter, r *http.Request, _ str
 	items := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		// The level a credential acts at needs its OU's current value, which differs per row.
-		access, maxDays := mcpLevelOff, 1
+		pol := mcpPolicy{Access: mcpLevelOff, MaxDays: 1, Methods: mcpAuthNone}
 		leaf := row.OU
 		if leaf == 0 {
 			leaf = snap.graph.defaultID
 		}
 		if p, rerr := snap.resolve(leaf); rerr == nil {
-			access, maxDays = p.MCPAccess.Effective, p.MCPTokenMaxDays.Effective
+			pol = mcpPolicy{Access: p.MCPAccess.Effective, MaxDays: p.MCPTokenMaxDays.Effective,
+				Methods: normalizeMCPAuthMethods(p.MCPAuthMethods.Effective), OU: leaf}
 		}
-		item := mcpTokenJSON(row.AccountToken, access, maxDays, f.Now)
+		item := mcpTokenJSON(row.AccountToken, pol, f.Now)
 		item["ou"] = row.OU
 		// An account in no unit sits in the Default unit, and is shown under its name.
 		if node, ok := snap.graph.nodes[leaf]; ok {
@@ -374,6 +381,7 @@ type mcpPolicyEntry struct {
 	IsDefault    bool                   `json:"is_default"`
 	Access       ouPolicyResult[string] `json:"access"`
 	TokenMaxDays ouPolicyResult[int]    `json:"token_max_days"`
+	AuthMethods  ouPolicyResult[string] `json:"auth_methods"`
 	LiveTokens   int                    `json:"live_tokens"`
 }
 
@@ -384,7 +392,7 @@ func mcpPolicyEntries(snap ouPolicySnapshot, counts map[int64]int) []mcpPolicyEn
 	for id, node := range snap.graph.nodes {
 		e := mcpPolicyEntry{ID: id, Name: node.name, ParentID: node.parent, IsDefault: node.isDefault}
 		if p, err := snap.resolve(id); err == nil {
-			e.Access, e.TokenMaxDays = p.MCPAccess, p.MCPTokenMaxDays
+			e.Access, e.TokenMaxDays, e.AuthMethods = p.MCPAccess, p.MCPTokenMaxDays, p.MCPAuthMethods
 		}
 		if sub, err := snap.graph.subtree(id); err == nil {
 			for _, n := range sub {
@@ -408,7 +416,7 @@ func mcpPolicyEntries(snap ouPolicySnapshot, counts map[int64]int) []mcpPolicyEn
 	return out
 }
 
-// liveAccountTokenCountsByOU counts credentials that are neither revoked nor expired, by the OU their
+// liveAccountTokenCountsByOU counts credentials that are neither revoked, expired nor suspended, by the OU their
 // account is assigned to (0 is no unit).
 func (s *Store) liveAccountTokenCountsByOU(snap ouPolicySnapshot, now time.Time) (map[int64]int, error) {
 	live, args := mcpLiveBase("t.", now)
@@ -417,6 +425,10 @@ func (s *Store) liveAccountTokenCountsByOU(snap ouPolicySnapshot, now time.Time)
 	if clamped, cargs := mcpClampedSQL(snap, now); clamped != "" {
 		q += ` AND NOT ` + clamped
 		args = append(args, cargs...)
+	}
+	if suspended, sargs := mcpSuspendedSQL(snap); suspended != "" {
+		q += ` AND NOT ` + suspended
+		args = append(args, sargs...)
 	}
 	rows, err := s.query(q+` GROUP BY COALESCE(u.group_id,0)`, args...)
 	if err != nil {
@@ -453,6 +465,7 @@ func (s *Server) apiAdminMCPPolicy(w http.ResponseWriter, _ *http.Request, _ str
 type mcpPolicyInput struct {
 	Access       json.RawMessage `json:"access"`
 	TokenMaxDays json.RawMessage `json:"token_max_days"`
+	AuthMethods  json.RawMessage `json:"auth_methods"`
 }
 
 type mcpPolicyChange struct {
@@ -492,6 +505,20 @@ func parseMCPPolicyInput(in mcpPolicyInput, isDefault bool) (changes []mcpPolicy
 			changes = append(changes, mcpPolicyChange{"token_max_days", "mcp_token_max_days", n})
 		}
 	}
+	if len(in.AuthMethods) > 0 {
+		if isJSONNull(in.AuthMethods) {
+			if isDefault {
+				return nil, "default_cannot_inherit"
+			}
+			changes = append(changes, mcpPolicyChange{"auth_methods", "mcp_auth_methods", nil})
+		} else {
+			var v string
+			if json.Unmarshal(in.AuthMethods, &v) != nil || (v != mcpAuthToken && v != mcpAuthOAuth && v != mcpAuthBoth) {
+				return nil, "mcp_auth_methods_value"
+			}
+			changes = append(changes, mcpPolicyChange{"auth_methods", "mcp_auth_methods", v})
+		}
+	}
 	return changes, ""
 }
 
@@ -506,6 +533,10 @@ func mcpPolicyFrom(v ouPolicyValues, field string) any {
 	case "token_max_days":
 		if v.mcpTokenMaxDay != nil {
 			return *v.mcpTokenMaxDay
+		}
+	case "auth_methods":
+		if v.mcpAuthMethods != nil {
+			return *v.mcpAuthMethods
 		}
 	}
 	return nil
@@ -529,7 +560,8 @@ func mcpChangedDescendants(before, after ouPolicySnapshot, ou int64, field strin
 			continue
 		}
 		if (field == "access" && a.MCPAccess.Effective != b.MCPAccess.Effective) ||
-			(field == "token_max_days" && a.MCPTokenMaxDays.Effective != b.MCPTokenMaxDays.Effective) {
+			(field == "token_max_days" && a.MCPTokenMaxDays.Effective != b.MCPTokenMaxDays.Effective) ||
+			(field == "auth_methods" && a.MCPAuthMethods.Effective != b.MCPAuthMethods.Effective) {
 			n++
 		}
 	}
@@ -541,7 +573,8 @@ func mcpChangedDescendants(before, after ouPolicySnapshot, ou int64, field strin
 // Saves one unit's own values. A change is audited as group.change on the unit, as the export and share
 // policies are, with {"field","from","to"} and the number of descendant units whose effective value
 // changed; a save that changes nothing writes no row. Credentials are not touched: a narrower level or a
-// switch to off applies to them on their next call, and switching back restores them.
+// switch to off, or a sign-in method switched off, applies to them on their next call, and switching back
+// restores them.
 func (s *Server) apiAdminMCPPolicySave(w http.ResponseWriter, r *http.Request, user string) {
 	ou := pathID(r, "ou")
 	var in mcpPolicyInput

@@ -141,7 +141,7 @@ func TestMCPTokenCapHoldsUnderConcurrentCreation(t *testing.T) {
 				ok++
 			}
 		}
-		live, err := e.s.st.CountLiveAccountTokens("alice", time.Now(), mcpTokenNoLimit)
+		live, err := e.s.st.CountLiveAccountTokens("alice", time.Now(), mcpTokenNoLimit, mcpAuthBoth)
 		if err != nil {
 			t.Fatal(err)
 		}

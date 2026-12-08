@@ -94,6 +94,36 @@ describe('McpTokensPanel', () => {
     expect(screen.getByText('mcp.me.limits:{"level":"mcp.level.account","count":90}')).toBeTruthy()
   })
 
+  describe('a unit that limits the sign-in methods', () => {
+    it('hides the create button and says tokens are not allowed when the token method is off, keeping the list', async () => {
+      list.policy = { access: 'account', max_days: 90, auth_methods: 'oauth', ou: 1 }
+      list.tokens = [tok({ id: 1, status: 'suspended', effective_level: '' })]
+      mount()
+      expect(await screen.findByText('laptop')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /mcp.me.create$/ })).toBeNull()
+      expect(screen.getByText('mcp.me.tokenOff')).toBeTruthy()
+      expect(screen.queryByText(/mcp\.me\.limits/)).toBeNull()
+      expect(screen.getByText('mcp.status.suspended')).toBeTruthy()
+    })
+
+    it('keeps creating tokens when only OAuth is off, and says the connected apps are suspended', async () => {
+      list.policy = { access: 'account', max_days: 90, auth_methods: 'token', ou: 1 }
+      list.tokens = [tok({ id: 1 }), tok({ id: 5, name: 'Claude', kind: 'oauth', status: 'suspended', effective_level: '', client_id: 'rpc_x' })]
+      mount()
+      expect(await screen.findByRole('button', { name: /mcp.me.create$/ })).toBeTruthy()
+      expect(screen.queryByText('mcp.me.tokenOff')).toBeNull()
+      expect(screen.getByText('mcp.me.oauthOff')).toBeTruthy()
+    })
+
+    it('says nothing extra when both methods are on', async () => {
+      list.policy = { access: 'account', max_days: 90, auth_methods: 'both', ou: 1 }
+      mount()
+      await screen.findByText('laptop')
+      expect(screen.queryByText('mcp.me.tokenOff')).toBeNull()
+      expect(screen.queryByText('mcp.me.oauthOff')).toBeNull()
+    })
+  })
+
   describe('a unit with no lifetime limit', () => {
     beforeEach(() => { list.policy = { access: 'account', max_days: 0, ou: 1 } })
 

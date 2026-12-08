@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import en from '../locales/en-US.json'
 import zhCN from '../locales/zh-CN.json'
 import zhTW from '../locales/zh-TW.json'
-import { MCP_CLIENTS, TOKEN_PLACEHOLDER, clientHasOAuth, clientHasToken, clientKeys } from './mcpClients'
+import { MCP_CLIENTS, TOKEN_PLACEHOLDER, clientHasOAuth, clientHasToken, clientKeys, clientPaths, mcpClientById } from './mcpClients'
+import { methodAllows } from '../api/mcp'
 
 const URL = 'https://portal.example.com/mcp'
 const TOKEN = 'rpm_abcdefghijklmnopqrstuvwxyz0123456789ABCDE'
@@ -105,5 +106,41 @@ describe('MCP client definitions', () => {
         if (snippet?.kind === 'json') expect(() => JSON.parse(snippet.text), c.id).not.toThrow()
       }
     }
+  })
+})
+
+describe('which sign-in paths a unit leaves a client', () => {
+  const claude = mcpClientById('claude')!
+  const chatgpt = mcpClientById('chatgpt')!
+  const cline = mcpClientById('cline')!
+
+  it('reads a missing or unknown value as both for display, and none as nothing', () => {
+    expect(methodAllows(undefined, 'token')).toBe(true)
+    expect(methodAllows('both', 'oauth')).toBe(true)
+    expect(methodAllows('token', 'oauth')).toBe(false)
+    expect(methodAllows('oauth', 'token')).toBe(false)
+    expect(methodAllows('none', 'token')).toBe(false)
+    expect(methodAllows('none', 'oauth')).toBe(false)
+  })
+
+  it('keeps every path when both are on', () => {
+    expect(clientPaths(claude, 'both')).toEqual({ oauth: true, token: true, available: true })
+    expect(clientPaths(cline, 'both')).toEqual({ oauth: false, token: true, available: true })
+  })
+
+  it('takes the token path away from a unit that allows OAuth only, and with it the token-only clients', () => {
+    expect(clientPaths(claude, 'oauth')).toEqual({ oauth: true, token: false, available: true })
+    expect(clientPaths(chatgpt, 'oauth')).toEqual({ oauth: true, token: false, available: true })
+    expect(clientPaths(cline, 'oauth')).toEqual({ oauth: false, token: false, available: false })
+  })
+
+  it('takes OAuth away from a unit that allows tokens only, and with it the OAuth-only clients', () => {
+    expect(clientPaths(claude, 'token')).toEqual({ oauth: false, token: true, available: true })
+    expect(clientPaths(chatgpt, 'token')).toEqual({ oauth: false, token: false, available: false })
+    expect(clientPaths(cline, 'token')).toEqual({ oauth: false, token: true, available: true })
+  })
+
+  it('leaves nothing when no method is allowed', () => {
+    for (const c of MCP_CLIENTS) expect(clientPaths(c, 'none').available).toBe(false)
   })
 })

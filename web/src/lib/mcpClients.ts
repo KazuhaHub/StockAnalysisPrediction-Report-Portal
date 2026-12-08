@@ -5,6 +5,8 @@
 // Each entry was checked against the vendor's own documentation (`docUrl`); a client whose current steps
 // could not be verified is not listed.
 
+import { methodAllows, type McpAuthMethods } from '../api/mcp'
+
 /** Chat apps are shown first and expanded; developer tools are collapsed. */
 export type McpClientGroup = 'chat' | 'dev'
 
@@ -211,4 +213,21 @@ export const clientHasToken = (c: McpClient): boolean => c.auth !== 'oauth' || !
 /** Every i18n key a client's guide uses, so a test can hold the locale files to them. */
 export function clientKeys(c: McpClient): string[] {
   return [...c.steps, ...(c.notes ?? []), ...(c.tokenSteps ?? [])]
+}
+
+/**
+ * Which paths of a client's guide a unit's sign-in methods leave open: the OAuth path needs the client to have
+ * it and the unit to allow OAuth, the token path likewise. `available` is false when neither is left, which is
+ * how a token-only client reads in a unit that allows OAuth only, and the reverse.
+ */
+export function clientPaths(c: McpClient, methods: McpAuthMethods | undefined): { oauth: boolean; token: boolean; available: boolean } {
+  const oauth = clientHasOAuth(c) && methodAllows(methods, 'oauth')
+  const token = clientHasToken(c) && methodAllows(methods, 'token')
+  return { oauth, token, available: oauth || token }
+}
+
+/** Why a client is unavailable: the i18n key of the short reason, for a unit whose methods leave it no path. */
+export function clientUnavailableKey(c: McpClient, methods: McpAuthMethods | undefined): string {
+  if (methods === 'none') return 'connect.unavailable.none'
+  return clientHasOAuth(c) && !methodAllows(methods, 'oauth') && !clientHasToken(c) ? 'connect.unavailable.oauthOff' : 'connect.unavailable.tokenOff'
 }

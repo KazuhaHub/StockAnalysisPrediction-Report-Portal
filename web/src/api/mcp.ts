@@ -4,7 +4,20 @@
 export type McpLevel = 'off' | 'read' | 'account'
 /** The level a token is created with: a token is never "off". */
 export type McpTokenLevel = Exclude<McpLevel, 'off'>
-export type McpTokenStatus = 'active' | 'expired' | 'revoked'
+/** `suspended`: its unit has switched this credential's sign-in method off; it works again when it is switched back on. */
+export type McpTokenStatus = 'active' | 'expired' | 'revoked' | 'suspended'
+
+/** The sign-in methods a unit lets MCP clients use. `none` is what a corrupt stored value reads as; it is never saved. */
+export type McpAuthMethods = 'token' | 'oauth' | 'both' | 'none'
+/** What an administrator can choose. */
+export type McpAuthMethodsChoice = Exclude<McpAuthMethods, 'none'>
+export const MCP_AUTH_METHODS: McpAuthMethodsChoice[] = ['token', 'oauth', 'both']
+
+/** Whether a unit's methods allow one way in. A missing value reads as both, as every unit did before the setting existed. */
+export const methodAllows = (methods: McpAuthMethods | undefined, way: 'token' | 'oauth'): boolean => {
+  const m = methods ?? 'both'
+  return m === 'both' || m === way
+}
 
 /** One credential as the server shows it: never the value, never the hash. */
 export interface McpToken {
@@ -39,6 +52,8 @@ export interface McpHolderPolicy {
   access: McpLevel
   /** The longest token lifetime in days; 0 means no limit (tokens may never expire). */
   max_days: number
+  /** The sign-in methods the unit allows. */
+  auth_methods: McpAuthMethods
   ou: number
 }
 
@@ -88,6 +103,7 @@ export interface McpPolicyEntry {
   is_default: boolean
   access: McpPolicyResult<McpLevel>
   token_max_days: McpPolicyResult<number>
+  auth_methods: McpPolicyResult<McpAuthMethods>
   live_tokens: number
 }
 
@@ -100,6 +116,7 @@ export interface McpPolicyList {
 export interface McpPolicyPatch {
   access?: McpLevel | null
   token_max_days?: number | null
+  auth_methods?: McpAuthMethodsChoice | null
 }
 
 export interface McpPolicySaved {

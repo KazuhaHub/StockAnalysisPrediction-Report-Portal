@@ -191,6 +191,12 @@ func (s *Server) mcpAuthenticate(w http.ResponseWriter, r *http.Request) (*mcpCa
 		s.mcpChallenge(w, r, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
 		return nil, false
 	}
+	// A sign-in method the unit has switched off refuses its credentials like an invalid token, and says
+	// nothing about why: they still exist and work again when the method is switched back on.
+	if !pol.allows(tok.Kind) {
+		s.mcpChallenge(w, r, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
+		return nil, false
+	}
 	level := minMCPLevel(tok.Level, pol.Access)
 	if mcpLevelRank(level) == 0 {
 		s.mcpChallenge(w, r, http.StatusForbidden, "mcp_off", "insufficient_scope", "MCP access is not enabled for this account")
@@ -204,8 +210,13 @@ func (s *Server) mcpAuthenticate(w http.ResponseWriter, r *http.Request) (*mcpCa
 type mcpPolicy struct {
 	Access  string
 	MaxDays int // longest credential lifetime in days; 0 is no limit
+	// Methods is the sign-in methods the unit allows: token, oauth, both, or none for a value that cannot be read.
+	Methods string
 	OU      int64
 }
+
+// allows reports whether a credential of this kind may be used under the unit's sign-in methods.
+func (p mcpPolicy) allows(kind string) bool { return mcpMethodAllowed(p.Methods, kind) }
 
 // mcpAvailableFor is the navigation flag /api/me carries: the portal-wide switch is on and the account's
 // OU grants more than off, and the account is not held at the second-factor enrolment wall (heldAtWall, which
@@ -217,7 +228,7 @@ func (s *Server) mcpAvailableFor(username string, heldAtWall bool) bool {
 		return false
 	}
 	pol, err := s.mcpPolicyFor(username)
-	return err == nil && mcpLevelRank(pol.Access) > 0
+	return err == nil && mcpLevelRank(pol.Access) > 0 && pol.Methods != mcpAuthNone
 }
 
 // mcpPolicyFor resolves the account's OU policy from the current tree, with the same resolver the other
@@ -227,7 +238,7 @@ func (s *Server) mcpPolicyFor(username string) (mcpPolicy, error) {
 	sub, snap, err := s.st.loadOUPolicySubject(username)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return mcpPolicy{Access: mcpLevelOff, MaxDays: 1}, nil
+			return mcpPolicy{Access: mcpLevelOff, MaxDays: 1, Methods: mcpAuthNone}, nil
 		}
 		return mcpPolicy{}, err
 	}
@@ -235,7 +246,8 @@ func (s *Server) mcpPolicyFor(username string) (mcpPolicy, error) {
 	if err != nil {
 		return mcpPolicy{}, err
 	}
-	return mcpPolicy{Access: normalizeMCPLevel(p.MCPAccess.Effective), MaxDays: p.MCPTokenMaxDays.Effective, OU: sub.EffectiveOU}, nil
+	return mcpPolicy{Access: normalizeMCPLevel(p.MCPAccess.Effective), MaxDays: p.MCPTokenMaxDays.Effective,
+		Methods: normalizeMCPAuthMethods(p.MCPAuthMethods.Effective), OU: sub.EffectiveOU}, nil
 }
 
 var (

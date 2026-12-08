@@ -152,10 +152,10 @@ func TestMCPClampedTokensAreNotLiveAnywhere(t *testing.T) {
 		// Every token is 40 days old; a 30-day bound ends them all, though none has reached its expires_at.
 		mustExec(t, e.s.st, `UPDATE account_tokens SET created_at=? WHERE username='alice'`, mcpInstant(time.Now().Add(-40*24*time.Hour)))
 		e.setUnit(mcpLevelRead, 30)
-		if n, err := e.s.st.CountLiveAccountTokens("alice", time.Now(), 30); err != nil || n != 0 {
+		if n, err := e.s.st.CountLiveAccountTokens("alice", time.Now(), 30, mcpAuthBoth); err != nil || n != 0 {
 			t.Fatalf("live count under the bound = %d, %v, want 0", n, err)
 		}
-		if n, _ := e.s.st.CountLiveAccountTokens("alice", time.Now(), 0); n != mcpLiveTokensMax {
+		if n, _ := e.s.st.CountLiveAccountTokens("alice", time.Now(), 0, mcpAuthBoth); n != mcpLiveTokensMax {
 			t.Fatalf("live count with no bound = %d, want %d", n, mcpLiveTokensMax)
 		}
 		wantCode(t, e.create("alice", `{"name":"fresh","level":"read","days":5}`), 200, "")
@@ -197,7 +197,7 @@ func TestMCPCreationClampSparesOAuthCredentials(t *testing.T) {
 		if st := list[0].(map[string]any)["status"]; st != "active" {
 			t.Fatalf("an oauth credential's status = %v, want active", st)
 		}
-		if n, _ := e.s.st.CountLiveAccountTokens("alice", time.Now(), 30); n != 1 {
+		if n, _ := e.s.st.CountLiveAccountTokens("alice", time.Now(), 30, mcpAuthBoth); n != 1 {
 			t.Fatalf("an oauth credential is live, count = %d", n)
 		}
 		active := decodeMap(t, e.do("admin", "GET", "/api/admin/mcp/tokens?active=1", ""))

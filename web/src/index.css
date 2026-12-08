@@ -3658,6 +3658,8 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
   transition: border-color 0.2s, background-color 0.2s, color 0.2s;
 }
 .rp-connect-chip:hover { border-color: var(--ant-color-primary-hover); color: var(--ant-color-primary-hover); }
+/* An assistant the unit's sign-in methods leave no way to connect: still choosable, so the reason can be read. */
+.rp-connect-chip--off { border-style: dashed; color: var(--ant-color-text-secondary); }
 .rp-connect-chip:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
 .rp-connect-chip--on,
 .rp-connect-chip--on:hover { border-color: var(--ant-color-primary); background: var(--ant-color-primary-bg); color: var(--ant-color-text); font-weight: 600; box-shadow: 0 0 0 1px var(--ant-color-primary); }

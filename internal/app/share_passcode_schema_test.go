@@ -12,7 +12,7 @@ func TestSharePasscodeStepDeclaresExactlyTheApprovedShape(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	steps := st.migrations()
-	if prev := steps[len(steps)-2]; prev.id != "0028" {
+	if prev := steps[len(steps)-3]; prev.id != "0028" {
 		t.Fatalf("the share passcode step must precede the OAuth step in the list, got %s", prev.id)
 	}
 	m := migration0028()
@@ -103,7 +103,7 @@ func TestSharePasscodeStepAppliesOnAStoreThatAlreadyHasLinks(t *testing.T) {
 func TestSharePasscodeBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
-	dump := withoutSections(t, dumpOf(t, src), nil, []string{"0028", "0029"})
+	dump := withoutSections(t, dumpOf(t, src), nil, []string{"0028", "0029", "0030"})
 	dump = withoutColumn(t, dump, "shares", "passcode_sealed")
 	if bytes.Contains(dump, []byte("passcode_sealed")) || bytes.Contains(dump, []byte(`"0028"`)) {
 		t.Fatal("fixture still describes step 0028")

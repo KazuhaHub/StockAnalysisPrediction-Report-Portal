@@ -150,7 +150,7 @@ var errOAuthGrantEnded = errors.New("oauth: the grant has ended")
 // same client is revoked (a new approval replaces the old one), the live-credential cap is enforced, and
 // the access row and its first refresh token are inserted together. It returns the new grant's id and the
 // ids it replaced.
-func (s *Store) CreateOAuthGrant(t AccountToken, accessHash, refreshHash, refreshExpires string, now time.Time, max, maxDays int) (int64, []int64, error) {
+func (s *Store) CreateOAuthGrant(t AccountToken, accessHash, refreshHash, refreshExpires string, now time.Time, max, maxDays int, methods string) (int64, []int64, error) {
 	if !validShareTokenHash(accessHash) || !validShareTokenHash(refreshHash) {
 		return 0, nil, errors.New("oauth grant: the hashes must be hex SHA-256")
 	}
@@ -182,7 +182,7 @@ func (s *Store) CreateOAuthGrant(t AccountToken, accessHash, refreshHash, refres
 			}
 		}
 		var n int
-		live, liveArgs := mcpLiveSQL("", now, maxDays)
+		live, liveArgs := mcpLiveSQL("", now, maxDays, methods)
 		if err := e.queryRow(`SELECT COUNT(*) FROM account_tokens WHERE username=? AND `+live,
 			append([]any{t.Username}, liveArgs...)...).Scan(&n); err != nil {
 			return err

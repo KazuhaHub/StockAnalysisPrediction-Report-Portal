@@ -43,6 +43,8 @@ export default function OAuthConsentPage() {
   const [info, setInfo] = useState<OAuthRequestInfo | null>(null)
   const [error, setError] = useState('')
   const [gone, setGone] = useState(false)
+  // The unit does not allow OAuth: the page says so instead of offering an approval the server would refuse.
+  const [methodOff, setMethodOff] = useState(false)
   const [loading, setLoading] = useState(!!request)
   const [level, setLevel] = useState<McpTokenLevel | ''>('')
   const [busy, setBusy] = useState(false)
@@ -61,6 +63,7 @@ export default function OAuthConsentPage() {
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0
       if (status === 410) { setGone(true); setLoading(false); return }
+      if (e instanceof ApiError && e.code === 'mcp_oauth_method_off') { setMethodOff(true); setLoading(false); return }
       const text = failure(e)
       if (text !== null) { setError(text); setLoading(false) }
     }
@@ -108,10 +111,20 @@ export default function OAuthConsentPage() {
   }, [info, decide])
 
   if (!request) {
+    const known = errorCode === 'invalid_client' || errorCode === 'invalid_redirect'
     return (
       <Shell>
         <Result status="warning" title={t(errorCode ? 'oauth.consent.errTitle' : 'oauth.consent.noRequest')}
-          subTitle={errorCode ? t(`oauth.consent.err.${errorCode === 'invalid_client' || errorCode === 'invalid_redirect' ? errorCode : 'other'}`) : undefined} />
+          subTitle={errorCode ? t(`oauth.consent.err.${known ? errorCode : 'other'}`) : undefined} />
+      </Shell>
+    )
+  }
+  if (methodOff) {
+    // The app is still waiting for an answer: the button sends it the refusal, as Deny does.
+    return (
+      <Shell>
+        <Result status="warning" title={t('oauth.consent.errTitle')} subTitle={t('oauth.consent.err.oauth_not_allowed')}
+          extra={<Button type="primary" loading={busy || leaving} onClick={() => void decide(false, '', '')}>{t('oauth.consent.backToApp')}</Button>} />
       </Shell>
     )
   }

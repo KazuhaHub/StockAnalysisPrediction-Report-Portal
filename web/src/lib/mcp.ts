@@ -12,7 +12,7 @@ import type { Translate } from './translate'
 export const mcpEndpoint = (publicUrl?: string, path = '/mcp'): string => `${(publicUrl || window.location.origin).replace(/\/+$/, '')}${path}`
 
 export const mcpStatusTone = (status: McpTokenStatus): StatusTone =>
-  status === 'active' ? 'success' : status === 'expired' ? 'warning' : 'neutral'
+  status === 'active' ? 'success' : status === 'expired' || status === 'suspended' ? 'warning' : 'neutral'
 
 /**
  * The words for a refused MCP request. The server's refusal carries the numbers a sentence needs

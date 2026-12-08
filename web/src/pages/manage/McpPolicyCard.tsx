@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Alert, App, Card, Checkbox, Select, Space, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
-import { MCP_DAYS_CEILING, MCP_LEVELS, MCP_NO_LIMIT, mcpRank, type McpLevel, type McpPolicyEntry, type McpPolicyList, type McpPolicyPatch, type McpPolicyResult, type McpPolicySaved } from '../../api/mcp'
+import { MCP_AUTH_METHODS, MCP_DAYS_CEILING, MCP_LEVELS, MCP_NO_LIMIT, mcpRank, methodAllows, type McpAuthMethods, type McpAuthMethodsChoice, type McpLevel, type McpPolicyEntry, type McpPolicyList, type McpPolicyPatch, type McpPolicyResult, type McpPolicySaved } from '../../api/mcp'
 import CompactNumberInput from '../../components/CompactNumberInput'
 import LoadGate from '../../components/LoadGate'
 import { settleOnAnswer, type LoadOpts } from '../../lib/loadFailure'
@@ -13,7 +13,7 @@ import InheritField from './InheritField'
 import SettingsSaveBar from './SettingsSaveBar'
 
 // One unit's MCP policy (ADR 0050, "OU policy"): whether its members may use MCP and at what level, and the
-// longest lifetime they may give a token. Each setting inherits from the parent unit or is set here, as in
+// longest lifetime they may give a token, and which sign-in methods assistants may use (personal tokens, OAuth or both). Each setting inherits from the parent unit or is set here, as in
 // every other unit policy; the Default unit is the root and sets both. A save changes nothing about existing
 // tokens: a narrower level applies to them on their next call, and raising it again restores them.
 
@@ -22,7 +22,13 @@ interface Draft {
   access: McpLevel
   daysInherit: boolean
   days: number
+  methodsInherit: boolean
+  /** '' is an unreadable stored value the admin has not replaced: nothing is sent for it. */
+  methods: McpAuthMethodsChoice | ''
 }
+
+/** A stored value that is not one of the three choices (the server reads it as none) stays unchosen until the admin picks one. */
+const choiceOf = (m: McpAuthMethods): McpAuthMethodsChoice | '' => (m === 'none' ? '' : m)
 
 const draftOf = (e: McpPolicyEntry): Draft => ({
   // The Default unit is the root of inheritance: whatever the server sent, it has nothing to inherit from.
@@ -30,6 +36,8 @@ const draftOf = (e: McpPolicyEntry): Draft => ({
   access: e.access.effective,
   daysInherit: !e.is_default && e.token_max_days.own === null,
   days: e.token_max_days.effective,
+  methodsInherit: !e.is_default && e.auth_methods.own === null,
+  methods: choiceOf(e.auth_methods.effective),
 })
 
 /** What the draft changes, in the tri-state body the server takes: absent = unchanged, null = inherit. */
@@ -39,6 +47,9 @@ export function mcpPolicyPatch(e: McpPolicyEntry, d: Draft): McpPolicyPatch {
   if (access !== e.access.own) patch.access = access
   const days = d.daysInherit ? null : d.days
   if (days !== e.token_max_days.own) patch.token_max_days = days
+  // Only a field the admin changed is sent: an unreadable value left alone is not replaced by a choice they never made.
+  const methods = d.methodsInherit ? null : d.methods
+  if (methods !== '' && methods !== e.auth_methods.own) patch.auth_methods = methods
   return patch
 }
 
@@ -65,13 +76,13 @@ export default function McpPolicyCard({ ou }: { ou: number }) {
   const entry = data?.groups.find((g) => g.id === ou)
   // A unit the server could not resolve comes with zero values and available:false. Editing those would save a
   // guess over a real policy, so the card says it cannot show it and offers to try again.
-  const usable = !!entry && entry.access.available && entry.token_max_days.available
+  const usable = !!entry && entry.access.available && entry.token_max_days.available && entry.auth_methods.available
   return (
     <Card size="small" title={t('mcp.policy.title')}>
       <LoadGate loading={loading} error={error || (data && !usable ? t('mcp.policy.unavailable') : '')} onRetry={load} minHeight={120}>
         {entry && data && usable && (
           // A fresh draft whenever the server's answer for this unit changes.
-          <Editor key={`${entry.id}:${JSON.stringify([entry.access.own, entry.token_max_days.own, entry.access.effective, entry.token_max_days.effective])}`}
+          <Editor key={`${entry.id}:${JSON.stringify([entry.access.own, entry.token_max_days.own, entry.auth_methods.own, entry.access.effective, entry.token_max_days.effective, entry.auth_methods.effective])}`}
             entry={entry} entries={data.groups} ceiling={data.ceiling_days || MCP_DAYS_CEILING}
             onSaved={() => { void load({ quiet: true }) }} />
         )}
@@ -97,6 +108,10 @@ function Editor({ entry, entries, ceiling, onSaved }: {
   const from = (id: number) => (id === 0 ? t('ou.systemDefault') : (entries.find((g) => g.id === id)?.name ?? String(id)))
   const inAccess = inheritedOf(entry.access, parent?.access)
   const inDays = inheritedOf(entry.token_max_days, parent?.token_max_days)
+  const inMethods = inheritedOf(entry.auth_methods, parent?.auth_methods)
+  const effectiveMethods: McpAuthMethods = draft.methodsInherit ? inMethods.value : (draft.methods || entry.auth_methods.effective)
+  // A method this save turns off suspends the credentials that use it, which is worth saying while some are live.
+  const methodDropped = (['token', 'oauth'] as const).some((w) => methodAllows(entry.auth_methods.effective, w) && !methodAllows(effectiveMethods, w))
   const effectiveAccess = draft.accessInherit ? inAccess.value : draft.access
   const effectiveDays = draft.daysInherit ? inDays.value : draft.days
   const narrowing = mcpRank(effectiveAccess) < mcpRank(entry.access.effective) && entry.live_tokens > 0
@@ -154,8 +169,28 @@ function Editor({ entry, entries, ceiling, onSaved }: {
           </Checkbox>
         </Space>
       </InheritField>
+      <InheritField
+        label={t('mcp.policy.authMethods')}
+        hint={t('mcp.policy.authMethodsHint')}
+        from={from(inMethods.source)}
+        inherited={t(`mcp.authMethods.${inMethods.value}`)}
+        inheriting={draft.methodsInherit}
+        onInheritingChange={(v) => setDraft((d) => ({ ...d, methodsInherit: v }))}
+        canInherit={!entry.is_default}
+      >
+        <Select
+          aria-label={t('mcp.policy.authMethods')}
+          style={{ minWidth: 200 }}
+          value={draft.methods || undefined}
+          placeholder={t('mcp.policy.authMethodsUnreadable')}
+          onChange={(v: McpAuthMethodsChoice) => setDraft((d) => ({ ...d, methods: v }))}
+          options={MCP_AUTH_METHODS.map((m) => ({ value: m, label: t(`mcp.authMethods.${m}`) }))}
+        />
+      </InheritField>
+      {entry.auth_methods.effective === 'none' && <Alert type="warning" showIcon title={t('mcp.policy.authMethodsUnreadableWarn')} />}
       {effectiveDays === MCP_NO_LIMIT && <Alert type="warning" showIcon title={t('mcp.policy.noLimitWarn')} />}
       {narrowing && <Alert type="info" showIcon title={t('mcp.policy.narrowing')} />}
+      {methodDropped && entry.live_tokens > 0 && <Alert type="info" showIcon title={t('mcp.policy.methodsNarrowing')} />}
       <SettingsSaveBar dirty={dirty} saving={busy} onSave={() => void save()} onDiscard={() => setDraft(JSON.parse(baseline))} />
     </Space>
   )

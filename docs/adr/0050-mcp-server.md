@@ -594,3 +594,53 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
   level above `off`). The SPA shows MCP UI to an account only when it is true; the administrator's MCP console
   and policy cards stay visible. The account-facing page is `/connect`, reached from the workbench tile in the
   top-bar launcher, and holds the address, a per-client guide, and token create, list and revoke.
+
+## Amendment: sign-in methods per unit (owner decision 2026-12-07)
+
+An organizational unit chooses which ways in its members' assistants may use: a personal token, OAuth, or both.
+
+- **Storage.** Migration step `0030` adds one nullable column, `user_groups.mcp_auth_methods TEXT`, with the
+  values `token`, `oauth` and `both`. NULL inherits from the parent. Like the other MCP columns it is read
+  strictly (`ouMCPAuthMethods`): a stored value outside the set reads as `none`, which allows neither method,
+  so a damaged column fails closed instead of inheriting something broader. The Default OU's NULL is filled
+  with `both` at boot and on restore by `ensureDefaultMCPPolicy`, so applying the step changes nobody's access
+  and an older dump restores as is. The setting resolves through `ou_policy.go` like `mcp_access`: the nearest
+  explicit value, not sticky (a sub-unit may allow a method its parent does not).
+- **Turning a method off deletes nothing, and pauses no clock.** Existing credentials of that method are
+  refused at use time, judged by the account's current unit, and work again if the method is turned back on,
+  provided they have not expired or gone idle meanwhile: a personal token keeps ageing toward its expiry, and
+  an OAuth grant's idle window keeps running, so a grant left suspended past that window is refused at the next
+  refresh and removed by the retention sweep like any idle grant. This matches mainstream practice and keeps
+  one rule for time. The `/mcp` endpoint
+  answers a refused credential with the same 401 `invalid_token` as an unknown token and says nothing about
+  why. The policy is the one already resolved per request, so the check costs nothing extra.
+- **Creation.** `POST /api/me/mcp/tokens` answers 403 `mcp_token_method_off` when the unit does not allow
+  personal tokens (after `mcp_off`, so a unit with MCP off still reports that). For OAuth, `GET /oauth/authorize`
+  sends every request, signed in or not, to the consent page as usual: nothing is redirected to the client before
+  a person chooses, and nobody who is not signed in learns anything about any unit's policy. The sign-in-gated page's request
+  endpoint answers 403 `mcp_oauth_method_off`; the page explains why and offers a "Return to the app" button,
+  which sends `access_denied` back to the client through the ordinary Deny decision. (An immediate
+  `access_denied` redirect from the authorize endpoint was tried and dropped: it broke the rule that no
+  redirect reaches the client before a person chooses, told any client the visitor's sign-in state and unit
+  policy, and needed its own rate limiting.) The token endpoint refuses both the code exchange and a refresh with
+  `invalid_grant`; a refused refresh does not rotate or spend the refresh token, so re-enabling resumes the
+  chain while it is still inside its idle window.
+- **Status and counts.** A credential whose method is off still exists and is listed, with the status
+  `suspended` (`StatusFor`). It is not live: the 20-credential cap (`mcpLiveSQL`), the per-unit live count and
+  the administrator's active filter (`mcpSuspendedSQL`, the cross-unit twin) leave it out. Suspension is not
+  retention: it is never a reason to purge, and it is separate from the lifetime clamp (`mcpClampedSQL`),
+  which the cleanup loop does use. An account whose unit the policy snapshot does not know is treated as
+  suspended too, as the endpoint refuses it. Because suspended credentials are not live, toggling the methods
+  token, then oauth, then both can leave an account with more than 20 live credentials (up to 40); this is the
+  same effect as raising a lifetime limit, which also makes ended-looking credentials live again, and is
+  accepted.
+- **Admin API and audit.** The policy JSON (`/api/me/mcp/tokens`, the administrator's per-account view, the
+  per-unit entries) carries `auth_methods`. `PUT /api/admin/mcp/policy/{ou}` accepts `auth_methods` as
+  `"token"`, `"oauth"`, `"both"` or null for inherit (refused for the Default OU with
+  `default_cannot_inherit`; any other value is `mcp_auth_methods_value`; `none` is not an input). A change is
+  audited like the other fields, as `group.change` with `field: "mcp_auth_methods"`, `from`, `to` and the
+  number of descendant units whose effective value changed.
+- **Connect page.** With tokens off the page hides the token switch and the create button, and marks
+  token-only assistants unavailable with the reason; with OAuth off it opens the token path directly for an
+  assistant that has one and marks OAuth-only assistants unavailable. Suspended credentials stay in the list
+  with their status and can still be revoked.
