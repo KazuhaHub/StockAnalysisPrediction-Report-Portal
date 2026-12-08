@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import en from '../locales/en-US.json'
 import zhCN from '../locales/zh-CN.json'
 import zhTW from '../locales/zh-TW.json'
-import { MCP_CLIENTS, TOKEN_PLACEHOLDER, clientHasOAuth, clientHasToken, clientKeys, clientPaths, clientsOf, mcpClientById } from './mcpClients'
+import { MCP_CLIENTS, TOKEN_PLACEHOLDER, clientHasOAuth, clientHasToken, clientKeys, clientPaths, clientsOf, mcpClientById, tokenSnippets } from './mcpClients'
 import { methodAllows } from '../api/mcp'
 
 const URL = 'https://portal.example.com/mcp'
@@ -52,9 +52,10 @@ describe('MCP client definitions', () => {
         expect(text, c.id).not.toMatch(/Bearer|rpm_/)
       }
       if (c.tokenSnippet) {
-        const text = c.tokenSnippet(URL, TOKEN).text
-        expect(text, c.id).toContain(TOKEN)
-        expect(text, c.id).toMatch(/[Bb]earer/)
+        // A client may split its token configuration into several blocks (Codex: the shell export and the TOML).
+        const all = tokenSnippets(c, URL, TOKEN).map((x) => x.text).join('\n')
+        expect(c.tokenSnippet(URL, TOKEN).text, c.id).toContain(TOKEN)
+        expect(all, c.id).toMatch(/[Bb]earer/)
         expect(c.tokenSnippet(URL, TOKEN_PLACEHOLDER).text, c.id).toContain(TOKEN_PLACEHOLDER)
       }
     }
@@ -190,7 +191,7 @@ describe('the expanded assistant list', () => {
     expect(auth).toMatchObject({
       gemini: 'oauth', mistral: 'both', perplexity: 'oauth', chatbox: 'oauth', msty: 'both', openwebui: 'both', lmstudio: 'token', anythingllm: 'token',
       cursor: 'both', windsurf: 'both', jetbrains: 'oauth', zed: 'both', roo: 'token', kilo: 'both', kiro: 'both', warp: 'both', opencode: 'both',
-      goose: 'oauth', visualstudio: 'oauth', androidstudio: 'token', 'copilot-cli': 'oauth', 'other-chat': 'both', 'other-dev': 'both',
+      goose: 'oauth', visualstudio: 'oauth', androidstudio: 'both', 'copilot-cli': 'oauth', 'other-chat': 'both', 'other-dev': 'both',
     })
   })
 
@@ -218,6 +219,7 @@ describe('the expanded assistant list', () => {
     expect(cfg('opencode').mcp.servers['report-portal']).toEqual({ type: 'remote', url: URL })
     expect(cfg('opencode', true).mcp.servers['report-portal']).toEqual({ type: 'remote', url: URL, oauth: false, headers: H })
     expect(cfg('visualstudio').servers['report-portal']).toEqual({ url: URL })
+    expect(cfg('androidstudio').mcpServers['report-portal']).toEqual({ httpUrl: URL })
     expect(cfg('androidstudio', true).mcpServers['report-portal']).toEqual({ httpUrl: URL, headers: H })
     expect(cfg('lmstudio', true).mcpServers['report-portal']).toEqual({ url: URL, headers: H })
     expect(cfg('anythingllm', true).mcpServers['report-portal']).toEqual({ type: 'streamable', url: URL, headers: H })
@@ -243,12 +245,52 @@ describe('the expanded assistant list', () => {
     expect(avail('lmstudio', 'token')).toBe(true)
     expect(avail('anythingllm', 'oauth')).toBe(false)
     expect(avail('roo', 'oauth')).toBe(false)
-    expect(avail('androidstudio', 'oauth')).toBe(false)
+    expect(avail('androidstudio', 'oauth')).toBe(true)
+    expect(avail('androidstudio', 'token')).toBe(true)
     expect(avail('chatbox', 'token')).toBe(false)
     expect(avail('chatbox', 'oauth')).toBe(true)
     expect(avail('gemini', 'token')).toBe(false)
     expect(avail('goose', 'token')).toBe(false)
     expect(avail('other-chat', 'token')).toBe(true)
     expect(avail('other-dev', 'oauth')).toBe(true)
+  })
+})
+
+describe('client guide details', () => {
+  it('labels the Codex shell export and its TOML configuration separately', () => {
+    const codex = mcpClientById('codex')!
+    const [first, ...rest] = tokenSnippets(codex, URL, TOKEN)
+    expect(first.kind).toBe('shell')
+    expect(first.text).toContain(`export REPORT_PORTAL_TOKEN="${TOKEN}"`)
+    expect(first.text).not.toContain('[mcp_servers')
+    expect(rest).toHaveLength(1)
+    expect(rest[0].kind).toBe('toml')
+    expect(rest[0].text).toContain('[mcp_servers.report-portal]')
+    expect(rest[0].text).toContain(`url = "${URL}"`)
+    expect(rest[0].text).not.toContain('export ')
+    expect(rest[0].text).not.toContain(TOKEN)
+  })
+
+  it('offers VS Code the token path only, as its documentation does not describe OAuth for remote servers', () => {
+    expect(mcpClientById('vscode')!.auth).toBe('token')
+  })
+
+  it('names the project file of Kilo Code as its documentation does', () => {
+    for (const bundle of [en, zhCN, zhTW] as Record<string, string>[]) {
+      const s1 = bundle['connect.client.kilo.s1']
+      expect(s1).toContain('.kilo/kilo.jsonc')
+      expect(s1).not.toContain('kilo.json ')
+      expect(s1).not.toMatch(/kilo\.json[^c]/)
+    }
+  })
+
+  it('writes the new Traditional Chinese strings with corner-bracket quotes and Taiwan wording', () => {
+    const tw = zhTW as Record<string, string>
+    for (const [k, v] of Object.entries(tw)) {
+      if (!/^connect\.client\.(gemini|mistral|perplexity|chatbox|msty|openwebui|lmstudio|anythingllm|cursor|windsurf|jetbrains|zed|roo|kilo|kiro|warp|opencode|goose|visualstudio|androidstudio|copilot-cli|other)\./.test(k)) continue
+      expect(v, k).not.toMatch(/[“”]/)
+      expect(v, k).not.toMatch(/点击|登录|设置|服务器|默认|信息/)
+      expect(v, k).not.toMatch(/點擊|登錄/)
+    }
   })
 })

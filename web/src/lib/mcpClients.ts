@@ -57,6 +57,8 @@ export interface McpClient {
   oauthSnippet?: (url: string) => McpSnippet
   /** What to paste for the token path; the token is filled in once one has been created. */
   tokenSnippet?: (url: string, token: string) => McpSnippet
+  /** Further blocks of the token path, shown after `tokenSnippet` (a configuration that needs a second file). */
+  tokenSnippetMore?: (url: string, token: string) => McpSnippet[]
   /** The vendor documentation this entry was checked against. */
   docUrl: string
   /** Further pages the guide relies on (a client that borrows another product's configuration format). */
@@ -276,10 +278,11 @@ export const MCP_CLIENTS: McpClient[] = [
     auth: 'both',
     steps: keys('codex', 2),
     oauthSnippet: (url) => shell(`codex mcp add ${SERVER} --url ${url}\ncodex mcp login ${SERVER}`),
-    tokenSnippet: (url, token) => ({
-      kind: 'toml',
-      text: `# ~/.codex/config.toml\n[mcp_servers.${SERVER}]\nurl = "${url}"\nbearer_token_env_var = "REPORT_PORTAL_TOKEN"\n\n# in your shell profile\nexport REPORT_PORTAL_TOKEN="${token}"`,
-    }),
+    // Two blocks, each in its own language: the token is exported in the shell, the config names the variable.
+    tokenSnippet: (_url, token) => shell(`# in your shell profile\nexport REPORT_PORTAL_TOKEN="${token}"`),
+    tokenSnippetMore: (url) => [
+      { kind: 'toml', text: `# ~/.codex/config.toml\n[mcp_servers.${SERVER}]\nurl = "${url}"\nbearer_token_env_var = "REPORT_PORTAL_TOKEN"` },
+    ],
     docUrl: 'https://learn.chatgpt.com/docs/extend/mcp',
   },
   {
@@ -479,10 +482,12 @@ export const MCP_CLIENTS: McpClient[] = [
     name: 'Android Studio (Gemini)',
     group: 'dev',
     tier: 'more',
-    // Its OAuth support is partial and fails with some servers, so the header path is the one offered.
-    auth: 'token',
+    // It documents an OAuth sign-in that fails with some servers, so the header path stays as the fallback.
+    auth: 'both',
     steps: keys('androidstudio', 3),
     notes: note('androidstudio', 'oauthNote'),
+    tokenSteps: keys('androidstudio', 2, 't'),
+    oauthSnippet: (url) => servers({ httpUrl: url }),
     tokenSnippet: (url, token) => servers({ httpUrl: url, ...hdr(token) }),
     docUrl: 'https://developer.android.com/studio/gemini/add-mcp-server',
   },
@@ -518,6 +523,10 @@ export const MCP_CLIENTS: McpClient[] = [
 /** A group's clients in display order, optionally only one tier of it. */
 export const clientsOf = (group: McpClientGroup, tier?: McpClientTier): McpClient[] =>
   MCP_CLIENTS.filter((c) => c.group === group && (!tier || c.tier === tier))
+
+/** Every block of a client's token path, in the order to paste them. */
+export const tokenSnippets = (c: McpClient, url: string, token: string): McpSnippet[] =>
+  c.tokenSnippet ? [c.tokenSnippet(url, token), ...(c.tokenSnippetMore?.(url, token) ?? [])] : []
 
 /** The name to show: the translated one for an entry that is not a product, otherwise the product name. */
 export const clientName = (c: McpClient, t: (key: string) => string): string => (c.nameKey ? t(c.nameKey) : c.name)
