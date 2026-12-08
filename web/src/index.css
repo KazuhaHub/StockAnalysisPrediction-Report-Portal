@@ -3740,3 +3740,22 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 @media (prefers-reduced-motion: reduce) {
   .rp-connect-chip { transition: none; }
 }
+
+/* A run's inputs (RunInputs): one labelled value per field, line breaks kept, first lines shown until expanded. */
+.rp-run-inputs { display: grid; gap: 8px; }
+.rp-run-inputs__row { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; align-items: start; }
+.rp-run-inputs__cell { min-width: 0; }
+.rp-run-inputs__value {
+  font-family: var(--ant-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rp-run-inputs__value--clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.rp-run-inputs__toggle.ant-btn { padding: 0; height: auto; }
+@media (max-width: 575px) { .rp-run-inputs__row { grid-template-columns: minmax(0, 1fr); } }

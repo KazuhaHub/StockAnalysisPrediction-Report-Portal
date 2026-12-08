@@ -309,3 +309,81 @@ describe('footer', () => {
     expect(onOpen).toHaveBeenCalled()
   })
 })
+
+describe('run details shown in place', () => {
+  const ids = { run_id: 'run-0123456789abcdef', conversation_id: 'conv-0123456789abcdef', task_id: 'task-0123456789abcdef' }
+  const manyLines = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n')
+
+  it('has no Details button and no modal on a single run', async () => {
+    mount()
+    await screen.findByText('Deep Research')
+    expect(screen.queryByRole('button', { name: 'queue.itemDetails' })).toBeNull()
+    expect(document.querySelector('.ant-modal')).toBeNull()
+  })
+
+  it('keeps technical details collapsed until opened, then shows attempts and the three ids through LongId', async () => {
+    store.detail = detail({}, [item({ attempts: 3, ...ids })])
+    mount()
+    await screen.findByText('Deep Research')
+    expect(screen.getByText('queue.detail.technical')).toBeTruthy()
+    expect(screen.queryByText('queue.attempts')).toBeNull()
+    expect(document.querySelector('.rp-id')).toBeNull()
+    fireEvent.click(screen.getByText('queue.detail.technical'))
+    expect(await screen.findByText('queue.attempts')).toBeTruthy()
+    expect(screen.getByText('3')).toBeTruthy()
+    for (const k of ['run_id', 'conversation_id', 'task_id']) expect(screen.getByText(k)).toBeTruthy()
+    const shown = Array.from(document.querySelectorAll('.rp-id .rp-id__value')).map((n) => n.getAttribute('title'))
+    expect(shown).toEqual([ids.run_id, ids.conversation_id, ids.task_id])
+  })
+
+  it('does not repeat the row index in a single run', async () => {
+    store.detail = detail({}, [item({ row_index: 0 })])
+    mount()
+    await screen.findByText('Deep Research')
+    expect(screen.queryByText('batch.col.row')).toBeNull()
+    fireEvent.click(screen.getByText('queue.detail.technical'))
+    await screen.findByText('queue.attempts')
+    expect(screen.queryByText('batch.col.row')).toBeNull()
+  })
+
+  it('labels the inputs and lets a long one expand in place', async () => {
+    store.detail = detail({}, [item({ inputs: JSON.stringify({ query: manyLines }) })])
+    mount()
+    expect(await screen.findByText('batch.col.inputs')).toBeTruthy()
+    const toggle = await screen.findByRole('button', { name: 'queue.detail.showAll' })
+    expect(document.querySelector('.rp-run-inputs__value--clamped')).not.toBeNull()
+    fireEvent.click(toggle)
+    expect(document.querySelector('.rp-run-inputs__value--clamped')).toBeNull()
+    expect(screen.getByRole('button', { name: 'queue.detail.showLess' })).toBeTruthy()
+    expect(document.querySelector('.ant-modal')).toBeNull()
+  })
+
+  it('offers no expand toggle for a short input', async () => {
+    mount()
+    await screen.findByText('002432')
+    expect(screen.queryByRole('button', { name: 'queue.detail.showAll' })).toBeNull()
+  })
+
+  it('makes batch rows expandable with the same content and no info button or modal', async () => {
+    store.detail = detail({ total: 2 }, [
+      item({ attempts: 2, error: 'row blew up', ...ids }),
+      item({ id: 71, row_index: 1, inputs: JSON.stringify({ query: manyLines }) }),
+    ])
+    mount()
+    await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
+    expect(screen.queryByRole('button', { name: 'queue.itemDetails' })).toBeNull()
+    const toggles = document.querySelectorAll('.ant-table-row-expand-icon')
+    expect(toggles.length).toBe(2)
+    fireEvent.click(toggles[0])
+    const row = await waitFor(() => {
+      const r = document.querySelector('.ant-table-expanded-row') as HTMLElement | null
+      if (!r) throw new Error('not expanded')
+      return r
+    })
+    expect(within(row).getByText('queue.attempts')).toBeTruthy()
+    expect(row.querySelectorAll('.rp-id').length).toBe(3)
+    expect(within(row).getByText('row blew up')).toBeTruthy()
+    expect(within(row).getByText('batch.col.inputs')).toBeTruthy()
+    expect(document.querySelector('.ant-modal')).toBeNull()
+  })
+})
