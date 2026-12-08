@@ -16,6 +16,7 @@ import {
   clientName,
   clientPaths,
   clientsOf,
+  tokenSnippets,
   clientUnavailableKey,
   type McpClient,
   type McpClientGroup,
@@ -125,7 +126,9 @@ function PickerGroup({ group, label, selected, methods, onSelect }: { group: Mcp
   const end = clientsOf(group, 'end')
   const [open, setOpen] = useState(() => more.some((c) => c.id === selected))
   // The chips a reader can reach now, in the order they appear: arrow keys move through exactly these.
-  const visible = [...featured, ...(open ? more : []), ...end]
+  // Folded, the chosen hidden chip stays after the featured ones, so one chip is always checked.
+  const chosenHidden = open ? undefined : more.find((c) => c.id === selected)
+  const visible = [...featured, ...(open ? more : chosenHidden ? [chosenHidden] : []), ...end]
   const ids = visible.map((c) => c.id)
   const stop = ids.includes(selected) ? selected : ids[0]
   const onKey = (e: KeyboardEvent, i: number) => {
@@ -156,21 +159,25 @@ function PickerGroup({ group, label, selected, methods, onSelect }: { group: Mcp
       ><ClientIcon id={c.id} />{clientName(c, t)}</button>
     )
   }
+  const panelId = `rp-connect-more-${group}`
   return (
     <div className="rp-connect-picker__group">
       <Typography.Text type="secondary" className="rp-connect-picker__label">{label}</Typography.Text>
-      <div className="rp-connect-chips" role="radiogroup" aria-label={label}>
-        {featured.map(chip)}
+      <div className="rp-connect-chipbar">
+        <div className="rp-connect-chips" role="radiogroup" aria-label={label}>
+          {featured.map(chip)}
+          {chosenHidden && chip(chosenHidden)}
+          <div className="rp-connect-more" id={panelId}>
+            <Expand open={open}><div className="rp-connect-chips">{more.map(chip)}</div></Expand>
+          </div>
+          {end.map(chip)}
+        </div>
         {more.length > 0 && (
-          <button type="button" className="rp-connect-more-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <button type="button" className="rp-connect-more-toggle" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((v) => !v)}>
             {open ? t('connect.less') : t('connect.more', { count: more.length })}
             {open ? <UpOutlined /> : <DownOutlined />}
           </button>
         )}
-        <div className="rp-connect-more">
-          <Expand open={open}><div className="rp-connect-chips">{more.map(chip)}</div></Expand>
-        </div>
-        {end.map(chip)}
       </div>
     </div>
   )
@@ -223,7 +230,7 @@ function Guide({ client, url, methods, onCreateToken }: { client: McpClient; url
       <div>
         <Button icon={<KeyOutlined />} onClick={onCreateToken}>{t('connect.tokenCreate')}</Button>
       </div>
-      {client.tokenSnippet && !tokenOnly && <SnippetBlock snippet={client.tokenSnippet(url, TOKEN_PLACEHOLDER)} withToken />}
+      {!tokenOnly && tokenSnippets(client, url, TOKEN_PLACEHOLDER).map((sn) => <SnippetBlock key={sn.text} snippet={sn} withToken />)}
       {client.tokenSnippet && <Typography.Text type="secondary">{t('connect.tokenFilled')}</Typography.Text>}
     </div>
   )
@@ -241,7 +248,7 @@ function Guide({ client, url, methods, onCreateToken }: { client: McpClient; url
       {tokenOnly && <Typography.Text type="secondary">{t(client.auth === 'token' ? 'connect.tokenOnly' : 'connect.oauthOff', { name })}</Typography.Text>}
       {ownSteps && <StepList keys={client.steps} url={url} />}
       {oauth && client.oauthSnippet && <SnippetBlock snippet={client.oauthSnippet(url)} />}
-      {tokenOnly && client.tokenSnippet && <SnippetBlock snippet={client.tokenSnippet(url, TOKEN_PLACEHOLDER)} />}
+      {tokenOnly && tokenSnippets(client, url, TOKEN_PLACEHOLDER).map((sn) => <SnippetBlock key={sn.text} snippet={sn} />)}
       {tokenOnly && tokenBody}
       {available && (client.notes ?? []).length > 0 && (
         <ul className="rp-connect-notes">

@@ -3657,6 +3657,7 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
   border-radius: 999px;
   transition: border-color 0.2s, background-color 0.2s, color 0.2s;
 }
+.rp-connect-chipbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; min-width: 0; }
 .rp-connect-more { flex: 0 0 100%; min-width: 0; }
 .rp-connect-more:empty { display: none; }
 .rp-connect-more .rp-connect-chips { padding-bottom: 2px; }

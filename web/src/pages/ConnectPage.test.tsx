@@ -22,7 +22,7 @@ const codeText = async () => {
 /** Shows the current query string, so a test can see what the address keeps. */
 function Where() { return <output data-testid="where">{useLocation().search}</output> }
 /** The "More" toggle of a group (0 chat apps, 1 developer tools). */
-const moreButton = (group: 0 | 1) => within(screen.getAllByRole('radiogroup')[group]).queryByRole('button', { name: /connect\.(more|less)/ })
+const moreButton = (group: 0 | 1) => within(screen.getAllByRole('radiogroup')[group].closest('.rp-connect-chipbar') as HTMLElement).queryByRole('button', { name: /connect\.(more|less)/ })
 const names = (group: 0 | 1) => within(screen.getAllByRole('radiogroup')[group]).getAllByRole('radio').map((r) => [...r.childNodes].filter((n) => !(n as Element).classList?.contains('rp-connect-icon')).map((n) => n.textContent).join(''))
 const mount = (at = '/connect') => render(<MemoryRouter initialEntries={[at]}><ConfigProvider theme={{ token: { motion: false } }}><App><ConnectPage /><Where /></App></ConfigProvider></MemoryRouter>)
 
@@ -334,6 +334,59 @@ describe('ConnectPage', () => {
       apiMock.get.mockResolvedValue({ ...list, policy: { ...list.policy, auth_methods: 'token' } })
       mount('/connect?client=chatbox')
       expect((await screen.findByRole('radio', { name: /Chatbox/ })).getAttribute('title')).toBe('connect.unavailable.oauthOff')
+    })
+
+    it('keeps the toggle outside the radio group, and points it at the panel it folds', async () => {
+      mount()
+      await screen.findByDisplayValue('https://portal.example.com/mcp')
+      for (const g of [0, 1] as const) {
+        const group = screen.getAllByRole('radiogroup')[g]
+        expect(within(group).queryByRole('button')).toBeNull()
+        const toggle = moreButton(g)!
+        const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
+        expect(panel).toBeTruthy()
+        expect(group.contains(panel)).toBe(true)
+      }
+    })
+
+    it('keeps the chosen hidden assistant visible and checked after the group is folded', async () => {
+      mount('/connect?client=kilo')
+      await screen.findByRole('radio', { name: /Kilo Code/ })
+      fireEvent.click(moreButton(1)!)
+      await waitFor(() => expect(names(1)).toHaveLength(8))
+      expect(names(1).slice(-2)).toEqual(['Kilo Code', 'connect.client.other.name'])
+      expect(screen.getByRole('radio', { name: /Kilo Code/ }).getAttribute('aria-checked')).toBe('true')
+      expect(screen.getByRole('radio', { name: /Kilo Code/ }).getAttribute('tabindex')).toBe('0')
+      expect(moreButton(1)!.textContent).toBe('connect.more:{"count":16}')
+    })
+
+    it('moves the arrow keys through the visible chips only, featured then unfolded then Other', async () => {
+      mount()
+      const trae = await screen.findByRole('radio', { name: /Trae/ })
+      // Folded: from the last featured chip the next one is Other, never a folded chip.
+      fireEvent.keyDown(trae, { key: 'ArrowRight' })
+      expect(document.activeElement?.textContent).toContain('connect.client.other.name')
+      expect(screen.getByTestId('where').textContent).toBe('?client=other-dev')
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' })
+      expect(document.activeElement?.textContent).toContain('Trae')
+      // Unfolded: the hidden chips sit between the featured ones and Other.
+      fireEvent.click(moreButton(1)!)
+      await waitFor(() => expect(names(1)).toHaveLength(23))
+      fireEvent.keyDown(screen.getByRole('radio', { name: /Trae/ }), { key: 'ArrowRight' })
+      expect(document.activeElement?.textContent).toContain('Cline')
+      fireEvent.keyDown(screen.getByRole('radio', { name: /GitHub Copilot CLI/ }), { key: 'ArrowRight' })
+      expect(document.activeElement?.textContent).toContain('connect.client.other.name')
+    })
+
+    it('has one tab stop per group, folded or not', async () => {
+      mount()
+      await screen.findByDisplayValue('https://portal.example.com/mcp')
+      const stops = (g: 0 | 1) => within(screen.getAllByRole('radiogroup')[g]).getAllByRole('radio').filter((r) => r.getAttribute('tabindex') === '0')
+      expect(stops(0)).toHaveLength(1)
+      expect(stops(1)).toHaveLength(1)
+      fireEvent.click(moreButton(1)!)
+      await waitFor(() => expect(names(1)).toHaveLength(23))
+      expect(stops(1)).toHaveLength(1)
     })
   })
 })
