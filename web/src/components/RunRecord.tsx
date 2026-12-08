@@ -52,7 +52,7 @@ function InputValue({ field, value }: { field: string; value: string }) {
       <div
         id={id}
         ref={box}
-        className={`rp-run-inputs__value${open ? '' : ' rp-run-inputs__value--clamped'}`}
+        className={`rp-run-inputs__value${open ? '' : ' rp-run-inputs__value--clamped'}${overflowing && !open ? ' rp-run-inputs__value--overflowing' : ''}`}
         style={{ ...style, ['--rp-clamp-lines' as string]: CLAMP_LINES }}
       >
         {value}

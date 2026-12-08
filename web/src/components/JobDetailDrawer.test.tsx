@@ -368,6 +368,7 @@ describe('run details shown in place', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     const value = document.querySelector('.rp-run-inputs__value') as HTMLElement
     expect(value.classList.contains('rp-run-inputs__value--clamped')).toBe(true)
+    expect(value.classList.contains('rp-run-inputs__value--overflowing')).toBe(true)
     expect(toggle.getAttribute('aria-controls')).toBe(value.id)
     expect(value.id).not.toBe('')
     fireEvent.click(toggle)
@@ -383,6 +384,8 @@ describe('run details shown in place', () => {
     mount()
     await screen.findByText('line 0', { exact: false })
     expect(screen.queryByRole('button', { name: /queue\.detail\.showAll/ })).toBeNull()
+    // Nothing is cut off, so nothing fades.
+    expect(document.querySelector('.rp-run-inputs__value--overflowing')).toBeNull()
   })
 
   it('offers no expand toggle for a short input', async () => {

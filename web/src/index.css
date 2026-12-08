@@ -2541,6 +2541,23 @@ body {
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column, > td[data-label='']:last-child:not([data-primary])) > td[data-primary] { padding-inline-end: 36px !important; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column):has(> td[data-label='']:last-child:not([data-primary])) > td[data-primary] { padding-inline-end: 100px !important; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row:hover > td { background: transparent !important; }
+/* An expanded row's detail belongs to the card above it: the card's border runs on around it. */
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(+ tr.ant-table-expanded-row) {
+  margin-bottom: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom-style: dashed;
+}
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-expanded-row {
+  display: block;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-top: 0;
+  border-radius: 0 0 var(--ant-border-radius-lg) var(--ant-border-radius-lg);
+  background: var(--ant-color-bg-container);
+}
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-expanded-row > td { padding: 0 !important; }
 .rp-card-table--cards .ant-table-tbody > tr:not(.ant-table-row) { display: block; }
 .rp-card-table--cards .ant-table-tbody > tr:not(.ant-table-row) > td { display: block; border: 0; }
 .rp-card-table--cards .ant-table-container,
@@ -3773,6 +3790,8 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
    the cut edge fades instead of ending in an ellipsis. */
 .rp-run-inputs__value--clamped {
   max-height: calc(var(--rp-clamp-lines, 4) * 1.5em);
+}
+.rp-run-inputs__value--clamped.rp-run-inputs__value--overflowing {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5em), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5em), transparent);
 }

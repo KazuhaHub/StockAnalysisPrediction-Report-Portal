@@ -28,4 +28,15 @@ describe('phone card row controls', () => {
   it('leaves the title room on the leading side for the chevron', () => {
     expect(css).toMatch(/:has\(> td\.ant-table-row-expand-icon-cell\)[^{]*td\[data-primary\][^{]*\{[^}]*padding-inline-start/)
   })
+
+  it('joins an expanded row to the card it belongs to', () => {
+    expect(css).toMatch(/tr\.ant-table-row:has\(\+ tr\.ant-table-expanded-row\)[^{]*\{[^}]*border-bottom-(left|right)-radius:\s*0/)
+    expect(css).toMatch(/\.rp-card-table--cards[^{]*tr\.ant-table-expanded-row[^{]*\{[^}]*border-top:\s*0/)
+  })
+
+  it('fades a clamped value only when it overflows', () => {
+    const mask = (css.match(/[^{}]*\{[^}]*mask-image[^}]*\}/g) ?? []).filter((r) => r.split('{')[0].includes('rp-run-inputs'))
+    expect(mask.length).toBeGreaterThan(0)
+    for (const r of mask) expect(r.split('{')[0]).toContain('rp-run-inputs__value--overflowing')
+  })
 })
