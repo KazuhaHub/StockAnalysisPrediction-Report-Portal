@@ -2469,10 +2469,12 @@ body {
    table needs a sideways scroll. The !important lines undo widths, offsets and stickiness antd
    writes inline for columns and fixed cells, which a card has no use for. */
 .rp-card-table--cards .ant-table { background: transparent; }
+/* Only the card table's own table: a table rendered inside a card (an in-card detail's
+   Descriptions) keeps its normal table layout. */
 .rp-card-table--cards .ant-table-thead,
-.rp-card-table--cards colgroup { display: none; }
-.rp-card-table--cards table,
-.rp-card-table--cards tbody { display: block; width: 100% !important; min-width: 0 !important; table-layout: auto !important; }
+.rp-card-table--cards :is(.ant-table-content, .ant-table-body, .ant-table-header) > table > colgroup { display: none; }
+.rp-card-table--cards :is(.ant-table-content, .ant-table-body, .ant-table-header) > table,
+.rp-card-table--cards :is(.ant-table-content, .ant-table-body, .ant-table-header) > table > tbody { display: block; width: 100% !important; min-width: 0 !important; table-layout: auto !important; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row {
   display: block;
   margin-bottom: 8px;

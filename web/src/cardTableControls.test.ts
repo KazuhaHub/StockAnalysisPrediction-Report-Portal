@@ -41,6 +41,16 @@ describe('phone card row controls', () => {
     expect(css).toMatch(/td\[data-label=''\]:nth-last-child\(1 of \[data-label\]\)/)
   })
 
+  it('lays out only its own table as cards, not a table nested inside a card', () => {
+    for (const sel of css.match(/[^{}]+\{/g) ?? []) {
+      for (const part of sel.slice(0, -1).split(',')) {
+        if (!part.includes('.rp-card-table--cards')) continue
+        // A bare descendant table/tbody/colgroup would also reach a Descriptions inside an in-card detail.
+        expect(part.trim(), part).not.toMatch(/\s(table|tbody|colgroup)\s*$/)
+      }
+    }
+  })
+
   it('never nests :has(), which would void the whole rule', () => {
     const nested = (sel: string) => {
       // Depth of parentheses opened by :has( that are still open where the next :has( starts.
