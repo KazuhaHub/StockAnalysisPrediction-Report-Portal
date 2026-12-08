@@ -2561,7 +2561,9 @@ body {
 /* On a wide screen the cell's own padding would outlive the fold and drop away on unmount; the
    padding lives inside the fold instead, so it folds with the detail. */
 .rp-job-rows:not(.rp-card-table--cards) .ant-table-tbody > tr.ant-table-expanded-row > td { padding: 0 !important; }
-.rp-job-rows:not(.rp-card-table--cards) .rp-job-row-detail { padding: 8px; }
+.rp-job-rows:not(.rp-card-table--cards) .rp-job-row-detail { padding: 4px 16px 12px 52px; }
+/* In a phone card the record sits under the card's own fields, past a divider, as the audit log's does. */
+.rp-job-rows.rp-card-table--cards .rp-job-row-detail .rp-audit-record { margin-top: 4px; padding: 10px 0 4px; border-top: 1px solid var(--ant-color-split); }
 .rp-card-table--cards .ant-table-tbody > tr:not(.ant-table-row) { display: block; }
 .rp-card-table--cards .ant-table-tbody > tr:not(.ant-table-row) > td { display: block; border: 0; }
 .rp-card-table--cards .ant-table-container,
@@ -3640,7 +3642,7 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
   flex: 1 1 320px;
 }
 .rp-user-detail__text { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.rp-user-detail__tags { display: flex; flex-wrap: wrap; gap: 4px 0; align-items: center; }
+.rp-user-detail__tags { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
 .rp-user-detail__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .rp-user-detail__overview {
   display: grid;
@@ -3819,3 +3821,7 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 :is(.ant-drawer, .ant-modal) .ant-table-tbody > tr > td:is(.ant-table-cell-fix-start, .ant-table-cell-fix-end, .ant-table-cell-fix-left, .ant-table-cell-fix-right) {
   background: var(--ant-color-bg-elevated);
 }
+
+/* The +N / show-less tag of components/TagOverflow.tsx reads as a control, not a value. */
+.rp-tag-overflow.ant-tag { cursor: pointer; color: var(--ant-color-primary); }
+.rp-tag-overflow.ant-tag:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 1px; }

@@ -163,6 +163,11 @@ describe('batch layout', () => {
       fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
       await waitFor(() => expect(document.querySelector('tr.ant-table-expanded-row .rp-fold .rp-job-row-detail')).not.toBeNull())
       expect(document.querySelector('td.rp-card-detail')).toBeNull()
+      // The audit log's record template (as in Cloudflare's log): a plain label/value list on the
+      // row's own surface, not a bordered table with a shaded label column.
+      const detailEl = document.querySelector('.rp-job-row-detail')!
+      expect(detailEl.querySelector('dl.rp-audit-record__fields')).not.toBeNull()
+      expect(detailEl.querySelector('.ant-descriptions-bordered')).toBeNull()
     } finally {
       bp.mockRestore()
     }

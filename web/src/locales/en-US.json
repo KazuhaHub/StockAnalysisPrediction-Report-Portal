@@ -768,6 +768,8 @@
   "common.loading": "Loading…",
   "common.waitingForConnection": "Waiting for the connection…",
   "common.more": "More",
+  "common.showAllCount": "Show all {{count}}",
+  "common.showLess": "Show less",
   "common.name": "Name",
   "common.ok": "OK",
   "common.reorder": "Reorder",
