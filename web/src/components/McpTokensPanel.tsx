@@ -6,7 +6,7 @@ import { api } from '../api/client'
 import { useAuth } from '../auth'
 import { MCP_DAYS_CEILING, MCP_DEFAULT_DAYS, MCP_NO_LIMIT, MCP_TOKEN_NAME_MAX, mcpRank, methodAllows, type McpToken, type McpTokenCreate, type McpTokenCreated, type McpTokenLevel } from '../api/mcp'
 import { copyText, mcpEndpoint, mcpErrText } from '../lib/mcp'
-import type { McpClient } from '../lib/mcpClients'
+import { clientName, tokenSnippets, type McpClient } from '../lib/mcpClients'
 import { useMcpTokenSource, type McpTokenSource } from '../lib/useMcpTokenSource'
 import { notifyError } from '../lib/notify'
 import useFormDraft from '../pages/manage/useFormDraft'
@@ -238,7 +238,7 @@ function CreatedModal({ created, base, client, onClose }: { created: McpTokenCre
     else message.warning(t('mcp.me.copyFailed'))
   }
   // The configuration of the assistant being set up, or none: another client's lines would not work in it.
-  const own = client?.tokenSnippet?.(url, token)
+  const own = client ? tokenSnippets(client, url, token) : []
   return (
     <Modal
       open={created !== null}
@@ -258,10 +258,10 @@ function CreatedModal({ created, base, client, onClose }: { created: McpTokenCre
             <Input readOnly aria-label={t('mcp.me.tokenValue')} value={token} onFocus={(e) => e.currentTarget.select()} className="rp-mono" />
             <Button icon={<CopyOutlined />} onClick={() => void copy(token)}>{t('common.copy')}</Button>
           </Space.Compact>
-          {client && own ? (
+          {client && own.length > 0 ? (
             <>
-              <Typography.Text strong>{t('mcp.me.setupFor', { name: client.name })}</Typography.Text>
-              <CodeSnippet label={t(`connect.snippet.${own.kind}`)} text={own.text} />
+              <Typography.Text strong>{t('mcp.me.setupFor', { name: clientName(client, t) })}</Typography.Text>
+              {own.map((snippet) => <CodeSnippet key={snippet.text} label={t(`connect.snippet.${snippet.kind}`)} text={snippet.text} />)}
             </>
           ) : (
             !client && <Typography.Text type="secondary">{t('mcp.me.pickClient')}</Typography.Text>
