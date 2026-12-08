@@ -25,6 +25,7 @@ import CardTable from './CardTable'
 import Expand from './Expand'
 import RowExpandChevron from './RowExpandChevron'
 import { RunInputs, RunRowDetails, RunTechnicalSection } from './RunRecord'
+import { useFoldingRows } from './useFoldingRows'
 import { notifyError } from '../lib/notify'
 
 // itemActive reports whether a run (row) can still be cancelled: it hasn't reached a
@@ -61,23 +62,8 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
   const [selected, setSelected] = useState<Key[]>([])
   // A row's details unfold and fold (Expand): the table row stays mounted while the motion plays, and
   // is mounted closed first so opening animates too (the same pattern as the installation operations).
-  const [rendered, setRendered] = useState<number[]>([])
-  const [openRows, setOpenRows] = useState<number[]>([])
-  // What the reader asked for, at once; openRows follows a beat later so the row mounts closed first.
-  const [wanted, setWanted] = useState<number[]>([])
-  const rowTimers = useRef<ReturnType<typeof setTimeout>[]>([])
-  useEffect(() => () => rowTimers.current.forEach(clearTimeout), [])
-  const toggleRow = (expanded: boolean, it: BatchItem) => {
-    const key = it.id
-    setWanted((v) => (expanded ? (v.includes(key) ? v : [...v, key]) : v.filter((k) => k !== key)))
-    if (expanded) {
-      setRendered((v) => (v.includes(key) ? v : [...v, key]))
-      rowTimers.current.push(setTimeout(() => setOpenRows((v) => (v.includes(key) ? v : [...v, key])), 30))
-    } else {
-      setOpenRows((v) => v.filter((k) => k !== key))
-      rowTimers.current.push(setTimeout(() => setRendered((v) => v.filter((k) => k !== key)), 450))
-    }
-  }
+  const { wanted, rendered, open: openRows, toggle: foldRow, reset: resetRows } = useFoldingRows<number>()
+  const toggleRow = (expanded: boolean, it: BatchItem) => foldRow(expanded, it.id)
   const [targets, setTargets] = useState<BatchTarget[]>([])
   // The server answers 404 for a job that does not exist or is not the reader's; a deep link can name either.
   // The same answer for a job that is not there and one the caller may not open (403): either way polling
@@ -118,9 +104,7 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
     setNotFound(false)
     setLoadErr('')
     setSelected([])
-    setRendered([])
-    setOpenRows([])
-    setWanted([])
+    resetRows()
     current.current = jobId
     api.get<{ targets: BatchTarget[] }>('/api/admin/batch/targets').then((r) => setTargets(r?.targets || [])).catch(() => {})
     const stop = startVisiblePoll(load, 2500)

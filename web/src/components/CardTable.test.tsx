@@ -141,6 +141,29 @@ describe('CardTable', () => {
     expect(onExpand).toHaveBeenCalledTimes(1)
   })
 
+  // The selection cell selects, and a click that ends a text selection (copying an id) leaves the row as it is.
+  it('does not toggle from the selection cell or after selecting text', () => {
+    width(false)
+    const onExpand = vi.fn()
+    const { container } = render(
+      <CardTable<Row> rowKey="id" columns={columns} dataSource={rows} openRowKeys={[]} rowSelection={{ selectedRowKeys: [], onChange: () => {} }}
+        expandable={{ expandedRowKeys: [], onExpand, expandedRowRender: () => <div>d</div> }} />,
+    )
+    const tr = container.querySelector<HTMLElement>('tr.ant-table-row')!
+    fireEvent.click(tr.querySelector('td.ant-table-selection-column')!)
+    expect(onExpand).not.toHaveBeenCalled()
+    const cell = tr.querySelector<HTMLElement>('td[data-primary]') ?? tr.querySelectorAll<HTMLElement>('td')[2]
+    const range = document.createRange()
+    range.selectNodeContents(cell)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    fireEvent.click(cell)
+    expect(onExpand).not.toHaveBeenCalled()
+    window.getSelection()!.removeAllRanges()
+    fireEvent.click(cell)
+    expect(onExpand).toHaveBeenCalledWith(true, rows[0])
+  })
+
   // An open row and its detail read as one block: the row is marked so the line under it can go.
   it('marks an open row on a wide screen', () => {
     width(false)

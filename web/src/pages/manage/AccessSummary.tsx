@@ -58,7 +58,7 @@ export default function AccessSummary({ username, role, primaryGroup }: { userna
   const yesNo = (v: boolean) => (v ? t('access.yes') : t('access.no'))
   const read = view.read
   const versionTags = (
-    <TagOverflow>
+    <TagOverflow key={`versions-${view.username}`}>
       {read.versions.map((v) => (
         <Tag key={v.name}>
           {v.label || v.name}
@@ -125,7 +125,7 @@ export default function AccessSummary({ username, role, primaryGroup }: { userna
         <Descriptions.Item label={t('access.apps')}>
           <Space orientation="vertical" size={4}>
             {usable.length > 0
-              ? <TagOverflow>{usable.map((a) => <Tag key={a.key}>{appName(a)}</Tag>)}</TagOverflow>
+              ? <TagOverflow key={`apps-${view.username}`}>{usable.map((a) => <Tag key={a.key}>{appName(a)}</Tag>)}</TagOverflow>
               : <Typography.Text type="secondary">{t('access.appsNone')}</Typography.Text>}
             {closed > 0 && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('access.appsClosed', { count: closed })}</Typography.Text>}
           </Space>

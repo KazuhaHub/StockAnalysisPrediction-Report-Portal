@@ -3830,11 +3830,14 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
    no line between them. The detail keeps its shade while it folds away. */
 :root { --rp-row-open-bg: rgb(0 0 0 / 3.5%); }
 :root[data-theme='dark'] { --rp-row-open-bg: rgb(0 0 0 / 22%); }
-.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-open > td,
-.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-open:hover > td { background: var(--rp-row-open-bg); border-bottom-color: transparent; }
-.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.ant-table-expanded-row > td,
-.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.ant-table-expanded-row:hover > td { background: var(--rp-row-open-bg); }
-.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-toggle > td { transition: background 0.2s ease; }
+/* The shade follows the reader's intent (rp-row-open), so it fades with the fold rather than outliving it; a
+   selected row keeps antd's selection colour. */
+.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-open:not(.ant-table-row-selected) > td,
+.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-open:not(.ant-table-row-selected):hover > td { background: var(--rp-row-open-bg); }
+.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-open > td { border-bottom-color: transparent; }
+.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-open + tr.ant-table-expanded-row > td,
+.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-open + tr.ant-table-expanded-row:hover > td { background: var(--rp-row-open-bg); }
+.rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr:is(.rp-row-toggle, .ant-table-expanded-row) > td { transition: background 0.2s ease; }
 @media (prefers-reduced-motion: reduce) {
-  .rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr.rp-row-toggle > td { transition: none; }
+  .rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr:is(.rp-row-toggle, .ant-table-expanded-row) > td { transition: none; }
 }

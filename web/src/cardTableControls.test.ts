@@ -91,8 +91,12 @@ describe('phone card row controls', () => {
   it('tints an open row and its detail as one block, in both themes', () => {
     expect(css).toMatch(/:root\s*\{\s*--rp-row-open-bg:/)
     expect(css).toMatch(/:root\[data-theme='dark'\]\s*\{\s*--rp-row-open-bg:/)
-    expect(css).toMatch(/tr\.rp-row-open > td[^{]*\{[^}]*background:\s*var\(--rp-row-open-bg\)/)
-    expect(css).toMatch(/tr\.ant-table-expanded-row > td[^{]*\{[^}]*background:\s*var\(--rp-row-open-bg\)/)
+    expect(css).toMatch(/tr\.rp-row-open:not\(\.ant-table-row-selected\) > td[^{]*\{[^}]*background:\s*var\(--rp-row-open-bg\)/)
+    // Only the detail of a row the reader has open is shaded: never an uncontrolled or closing one.
+    expect(css).toMatch(/tr\.rp-row-open \+ tr\.ant-table-expanded-row > td[^{]*\{[^}]*background:\s*var\(--rp-row-open-bg\)/)
+    expect(css).not.toMatch(/[^+] tr\.ant-table-expanded-row(:hover)? > td[^{]*\{[^}]*--rp-row-open-bg/)
+    // A selected row keeps the selection colour.
+    expect(css).toMatch(/tr\.rp-row-open:not\(\.ant-table-row-selected\) > td/)
   })
 
   it('drops the line between an open row and its detail', () => {

@@ -37,9 +37,13 @@ export default function CardTable<T>({
   // A click on a control inside a row is that control's, never the row's toggle.
   // Only a control INSIDE the row or cell counts: the search stops there, or an ancestor such as a
   // drawer (which carries tabindex) would swallow every click.
+  // The selection cell counts as a control too, and so does a click that ends a text selection in the
+  // row (copying a run id must not fold the row).
   const onControl = (e: MouseEvent<HTMLElement>) => {
-    const hit = (e.target as HTMLElement).closest('a, button, input, select, textarea, label, [role="button"], [tabindex]')
-    return !!hit && hit !== e.currentTarget && e.currentTarget.contains(hit)
+    const hit = (e.target as HTMLElement).closest('a, button, input, select, textarea, label, [role="button"], [tabindex], .ant-table-selection-column')
+    if (hit && hit !== e.currentTarget && e.currentTarget.contains(hit)) return true
+    const sel = typeof window !== 'undefined' ? window.getSelection() : null
+    return !!sel && !sel.isCollapsed && sel.toString().trim() !== '' && !!sel.anchorNode && e.currentTarget.contains(sel.anchorNode)
   }
   // On a wide screen the whole row toggles a controlled expandable (the chevron stays the keyboard's
   // way in); on a phone the card's title strip does, below.
