@@ -22,7 +22,7 @@ describe('phone card row controls', () => {
   })
 
   it('shifts the row actions inward when a selection box shares the end corner', () => {
-    expect(css).toMatch(/:has\(> td\.ant-table-selection-column\)[^{]*td\[data-label=''\]:nth-last-child\(1 of \[data-label\]\)[^{]*\{[^}]*inset-inline-end:\s*calc\(/)
+    expect(css).toMatch(/:has\(> td\.ant-table-selection-column\)[^{]*td\[data-label=''\]:is\(:nth-last-child\(1 of \[data-label\]\)\)[^{]*\{[^}]*inset-inline-end:\s*calc\(/)
   })
 
   it('leaves the title room on the leading side for the chevron', () => {
@@ -38,7 +38,7 @@ describe('phone card row controls', () => {
 
   it('finds the row actions as the last labelled cell, so an in-card detail cell may follow it', () => {
     expect(css).not.toMatch(/td\[data-label=''\]:last-child/)
-    expect(css).toMatch(/td\[data-label=''\]:nth-last-child\(1 of \[data-label\]\)/)
+    expect(css).toMatch(/td\[data-label=''\]:is\(:nth-last-child\(1 of \[data-label\]\)\)/)
   })
 
   it('lays out only its own table as cards, not a table nested inside a card', () => {

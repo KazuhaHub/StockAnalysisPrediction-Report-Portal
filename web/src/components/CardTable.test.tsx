@@ -57,7 +57,7 @@ describe('CardTable', () => {
         rowKey="id"
         columns={columns}
         dataSource={two}
-        expandable={{ expandedRowKeys: [1], onExpand, rowExpandable: (r) => r.id !== 3, expandedRowRender: () => <div>d</div> }}
+        expandable={{ expandedRowKeys: [1], onExpand, expandedRowRender: () => <div>d</div> }}
       />,
     )
     const titles = container.querySelectorAll<HTMLElement>('td[data-primary]')
@@ -66,6 +66,47 @@ describe('CardTable', () => {
     expect(onExpand).toHaveBeenLastCalledWith(false, two[0])
     fireEvent.click(titles[1])
     expect(onExpand).toHaveBeenLastCalledWith(true, two[1])
+  })
+
+  // A row folding shut is still mounted (in expandedRowKeys); a tap on its title must reopen it.
+  it('toggles from what the reader has open, not what is still folding shut', () => {
+    width(true)
+    const onExpand = vi.fn()
+    const { container } = render(
+      <CardTable<Row> rowKey="id" columns={columns} dataSource={rows} openRowKeys={[]}
+        expandable={{ expandedRowKeys: [1], onExpand, expandedRowRender: () => <div>d</div> }} />,
+    )
+    fireEvent.click(container.querySelector<HTMLElement>('td[data-primary]')!)
+    expect(onExpand).toHaveBeenLastCalledWith(true, rows[0])
+  })
+
+  it('adds no title toggle when antd already toggles on a row click', () => {
+    width(true)
+    const onExpand = vi.fn()
+    const { container } = render(
+      <CardTable<Row> rowKey="id" columns={columns} dataSource={rows}
+        expandable={{ expandedRowKeys: [], onExpand, expandRowByClick: true, expandedRowRender: () => <div>d</div> }} />,
+    )
+    expect(container.querySelector('td.rp-card-toggle')).toBeNull()
+  })
+
+  it('keeps a column\'s own cell class and click, and ignores a click on a link in the title', () => {
+    width(true)
+    const onExpand = vi.fn()
+    const own = vi.fn()
+    const cols = [{ ...columns[0], render: (v: string) => <a href="#x">{v}</a>, onCell: () => ({ className: 'mine', onClick: own }) }, columns[1]]
+    const { container } = render(
+      <CardTable<Row> rowKey="id" columns={cols} dataSource={rows}
+        expandable={{ expandedRowKeys: [], onExpand, expandedRowRender: () => <div>d</div> }} />,
+    )
+    const title = container.querySelector<HTMLElement>('td[data-primary]')!
+    expect(title.classList.contains('mine')).toBe(true)
+    expect(title.classList.contains('rp-card-toggle')).toBe(true)
+    fireEvent.click(title.querySelector('a')!)
+    expect(own).toHaveBeenCalledTimes(1)
+    expect(onExpand).not.toHaveBeenCalled()
+    fireEvent.click(title)
+    expect(onExpand).toHaveBeenCalledTimes(1)
   })
 
   it('leaves the title strip alone for a row that cannot expand', () => {

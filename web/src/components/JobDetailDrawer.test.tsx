@@ -1,15 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { App } from 'antd'
+import { App, Grid } from 'antd'
 import { MemoryRouter } from 'react-router'
 import type { BatchItem, BatchJob, BatchJobDetail } from '../api/types'
 import JobDetailDrawer from './JobDetailDrawer'
 
 const store = vi.hoisted(() => ({ detail: null as unknown, admin: true, user: 'alice' }))
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
-const poll = vi.hoisted(() => ({ stops: 0 }))
+const poll = vi.hoisted(() => ({ stops: 0, fn: null as null | (() => unknown) }))
 vi.mock('../api/client', () => ({ api: apiMock, errText: (e: unknown) => String(e) }))
-vi.mock('../lib/visiblePoll', () => ({ startVisiblePoll: (fn: () => unknown) => { void fn(); return () => { poll.stops++ } } }))
+vi.mock('../lib/visiblePoll', () => ({ startVisiblePoll: (fn: () => unknown) => { poll.fn = fn; void fn(); return () => { poll.stops++ } } }))
 vi.mock('../auth', () => ({ useAuth: () => ({ admin: store.admin, user: store.user }) }))
 vi.mock('react-i18next', () => {
   const t = (k: string, o?: unknown) => {
@@ -150,6 +150,34 @@ describe('batch layout', () => {
     mount()
     await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
     expect(document.querySelector('.ant-checkbox')).not.toBeNull()
+  })
+
+  // The suite's matchMedia never matches, so everything else runs the phone path; this pins the wide one.
+  it('unfolds a row under it on a wide screen, padding inside the fold', async () => {
+    const bp = vi.spyOn(Grid, 'useBreakpoint').mockReturnValue({ xs: true, sm: true, md: true, lg: true } as ReturnType<typeof Grid.useBreakpoint>)
+    try {
+      store.detail = two()
+      mount()
+      await waitFor(() => expect(document.querySelectorAll('.rp-row-chevron').length).toBe(2))
+      expect(document.querySelector('.rp-card-table--cards')).toBeNull()
+      fireEvent.click(document.querySelectorAll('.rp-row-chevron')[0])
+      await waitFor(() => expect(document.querySelector('tr.ant-table-expanded-row .rp-fold .rp-job-row-detail')).not.toBeNull())
+      expect(document.querySelector('td.rp-card-detail')).toBeNull()
+    } finally {
+      bp.mockRestore()
+    }
+  })
+
+  it('drops the selection when the last cancellable row finishes', async () => {
+    store.detail = two()
+    mount()
+    await waitFor(() => expect(document.querySelectorAll('.ant-table-tbody .ant-checkbox-input').length).toBe(2))
+    fireEvent.click(document.querySelectorAll('.ant-table-tbody .ant-checkbox-input')[0])
+    expect(await screen.findByText(/queue\.cancelSelected/)).toBeTruthy()
+    store.detail = detail({ status: 'finished', total: 2, succeeded: 2 }, [item({ status: 'succeeded' }), item({ id: 71, row_index: 1, status: 'succeeded' })])
+    await act(async () => { await poll.fn?.() })
+    await waitFor(() => expect(document.querySelector('.ant-table-tbody .ant-checkbox')).toBeNull())
+    expect(screen.queryByText(/queue\.cancelSelected/)).toBeNull()
   })
 
   it('offers no row selection once no row can be cancelled', async () => {

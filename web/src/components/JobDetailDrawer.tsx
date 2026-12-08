@@ -225,7 +225,13 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
   ]
   // Selection exists only to cancel rows in bulk, so it shows only while some row can still be cancelled;
   // on a finished job every box would be a disabled control that does nothing.
-  const rowSelection = canCancel && (detail?.items ?? []).some((it) => itemActive(it.status))
+  const selectable = canCancel && (detail?.items ?? []).some((it) => itemActive(it.status))
+  // Once no row can be cancelled the selection column goes, and so must what was selected, or the
+  // header's bulk cancel would linger with nothing on screen to clear it.
+  useEffect(() => {
+    if (!selectable) setSelected((v) => (v.length ? [] : v))
+  }, [selectable])
+  const rowSelection = selectable
     ? {
         selectedRowKeys: selected,
         onChange: setSelected,
@@ -366,6 +372,7 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
           )}
           <CardTable
             className="rp-job-rows"
+            openRowKeys={wanted}
             rowKey="id"
             size="small"
             rowSelection={rowSelection}

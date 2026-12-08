@@ -73,7 +73,7 @@ export default function InstallationOperations({ feed }: { feed: OperationFeed }
   return <Card title={t('appPlatform.ops.recent')} className="rp-installation-operations">
     {feed.error && <Alert type="error" showIcon title={feed.error} action={<Button size="small" onClick={feed.reload}>{t('common.retry')}</Button>} />}
     {!feed.error || feed.rows
-      ? <CardTable<PlatformOperationRow> rowKey="operation_id" size="small" pagination={false} columns={columns} dataSource={feed.rows ?? []} loading={feed.rows === null}
+      ? <CardTable<PlatformOperationRow> rowKey="operation_id" openRowKeys={open} size="small" pagination={false} columns={columns} dataSource={feed.rows ?? []} loading={feed.rows === null}
         locale={{ emptyText: t('appPlatform.ops.empty') }}
         expandable={{
           rowExpandable: row => operationStages(row.action, row.managed).length > 0,

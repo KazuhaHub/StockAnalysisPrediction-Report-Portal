@@ -2521,7 +2521,7 @@ body {
    none overlap. */
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row { position: relative; --rp-card-ctl: 32px; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.ant-table-selection-column,
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td[data-label='']:nth-last-child(1 of [data-label]):not([data-primary]) {
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td[data-label='']:is(:nth-last-child(1 of [data-label])):not([data-primary]) {
   position: absolute !important;
   inset: 10px auto auto auto !important;
   inset-inline-end: 10px !important;
@@ -2536,12 +2536,12 @@ body {
   width: auto !important;
   padding: 0 !important;
 }
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column) > td[data-label='']:nth-last-child(1 of [data-label]):not([data-primary], .ant-table-selection-column) {
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column) > td[data-label='']:is(:nth-last-child(1 of [data-label])):not([data-primary], .ant-table-selection-column) {
   inset-inline-end: calc(10px + var(--rp-card-ctl)) !important;
 }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-row-expand-icon-cell) > td[data-primary] { padding-inline-start: 36px !important; }
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column, > td[data-label='']:nth-last-child(1 of [data-label]):not([data-primary])) > td[data-primary] { padding-inline-end: 36px !important; }
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column):has(> td[data-label='']:nth-last-child(1 of [data-label]):not([data-primary])) > td[data-primary] { padding-inline-end: 100px !important; }
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column, > td[data-label='']:is(:nth-last-child(1 of [data-label])):not([data-primary])) > td[data-primary] { padding-inline-end: 36px !important; }
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column):has(> td[data-label='']:is(:nth-last-child(1 of [data-label])):not([data-primary])) > td[data-primary] { padding-inline-end: 100px !important; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row:hover > td { background: transparent !important; }
 /* The actions cell is the last LABELLED cell (nth-last-child(1 of [data-label])): an in-card detail
    cell (unlabelled, below) may follow it. */
