@@ -2541,8 +2541,10 @@ body {
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column, > td[data-label='']:last-child:not([data-primary])) > td[data-primary] { padding-inline-end: 36px !important; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(> td.ant-table-selection-column):has(> td[data-label='']:last-child:not([data-primary])) > td[data-primary] { padding-inline-end: 100px !important; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row:hover > td { background: transparent !important; }
-/* An expanded row's detail belongs to the card above it: the card's border runs on around it. */
-.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(+ tr.ant-table-expanded-row) {
+/* An expanded row's detail belongs to the card above it: the card's border runs on around it.
+   antd keeps a collapsed row's expanded <tr> with an inline display: none, so the join must skip
+   it, or a card that was opened and closed again stays glued to the next one. */
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row:has(+ tr.ant-table-expanded-row:not([style*='display: none'])) {
   margin-bottom: 0;
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;

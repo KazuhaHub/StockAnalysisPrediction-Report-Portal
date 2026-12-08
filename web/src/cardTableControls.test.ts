@@ -30,8 +30,18 @@ describe('phone card row controls', () => {
   })
 
   it('joins an expanded row to the card it belongs to', () => {
-    expect(css).toMatch(/tr\.ant-table-row:has\(\+ tr\.ant-table-expanded-row\)[^{]*\{[^}]*border-bottom-(left|right)-radius:\s*0/)
+    expect(css).toMatch(/tr\.ant-table-row:has\(\+ tr\.ant-table-expanded-row[^{]*\{[^}]*border-bottom-(left|right)-radius:\s*0/)
     expect(css).toMatch(/\.rp-card-table--cards[^{]*tr\.ant-table-expanded-row[^{]*\{[^}]*border-top:\s*0/)
+  })
+
+  it('joins only an open expanded row, not the hidden one antd keeps after collapsing', () => {
+    // antd keeps a collapsed row's expanded <tr> in the DOM with style="display: none".
+    // A join selector that matched it would leave a collapsed card glued to the next one.
+    const joins = (css.match(/[^{}]*\{/g) ?? [])
+      .map((r) => r.slice(0, -1))
+      .filter((sel) => sel.includes('rp-card-table--cards') && sel.includes(':has(+ tr.ant-table-expanded-row'))
+    expect(joins.length).toBeGreaterThan(0)
+    for (const sel of joins) expect(sel).toContain(`:has(+ tr.ant-table-expanded-row:not([style*='display: none']))`)
   })
 
   it('fades a clamped value only when it overflows', () => {
