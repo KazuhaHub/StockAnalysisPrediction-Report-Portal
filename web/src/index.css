@@ -2554,6 +2554,8 @@ body {
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.rp-card-detail::before { content: none; }
 .rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.rp-card-detail .rp-fold > div > * { margin-top: 6px; }
 .rp-card-table--cards .ant-table-tbody > tr.rp-card-detail-host { display: none !important; }
+/* The whole title strip toggles an expandable card. */
+.rp-card-table--cards .ant-table-tbody > tr.ant-table-row > td.rp-card-toggle { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 /* On a wide screen the cell's own padding would outlive the fold and drop away on unmount; the
    padding lives inside the fold instead, so it folds with the detail. */
 .rp-job-rows:not(.rp-card-table--cards) .ant-table-tbody > tr.ant-table-expanded-row > td { padding: 0 !important; }

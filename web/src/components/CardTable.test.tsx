@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render } from '@testing-library/react'
+import { fireEvent, render } from '@testing-library/react'
 import { Grid } from 'antd'
 
 import CardTable from './CardTable'
@@ -45,6 +45,40 @@ describe('CardTable', () => {
       expect(tr.classList.contains('rp-card-detail-host')).toBe(true)
       expect(tr.querySelector('.detail')).toBeNull()
     }
+  })
+
+  // The card's whole title strip toggles it, not only the small chevron in its corner.
+  it('toggles an expandable card from its title strip on a phone', () => {
+    width(true)
+    const onExpand = vi.fn()
+    const two: Row[] = [...rows, { id: 2, name: 'beta', size: 4 }]
+    const { container } = render(
+      <CardTable<Row>
+        rowKey="id"
+        columns={columns}
+        dataSource={two}
+        expandable={{ expandedRowKeys: [1], onExpand, rowExpandable: (r) => r.id !== 3, expandedRowRender: () => <div>d</div> }}
+      />,
+    )
+    const titles = container.querySelectorAll<HTMLElement>('td[data-primary]')
+    expect(titles[0].classList.contains('rp-card-toggle')).toBe(true)
+    fireEvent.click(titles[0])
+    expect(onExpand).toHaveBeenLastCalledWith(false, two[0])
+    fireEvent.click(titles[1])
+    expect(onExpand).toHaveBeenLastCalledWith(true, two[1])
+  })
+
+  it('leaves the title strip alone for a row that cannot expand', () => {
+    width(true)
+    const onExpand = vi.fn()
+    const { container } = render(
+      <CardTable<Row> rowKey="id" columns={columns} dataSource={rows}
+        expandable={{ expandedRowKeys: [], onExpand, rowExpandable: () => false, expandedRowRender: () => <div>d</div> }} />,
+    )
+    const title = container.querySelector<HTMLElement>('td[data-primary]')!
+    expect(title.classList.contains('rp-card-toggle')).toBe(false)
+    fireEvent.click(title)
+    expect(onExpand).not.toHaveBeenCalled()
   })
 
   it('keeps antd\'s expanded row on a wide screen', () => {

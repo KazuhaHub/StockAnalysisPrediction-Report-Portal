@@ -1,4 +1,4 @@
-import { useRef, type Key } from 'react'
+import { useRef, type Key, type MouseEvent } from 'react'
 import { Button, Empty, Grid, Skeleton, Table, type TableProps } from 'antd'
 import { useTranslation } from 'react-i18next'
 import type { ColumnType } from 'antd/es/table'
@@ -21,18 +21,6 @@ export default function CardTable<T>({
 }) {
   const { t } = useTranslation()
   const phone = !Grid.useBreakpoint().sm
-  // The first column names the row (the item); on a card it is the title rather than a labelled field.
-  const columns = props.columns?.map((column, i) => {
-    const c = column as CardColumn<T>
-    const label = c.phoneLabel ?? (typeof c.title === 'string' ? c.title : '')
-    const card = i === 0 ? { 'data-label': label, 'data-primary': '' } : { 'data-label': label }
-    return {
-      ...c,
-      // Cards do not scroll sideways, so nothing needs pinning; antd's pin shadow would overhang the card.
-      fixed: phone ? undefined : c.fixed,
-      onCell: (record: T, index?: number) => ({ ...(c.onCell?.(record, index) ?? {}), ...card }) as ReturnType<NonNullable<ColumnType<T>['onCell']>>,
-    }
-  })
   // A controlled expandable row unfolds INSIDE its card on a phone: one box that grows, rather than
   // a second box under the card that has to be joined to it (two boxes moving never read as one).
   // The detail becomes a last, unlabelled cell of the row; antd's own expanded row stays empty and hidden.
@@ -42,6 +30,26 @@ export default function CardTable<T>({
     typeof props.rowKey === 'function'
       ? props.rowKey(record, index)
       : ((record as Record<string, unknown>)[(props.rowKey as string) ?? 'key'] as Key)
+  // The first column names the row (the item); on a card it is the title rather than a labelled field.
+  const columns = props.columns?.map((column, i) => {
+    const c = column as CardColumn<T>
+    const label = c.phoneLabel ?? (typeof c.title === 'string' ? c.title : '')
+    const card = i === 0 ? { 'data-label': label, 'data-primary': '' } : { 'data-label': label }
+    // On a card, the title strip toggles an expandable row, as the chevron in its corner does; the
+    // chevron stays the keyboard's way in.
+    const toggle = (record: T, index?: number) => {
+      if (i !== 0 || !inCard || ex?.rowExpandable?.(record) === false) return {}
+      const open = ex!.expandedRowKeys!.includes(keyOf(record, index ?? 0))
+      return { className: 'rp-card-toggle', onClick: (e: MouseEvent<HTMLElement>) => { if ((e.target as HTMLElement).closest('a, button, input')) return; ex!.onExpand?.(!open, record) } }
+    }
+    return {
+      ...c,
+      // Cards do not scroll sideways, so nothing needs pinning; antd's pin shadow would overhang the card.
+      fixed: phone ? undefined : c.fixed,
+      onCell: (record: T, index?: number) =>
+        ({ ...(c.onCell?.(record, index) ?? {}), ...card, ...toggle(record, index) }) as ReturnType<NonNullable<ColumnType<T>['onCell']>>,
+    }
+  })
   if (inCard && columns) {
     const render = ex.expandedRowRender!
     const keys = ex.expandedRowKeys!
