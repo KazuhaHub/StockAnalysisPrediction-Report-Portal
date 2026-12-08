@@ -171,8 +171,21 @@ portal, `/connect`, walks through connecting each assistant and creates, lists a
 
 ## Connect by address only (OAuth)
 
-Clients that only ask for an address (Claude, Claude Desktop, ChatGPT, WorkBuddy, Cherry Studio and
-others) need no token. Paste `https://<portal-host>/mcp`. The client finds the rest by itself, opens
+Clients that only ask for an address need no token. The connect page (`/connect`) has a guide for each of
+these, grouped as chat apps and developer tools, with the common ones featured and the rest behind a
+"More" toggle:
+
+- Chat apps: Claude, ChatGPT, WorkBuddy, Cherry Studio, Gemini (US-only, 18+, personal Google account,
+  English only), Mistral Le Chat, Perplexity, Chatbox, Msty Studio, Open WebUI, LM Studio, AnythingLLM.
+- Developer tools: Claude Code, VS Code (Copilot), OpenAI Codex, Cursor (Grok Build), Gemini CLI, Trae,
+  Cline, Qwen Code, Kimi CLI, CodeBuddy, Windsurf, JetBrains IDEs (AI Assistant), Zed, Roo Code, Kilo Code,
+  Kiro, Warp, opencode, Goose, Visual Studio, Android Studio (Gemini) and GitHub Copilot CLI.
+- Any other MCP client: each group ends with a protocol-level guide (Streamable HTTP, OAuth 2.1 with
+  discovery from the address, or an `Authorization: Bearer` header).
+
+A client that has only one sign-in path (for example LM Studio, token only, or Chatbox, OAuth only) is
+marked unavailable on the connect page when the unit disallows that method.
+ Paste `https://<portal-host>/mcp`. The client finds the rest by itself, opens
 the portal in the browser, you sign in and choose Allow, and the client is connected at the level your
 unit allows (`read` or `account`). Approving asks for your password or a second-factor code, like
 creating a token.
