@@ -136,13 +136,12 @@ function PickerGroup({ group, label, selected, methods, onSelect }: { group: Mcp
   // where it is, the same element, folded or not. Only a toggle the reader pressed animates.
   const [moreShown, setMoreShown] = useState(open)
   const [settled, setSettled] = useState(true)
-  const [moved, setMoved] = useState(false)
   if (open && !moreShown) setMoreShown(true)
   const closing = moreShown && !open
   useEffect(() => {
     if (!closing) return
     if (reducedMotion()) { setMoreShown(false); return }
-    const timer = setTimeout(() => setMoreShown(false), FOLD_MS)
+    const timer = setTimeout(() => { captureHeight(); setMoreShown(false) }, FOLD_MS)
     return () => clearTimeout(timer)
   }, [closing])
   // Opening starts from the folded look and settles on the next frame, so the transition has a start.
@@ -152,30 +151,38 @@ function PickerGroup({ group, label, selected, methods, onSelect }: { group: Mcp
     return () => cancelAnimationFrame(frame)
   }, [settled])
   const toggle = () => {
-    setMoved(true)
+    // Opening mounts the chips now; closing removes them when the fade ends (captured there).
+    if (!open && !moreShown) captureHeight()
     // Chips still on screen mid-fold turn straight back; only freshly mounted ones start from folded.
     if (!open && !moreShown && !reducedMotion()) setSettled(false)
     setOpen((v) => !v)
   }
-  // The row's height follows its chips: measured before and after a change, then eased between.
+  // The row's height follows its chips. It is read live just before the chips are added or removed (so a
+  // reflow since, or a fold still easing, is where it starts from), then eased to the height after.
   const row = useRef<HTMLDivElement>(null)
-  const lastHeight = useRef<number | null>(null)
+  const fromHeight = useRef<number | null>(null)
+  const captureHeight = () => {
+    if (row.current && !reducedMotion()) fromHeight.current = row.current.getBoundingClientRect().height
+  }
   useLayoutEffect(() => {
     const el = row.current
-    if (!el) return
-    const height = el.getBoundingClientRect().height
-    const from = lastHeight.current
-    lastHeight.current = height
-    if (!moved || from === null || from === height || reducedMotion()) return
-    const reset = () => { el.style.height = ''; el.style.overflow = ''; el.style.transition = '' }
-    el.style.overflow = 'hidden'
+    const from = fromHeight.current
+    fromHeight.current = null
+    if (!el || from === null) return
+    const reset = () => { el.style.height = ''; el.style.overflow = ''; el.style.overflowClipMargin = ''; el.style.transition = '' }
+    reset()
+    const to = el.getBoundingClientRect().height
+    if (from === to) return
+    // clip, with a margin, rather than hidden: the chosen chip's ring and a focus outline stay visible.
+    el.style.overflow = 'clip'
+    el.style.overflowClipMargin = '4px'
     el.style.height = `${from}px`
     void el.offsetHeight
     el.style.transition = `height ${FOLD_MS}ms ease`
-    el.style.height = `${height}px`
+    el.style.height = `${to}px`
     const timer = setTimeout(reset, FOLD_MS + 20)
     return () => { clearTimeout(timer); reset() }
-  }, [moreShown, moved])
+  }, [moreShown])
   const folded = (c: McpClient) => (!open || !settled) && c.id !== selected
   const panelChips = moreShown ? more : more.filter((c) => c.id === selected)
   // The chips a reader can reach now, in the order they appear: arrow keys move through exactly these.
@@ -206,6 +213,7 @@ function PickerGroup({ group, label, selected, methods, onSelect }: { group: Mcp
         tabIndex={c.id === stop ? 0 : -1}
         title={off ? t(clientUnavailableKey(c, methods)) : undefined}
         className={`rp-connect-chip${c.id === selected ? ' rp-connect-chip--on' : ''}${off ? ' rp-connect-chip--off' : ''}${motion}`}
+        inert={motion !== '' || undefined}
         onClick={() => onSelect(c.id)}
         onKeyDown={(e) => onKey(e, i)}
       ><ClientIcon id={c.id} />{clientName(c, t)}</button>
