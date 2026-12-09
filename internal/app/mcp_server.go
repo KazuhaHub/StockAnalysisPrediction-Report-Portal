@@ -250,6 +250,20 @@ func (s *Server) mcpPolicyFor(username string) (mcpPolicy, error) {
 		Methods: normalizeMCPAuthMethods(p.MCPAuthMethods.Effective), OU: sub.EffectiveOU}, nil
 }
 
+// mcpDefaultDisplayName names the portal to MCP and OAuth clients when no site title is set.
+const mcpDefaultDisplayName = "Research report portal"
+
+// mcpDisplayName is the name an MCP client shows for this portal: the site title the branding form
+// writes, as the shell, the PWA manifest, the email sender and the authenticator label already use.
+// It appears in serverInfo.title and in the public protected-resource document's resource_name.
+// serverInfo.name is not this: it stays the fixed identifier "report-portal".
+func (s *Server) mcpDisplayName() string {
+	if t := strings.TrimSpace(s.st.GetSetting("site_title", "")); t != "" {
+		return t
+	}
+	return mcpDefaultDisplayName
+}
+
 var (
 	mcpSchemaCacheOnce sync.Once
 	mcpSchemaCache     *mcp.SchemaCache
@@ -260,7 +274,7 @@ var (
 // and unknown to tools/call, not listed and then refused.
 func (s *Server) mcpServerFor(c *mcpCaller) *mcp.Server {
 	mcpSchemaCacheOnce.Do(func() { mcpSchemaCache = mcp.NewSchemaCache() })
-	srv := mcp.NewServer(&mcp.Implementation{Name: "report-portal", Title: "Research report portal", Version: version.Version},
+	srv := mcp.NewServer(&mcp.Implementation{Name: "report-portal", Title: s.mcpDisplayName(), Version: version.Version},
 		&mcp.ServerOptions{
 			Instructions: "Read the portal's research reports. Start with search_reports or find_symbol, " +
 				"then get_report for the full text. Reports are returned in pages when long. " +

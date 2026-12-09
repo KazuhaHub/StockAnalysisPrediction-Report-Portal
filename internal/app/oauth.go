@@ -193,7 +193,7 @@ func (s *Server) oauthProtectedResource(w http.ResponseWriter, r *http.Request) 
 		"authorization_servers":    []string{base},
 		"bearer_methods_supported": []string{"header"},
 		"scopes_supported":         []string{"mcp:read", "mcp:account"},
-		"resource_name":            "Research report portal",
+		"resource_name":            s.mcpDisplayName(),
 	})
 }
 
