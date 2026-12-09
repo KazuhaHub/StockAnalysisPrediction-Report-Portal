@@ -185,7 +185,7 @@ function PickerGroup({ group, label, selected, methods, onSelect }: { group: Mcp
       const now = chip.getBoundingClientRect()
       const dx = was.left - now.left
       const dy = was.top - now.top
-      if (!dx && !dy) continue
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue
       chip.style.transition = 'none'
       chip.style.transform = `translate(${dx}px, ${dy}px)`
       void chip.offsetWidth
