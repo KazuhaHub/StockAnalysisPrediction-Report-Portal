@@ -3697,14 +3697,13 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 }
 .rp-connect-chipbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; min-width: 0; }
 /* The unfolded chips flow on in the group's own row: the panel exists for aria-controls but lays out as its
-   children, and the fold plays on the chips (fade and settle in, fade out before removal). */
+   children. The fold plays on the chips: a transition (not a keyframe), so a toggle pressed mid-fold turns
+   it back from where it is. 0.2s matches FOLD_MS in ConnectPage.tsx, which removes folded chips after it. */
 .rp-connect-more { display: contents; }
-.rp-connect-chip--enter { animation: rp-connect-chip-in 0.2s ease-out both; }
-.rp-connect-chip--leave { animation: rp-connect-chip-out 0.18s ease-in both; pointer-events: none; }
-@keyframes rp-connect-chip-in { from { opacity: 0; transform: translateY(-4px) scale(0.96); } }
-@keyframes rp-connect-chip-out { to { opacity: 0; transform: translateY(-4px) scale(0.96); } }
+.rp-connect-chip { transition: opacity 0.2s ease, transform 0.2s ease, border-color 0.2s, background-color 0.2s, color 0.2s; }
+.rp-connect-chip--folded { opacity: 0; transform: translateY(-4px) scale(0.96); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
-  .rp-connect-chip--enter, .rp-connect-chip--leave { animation: none; }
+  .rp-connect-chip { transition: none; }
 }
 .rp-connect-more-toggle {
   display: inline-flex;

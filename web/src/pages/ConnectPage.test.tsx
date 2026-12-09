@@ -310,6 +310,33 @@ describe('ConnectPage', () => {
       }
     })
 
+    it('never folds away or re-creates the chosen hidden assistant', async () => {
+      mount('/connect?client=kilo')
+      const kilo = await screen.findByRole('radio', { name: /Kilo Code/ })
+      fireEvent.click(moreButton(1)!)
+      // Folding: the chosen chip is not one of the chips that fade out, and it is the same element after.
+      expect(kilo.className).not.toContain('rp-connect-chip--folded')
+      await waitFor(() => expect(names(1)).toHaveLength(8))
+      expect(screen.getByRole('radio', { name: /Kilo Code/ })).toBe(kilo)
+      fireEvent.click(moreButton(1)!)
+      await waitFor(() => expect(names(1)).toHaveLength(23))
+      expect(screen.getByRole('radio', { name: /Kilo Code/ })).toBe(kilo)
+    })
+
+    it('turns a fold back from where it is when the toggle is pressed again mid-fold', async () => {
+      mount()
+      await screen.findByDisplayValue('https://portal.example.com/mcp')
+      fireEvent.click(moreButton(1)!)
+      await waitFor(() => expect(names(1)).toHaveLength(23))
+      const cline = screen.getByRole('radio', { name: /Cline/ })
+      fireEvent.click(moreButton(1)!)
+      expect(cline.className).toContain('rp-connect-chip--folded')
+      fireEvent.click(moreButton(1)!)
+      // Reopened before it was removed: the same chip, which a transition carries back from where it is.
+      await waitFor(() => expect(cline.className).not.toContain('rp-connect-chip--folded'))
+      expect(screen.getByRole('radio', { name: /Cline/ })).toBe(cline)
+    })
+
     it('starts a group expanded when the address names a hidden assistant', async () => {
       mount('/connect?client=kilo')
       expect((await screen.findByRole('radio', { name: /Kilo Code/ })).getAttribute('aria-checked')).toBe('true')

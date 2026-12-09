@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { Alert, Button, Tabs, Tag, Typography } from 'antd'
 import { ApiOutlined, DownOutlined, ExportOutlined, KeyOutlined, UpOutlined } from '@ant-design/icons'
@@ -114,6 +114,10 @@ function Picker({ selected, methods, onSelect }: { selected: string; methods?: M
   )
 }
 
+/** How long a picker fold plays, in ms. index.css's .rp-connect-chip transition uses the same 0.2s. */
+const FOLD_MS = 200
+const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
 /**
  * One group: its featured chips, the "More" toggle with the count it hides, the rest (unfolded with motion), and
  * the open-ended entry last. The group starts unfolded when the chosen assistant is one of the hidden ones.
@@ -125,23 +129,58 @@ function PickerGroup({ group, label, selected, methods, onSelect }: { group: Mcp
   const more = clientsOf(group, 'more')
   const end = clientsOf(group, 'end')
   const [open, setOpen] = useState(() => more.some((c) => c.id === selected))
-  // The unfolded chips flow on in the same row, so the fold is played on the chips themselves: they fade in
-  // when opened and fade out before they are removed. Only a toggle the reader pressed plays it.
+  // The unfolded chips flow on in the same row, so the fold is played on the chips and on the row's height:
+  // chips carry rp-connect-chip--folded (faded, slightly shrunk) while closed or about to open, and a CSS
+  // transition moves them between the two looks, so a toggle pressed mid-fold turns them back from where
+  // they are. Closed chips are removed once the fold has played. The chosen assistant never folds: it stays
+  // where it is, the same element, folded or not. Only a toggle the reader pressed animates.
   const [moreShown, setMoreShown] = useState(open)
+  const [settled, setSettled] = useState(true)
   const [moved, setMoved] = useState(false)
   if (open && !moreShown) setMoreShown(true)
   const closing = moreShown && !open
   useEffect(() => {
     if (!closing) return
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setMoreShown(false); return }
-    const timer = setTimeout(() => setMoreShown(false), 180)
+    if (reducedMotion()) { setMoreShown(false); return }
+    const timer = setTimeout(() => setMoreShown(false), FOLD_MS)
     return () => clearTimeout(timer)
   }, [closing])
-  const toggle = () => { setMoved(true); setOpen((v) => !v) }
+  // Opening starts from the folded look and settles on the next frame, so the transition has a start.
+  useEffect(() => {
+    if (settled) return
+    const frame = requestAnimationFrame(() => setSettled(true))
+    return () => cancelAnimationFrame(frame)
+  }, [settled])
+  const toggle = () => {
+    setMoved(true)
+    // Chips still on screen mid-fold turn straight back; only freshly mounted ones start from folded.
+    if (!open && !moreShown && !reducedMotion()) setSettled(false)
+    setOpen((v) => !v)
+  }
+  // The row's height follows its chips: measured before and after a change, then eased between.
+  const row = useRef<HTMLDivElement>(null)
+  const lastHeight = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const el = row.current
+    if (!el) return
+    const height = el.getBoundingClientRect().height
+    const from = lastHeight.current
+    lastHeight.current = height
+    if (!moved || from === null || from === height || reducedMotion()) return
+    const reset = () => { el.style.height = ''; el.style.overflow = ''; el.style.transition = '' }
+    el.style.overflow = 'hidden'
+    el.style.height = `${from}px`
+    void el.offsetHeight
+    el.style.transition = `height ${FOLD_MS}ms ease`
+    el.style.height = `${height}px`
+    const timer = setTimeout(reset, FOLD_MS + 20)
+    return () => { clearTimeout(timer); reset() }
+  }, [moreShown, moved])
+  const folded = (c: McpClient) => (!open || !settled) && c.id !== selected
+  const panelChips = moreShown ? more : more.filter((c) => c.id === selected)
   // The chips a reader can reach now, in the order they appear: arrow keys move through exactly these.
-  // Folded, the chosen hidden chip stays after the featured ones, so one chip is always checked.
-  const chosenHidden = open ? undefined : more.find((c) => c.id === selected)
-  const visible = [...featured, ...(open ? more : chosenHidden ? [chosenHidden] : []), ...end]
+  // Folded, the chosen hidden chip stays between the featured ones and Other, so one chip is always checked.
+  const visible = [...featured, ...(open ? more : more.filter((c) => c.id === selected)), ...end]
   const ids = visible.map((c) => c.id)
   const stop = ids.includes(selected) ? selected : ids[0]
   const onKey = (e: KeyboardEvent, i: number) => {
@@ -177,11 +216,10 @@ function PickerGroup({ group, label, selected, methods, onSelect }: { group: Mcp
     <div className="rp-connect-picker__group">
       <Typography.Text type="secondary" className="rp-connect-picker__label">{label}</Typography.Text>
       <div className="rp-connect-chipbar">
-        <div className="rp-connect-chips" role="radiogroup" aria-label={label}>
+        <div ref={row} className="rp-connect-chips" role="radiogroup" aria-label={label}>
           {featured.map((c) => chip(c))}
-          {chosenHidden && !moreShown && chip(chosenHidden)}
           <div className="rp-connect-more" id={panelId}>
-            {moreShown && more.map((c) => chip(c, closing ? ' rp-connect-chip--leave' : moved ? ' rp-connect-chip--enter' : ''))}
+            {panelChips.map((c) => chip(c, folded(c) ? ' rp-connect-chip--folded' : ''))}
           </div>
           {end.map((c) => chip(c))}
         </div>
