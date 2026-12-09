@@ -486,3 +486,27 @@ func TestPgStoreStartsWithoutSettingsOrTokensLeftByEarlierTests(t *testing.T) {
 		t.Fatalf("tokens survived into the next test: %d, %v", n, err)
 	}
 }
+
+// GetSettingPrefix binds its length as a parameter to substr, which Postgres must type as an integer.
+// The key is test-only, removed before and after, so the shared database keeps nothing.
+func TestPostgresGetSettingPrefix(t *testing.T) {
+	t.Parallel()
+	st := pgStore(t)
+	const key = "test_setting_prefix"
+	clear := func() {
+		if _, err := st.exec("DELETE FROM meta WHERE k=?", key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clear()
+	t.Cleanup(clear)
+	if got := st.GetSettingPrefix(key, 5); got != "" {
+		t.Fatalf("missing key prefix = %q", got)
+	}
+	if err := st.SetSetting(key, "data:image/png;base64,AAAA"); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.GetSettingPrefix(key, 5); got != "data:" {
+		t.Fatalf("prefix = %q", got)
+	}
+}
