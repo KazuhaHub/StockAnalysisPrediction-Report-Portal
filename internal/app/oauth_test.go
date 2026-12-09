@@ -861,6 +861,14 @@ func TestOAuthRoutesAreRegisteredAsPublicOrSession(t *testing.T) {
 // the protected-resource document is public, so it is what a client can read before anyone signs in.
 func TestOAuthProtectedResourceNamesTheSite(t *testing.T) {
 	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		// The Postgres run shares one database across runs, so start from no title and leave none behind.
+		reset := func() {
+			if err := e.s.st.SetSetting("site_title", ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reset()
+		t.Cleanup(reset)
 		name := func() any { return decodeMap(t, e.get("/.well-known/oauth-protected-resource"))["resource_name"] }
 		if got := name(); got != mcpDefaultDisplayName {
 			t.Fatalf("resource_name with no site title = %v, want %q", got, mcpDefaultDisplayName)
