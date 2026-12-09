@@ -186,6 +186,7 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	s.public(mux, "GET /api/openapi.json", s.apiOpenAPI) // public: OpenAPI 3.1 spec for the v1 machine API
 	s.public(mux, "GET /manifest.webmanifest", s.pwaManifest)
 	s.public(mux, "GET /pwa-icon", s.pwaIcon)
+	s.public(mux, "GET /favicon.ico", s.faviconICO) // favicon services ask here before reading the shell
 
 	// The machine API is /api/v1/* (apiv1.go) — the pre-v1 routes that used to sit here were
 	// retired once Dify's tool schemas spoke only v1. This one is the remainder, and it is not
