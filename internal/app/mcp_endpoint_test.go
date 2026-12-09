@@ -669,7 +669,7 @@ func TestMCPInitializeAdvertisesTheServerAndTools(t *testing.T) {
 		t.Fatalf("initialize: %d %s", w.Code, w.Body.String())
 	}
 	var res struct {
-		ServerInfo   struct{ Name string } `json:"serverInfo"`
+		ServerInfo   struct{ Name, Title string } `json:"serverInfo"`
 		Capabilities struct {
 			Tools   map[string]any `json:"tools"`
 			Prompts map[string]any `json:"prompts"`
@@ -678,8 +678,34 @@ func TestMCPInitializeAdvertisesTheServerAndTools(t *testing.T) {
 	if err := json.Unmarshal(decodeRPC(t, w).Result, &res); err != nil {
 		t.Fatal(err)
 	}
-	if res.ServerInfo.Name != "report-portal" || res.Capabilities.Tools == nil || res.Capabilities.Prompts != nil {
+	if res.ServerInfo.Name != "report-portal" || res.ServerInfo.Title != mcpDefaultDisplayName ||
+		res.Capabilities.Tools == nil || res.Capabilities.Prompts != nil {
 		t.Fatalf("initialize = %+v", res)
+	}
+}
+
+// serverInfo.title is the display name and follows the site title; serverInfo.name stays the fixed
+// identifier, so a client keying on it is not disturbed by a rebrand.
+func TestMCPInitializeTitleIsTheSiteTitle(t *testing.T) {
+	t.Parallel()
+	e := newMCPEnv(t)
+	if err := e.s.st.SetSetting("site_title", "Example Research"); err != nil {
+		t.Fatal(err)
+	}
+	tok := e.mint("alice", "read", 5)
+	w := e.rpc(tok, "initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "test", "version": "1"}})
+	if w.Code != 200 {
+		t.Fatalf("initialize: %d %s", w.Code, w.Body.String())
+	}
+	var res struct {
+		ServerInfo struct{ Name, Title string } `json:"serverInfo"`
+	}
+	if err := json.Unmarshal(decodeRPC(t, w).Result, &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.ServerInfo.Name != "report-portal" || res.ServerInfo.Title != "Example Research" {
+		t.Fatalf("serverInfo = %+v", res.ServerInfo)
 	}
 }
 

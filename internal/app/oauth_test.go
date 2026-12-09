@@ -856,3 +856,20 @@ func TestOAuthRoutesAreRegisteredAsPublicOrSession(t *testing.T) {
 		t.Errorf("%s is not registered", p)
 	}
 }
+
+// The name a client shows for this portal is the operator's site title, not a fixed English label:
+// the protected-resource document is public, so it is what a client can read before anyone signs in.
+func TestOAuthProtectedResourceNamesTheSite(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		name := func() any { return decodeMap(t, e.get("/.well-known/oauth-protected-resource"))["resource_name"] }
+		if got := name(); got != mcpDefaultDisplayName {
+			t.Fatalf("resource_name with no site title = %v, want %q", got, mcpDefaultDisplayName)
+		}
+		if err := e.s.st.SetSetting("site_title", "  Example Research  "); err != nil {
+			t.Fatal(err)
+		}
+		if got := name(); got != "Example Research" {
+			t.Fatalf("resource_name = %v, want the trimmed site title", got)
+		}
+	})
+}
