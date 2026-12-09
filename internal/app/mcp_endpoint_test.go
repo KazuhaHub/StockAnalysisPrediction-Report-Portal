@@ -709,6 +709,55 @@ func TestMCPInitializeTitleIsTheSiteTitle(t *testing.T) {
 	}
 }
 
+// serverInfo carries the site logo as an absolute icon URL and the portal's address as its website, so a
+// client can show the portal's own mark instead of guessing from the domain.
+func TestMCPInitializeAdvertisesTheSiteIcon(t *testing.T) {
+	t.Parallel()
+	e := newMCPEnv(t)
+	for k, v := range map[string]string{"public_url": "https://portal.example.com", "site_logo_url": "/site-assets/logo.png"} {
+		if err := e.s.st.SetSetting(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tok := e.mint("alice", "read", 5)
+	w := e.rpc(tok, "initialize", map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "test", "version": "1"}})
+	if w.Code != 200 {
+		t.Fatalf("initialize: %d %s", w.Code, w.Body.String())
+	}
+	var res struct {
+		ServerInfo struct {
+			WebsiteURL string `json:"websiteUrl"`
+			Icons      []struct {
+				Src      string   `json:"src"`
+				MIMEType string   `json:"mimeType"`
+				Sizes    []string `json:"sizes"`
+			} `json:"icons"`
+		} `json:"serverInfo"`
+	}
+	if err := json.Unmarshal(decodeRPC(t, w).Result, &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.ServerInfo.WebsiteURL != "https://portal.example.com" || len(res.ServerInfo.Icons) != 1 ||
+		res.ServerInfo.Icons[0].Src != "https://portal.example.com/site-assets/logo.png" {
+		t.Fatalf("serverInfo = %+v", res.ServerInfo)
+	}
+
+	// With no logo the icon is the bundled mark, typed, so a client need not follow a redirect to learn it.
+	if err := e.s.st.SetSetting("site_logo_url", ""); err != nil {
+		t.Fatal(err)
+	}
+	w = e.rpc(tok, "initialize", map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "test", "version": "1"}})
+	if err := json.Unmarshal(decodeRPC(t, w).Result, &res); err != nil {
+		t.Fatal(err)
+	}
+	if ic := res.ServerInfo.Icons; len(ic) != 1 || ic[0].Src != "https://portal.example.com/favicon.svg" ||
+		ic[0].MIMEType != "image/svg+xml" || len(ic[0].Sizes) != 1 || ic[0].Sizes[0] != "any" {
+		t.Fatalf("default icon = %+v", ic)
+	}
+}
+
 // The route table says what /mcp accepts: it is not a session route, so the session policy does not claim
 // it, and it is not the machine API either.
 func TestMCPRouteClass(t *testing.T) {

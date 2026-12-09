@@ -274,7 +274,14 @@ var (
 // and unknown to tools/call, not listed and then refused.
 func (s *Server) mcpServerFor(c *mcpCaller) *mcp.Server {
 	mcpSchemaCacheOnce.Do(func() { mcpSchemaCache = mcp.NewSchemaCache() })
-	srv := mcp.NewServer(&mcp.Implementation{Name: "report-portal", Title: s.mcpDisplayName(), Version: version.Version},
+	base := s.oauthBase(c.req)
+	icon := mcp.Icon{}
+	icon.Source, icon.MIMEType = s.siteIcon(base)
+	if icon.MIMEType == "image/svg+xml" {
+		icon.Sizes = []string{"any"}
+	}
+	srv := mcp.NewServer(&mcp.Implementation{Name: "report-portal", Title: s.mcpDisplayName(), Version: version.Version,
+		WebsiteURL: base, Icons: []mcp.Icon{icon}},
 		&mcp.ServerOptions{
 			Instructions: "Read the portal's research reports. Start with search_reports or find_symbol, " +
 				"then get_report for the full text. Reports are returned in pages when long. " +
