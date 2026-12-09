@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { Alert, Button, Tabs, Tag, Typography } from 'antd'
 import { ApiOutlined, DownOutlined, ExportOutlined, KeyOutlined, UpOutlined } from '@ant-design/icons'
@@ -125,6 +125,19 @@ function PickerGroup({ group, label, selected, methods, onSelect }: { group: Mcp
   const more = clientsOf(group, 'more')
   const end = clientsOf(group, 'end')
   const [open, setOpen] = useState(() => more.some((c) => c.id === selected))
+  // The unfolded chips flow on in the same row, so the fold is played on the chips themselves: they fade in
+  // when opened and fade out before they are removed. Only a toggle the reader pressed plays it.
+  const [moreShown, setMoreShown] = useState(open)
+  const [moved, setMoved] = useState(false)
+  if (open && !moreShown) setMoreShown(true)
+  const closing = moreShown && !open
+  useEffect(() => {
+    if (!closing) return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setMoreShown(false); return }
+    const timer = setTimeout(() => setMoreShown(false), 180)
+    return () => clearTimeout(timer)
+  }, [closing])
+  const toggle = () => { setMoved(true); setOpen((v) => !v) }
   // The chips a reader can reach now, in the order they appear: arrow keys move through exactly these.
   // Folded, the chosen hidden chip stays after the featured ones, so one chip is always checked.
   const chosenHidden = open ? undefined : more.find((c) => c.id === selected)
@@ -139,7 +152,7 @@ function PickerGroup({ group, label, selected, methods, onSelect }: { group: Mcp
     onSelect(id)
     refs.current.get(id)?.focus()
   }
-  const chip = (c: McpClient) => {
+  const chip = (c: McpClient, motion = '') => {
     // An assistant the unit's sign-in methods leave no way to connect stays choosable, so the reader
     // can read why, but it is marked and its reason is on the chip.
     const off = !clientPaths(c, methods).available
@@ -153,7 +166,7 @@ function PickerGroup({ group, label, selected, methods, onSelect }: { group: Mcp
         aria-checked={c.id === selected}
         tabIndex={c.id === stop ? 0 : -1}
         title={off ? t(clientUnavailableKey(c, methods)) : undefined}
-        className={`rp-connect-chip${c.id === selected ? ' rp-connect-chip--on' : ''}${off ? ' rp-connect-chip--off' : ''}`}
+        className={`rp-connect-chip${c.id === selected ? ' rp-connect-chip--on' : ''}${off ? ' rp-connect-chip--off' : ''}${motion}`}
         onClick={() => onSelect(c.id)}
         onKeyDown={(e) => onKey(e, i)}
       ><ClientIcon id={c.id} />{clientName(c, t)}</button>
@@ -165,15 +178,15 @@ function PickerGroup({ group, label, selected, methods, onSelect }: { group: Mcp
       <Typography.Text type="secondary" className="rp-connect-picker__label">{label}</Typography.Text>
       <div className="rp-connect-chipbar">
         <div className="rp-connect-chips" role="radiogroup" aria-label={label}>
-          {featured.map(chip)}
-          {chosenHidden && chip(chosenHidden)}
+          {featured.map((c) => chip(c))}
+          {chosenHidden && !moreShown && chip(chosenHidden)}
           <div className="rp-connect-more" id={panelId}>
-            <Expand open={open}><div className="rp-connect-chips">{more.map(chip)}</div></Expand>
+            {moreShown && more.map((c) => chip(c, closing ? ' rp-connect-chip--leave' : moved ? ' rp-connect-chip--enter' : ''))}
           </div>
-          {end.map(chip)}
+          {end.map((c) => chip(c))}
         </div>
         {more.length > 0 && (
-          <button type="button" className="rp-connect-more-toggle" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((v) => !v)}>
+          <button type="button" className="rp-connect-more-toggle" aria-expanded={open} aria-controls={panelId} onClick={toggle}>
             {open ? t('connect.less') : t('connect.more', { count: more.length })}
             {open ? <UpOutlined /> : <DownOutlined />}
           </button>

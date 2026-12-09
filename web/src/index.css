@@ -3696,9 +3696,16 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
   transition: border-color 0.2s, background-color 0.2s, color 0.2s;
 }
 .rp-connect-chipbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; min-width: 0; }
-.rp-connect-more { flex: 0 0 100%; min-width: 0; }
-.rp-connect-more:empty { display: none; }
-.rp-connect-more .rp-connect-chips { padding-bottom: 2px; }
+/* The unfolded chips flow on in the group's own row: the panel exists for aria-controls but lays out as its
+   children, and the fold plays on the chips (fade and settle in, fade out before removal). */
+.rp-connect-more { display: contents; }
+.rp-connect-chip--enter { animation: rp-connect-chip-in 0.2s ease-out both; }
+.rp-connect-chip--leave { animation: rp-connect-chip-out 0.18s ease-in both; pointer-events: none; }
+@keyframes rp-connect-chip-in { from { opacity: 0; transform: translateY(-4px) scale(0.96); } }
+@keyframes rp-connect-chip-out { to { opacity: 0; transform: translateY(-4px) scale(0.96); } }
+@media (prefers-reduced-motion: reduce) {
+  .rp-connect-chip--enter, .rp-connect-chip--leave { animation: none; }
+}
 .rp-connect-more-toggle {
   display: inline-flex;
   align-items: center;

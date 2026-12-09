@@ -296,6 +296,20 @@ describe('ConnectPage', () => {
       await waitFor(() => expect(names(0)).toHaveLength(6))
     })
 
+    it('flows the unfolded chips on in the same row as the featured ones, not in a block of their own', async () => {
+      mount()
+      await screen.findByDisplayValue('https://portal.example.com/mcp')
+      fireEvent.click(moreButton(1)!)
+      const cline = await screen.findByRole('radio', { name: /Cline/ })
+      const group = screen.getAllByRole('radiogroup')[1]
+      // One wrapping row: the unfolded chip's nearest chip row is the group itself, and nothing between
+      // them takes a box of its own (the panel exists for aria-controls but lays out as its children).
+      expect(cline.closest('.rp-connect-chips')).toBe(group)
+      for (let el = cline.parentElement; el && el !== group; el = el.parentElement) {
+        expect(el.className).toContain('rp-connect-more')
+      }
+    })
+
     it('starts a group expanded when the address names a hidden assistant', async () => {
       mount('/connect?client=kilo')
       expect((await screen.findByRole('radio', { name: /Kilo Code/ })).getAttribute('aria-checked')).toBe('true')
