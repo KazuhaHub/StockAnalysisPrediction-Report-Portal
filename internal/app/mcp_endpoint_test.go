@@ -729,7 +729,9 @@ func TestMCPInitializeAdvertisesTheSiteIcon(t *testing.T) {
 		ServerInfo struct {
 			WebsiteURL string `json:"websiteUrl"`
 			Icons      []struct {
-				Src string `json:"src"`
+				Src      string   `json:"src"`
+				MIMEType string   `json:"mimeType"`
+				Sizes    []string `json:"sizes"`
 			} `json:"icons"`
 		} `json:"serverInfo"`
 	}
@@ -739,6 +741,20 @@ func TestMCPInitializeAdvertisesTheSiteIcon(t *testing.T) {
 	if res.ServerInfo.WebsiteURL != "https://portal.example.com" || len(res.ServerInfo.Icons) != 1 ||
 		res.ServerInfo.Icons[0].Src != "https://portal.example.com/site-assets/logo.png" {
 		t.Fatalf("serverInfo = %+v", res.ServerInfo)
+	}
+
+	// With no logo the icon is the bundled mark, typed, so a client need not follow a redirect to learn it.
+	if err := e.s.st.SetSetting("site_logo_url", ""); err != nil {
+		t.Fatal(err)
+	}
+	w = e.rpc(tok, "initialize", map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "test", "version": "1"}})
+	if err := json.Unmarshal(decodeRPC(t, w).Result, &res); err != nil {
+		t.Fatal(err)
+	}
+	if ic := res.ServerInfo.Icons; len(ic) != 1 || ic[0].Src != "https://portal.example.com/favicon.svg" ||
+		ic[0].MIMEType != "image/svg+xml" || len(ic[0].Sizes) != 1 || ic[0].Sizes[0] != "any" {
+		t.Fatalf("default icon = %+v", ic)
 	}
 }
 

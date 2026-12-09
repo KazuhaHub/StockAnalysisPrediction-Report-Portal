@@ -1395,6 +1395,21 @@ func (s *Store) GetSetting(k, def string) string {
 	return def
 }
 
+// GetSettingPrefix reads at most the first n characters of a setting, for callers that only need to know
+// what kind of value it is: the site logo can be a data URL of up to a megabyte, and a hot path that only
+// asks "is it a data URL" should not load it.
+func (s *Store) GetSettingPrefix(k string, n int) string {
+	if s.onSettingRead != nil {
+		s.onSettingRead(k)
+	}
+	var v sql.NullString
+	err := s.readScan("SELECT substr(v,1,?) FROM meta WHERE k=?", []any{n, k}, func(scan func(...any) error) error { return scan(&v) })
+	if err == nil && v.Valid {
+		return v.String
+	}
+	return ""
+}
+
 func (s *Store) SetSetting(k, v string) error {
 	_, err := s.exec("INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", k, v)
 	return err

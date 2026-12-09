@@ -119,9 +119,7 @@ func (s *Server) pwaIcon(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if mime, data, ok := parseImageDataURL(raw); ok {
-		w.Header().Set("Content-Type", mime)
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Write(data)
+		writeInlineIcon(w, mime, data)
 		return
 	}
 	http.Redirect(w, r, raw, http.StatusFound)
