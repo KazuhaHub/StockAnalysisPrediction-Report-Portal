@@ -3680,7 +3680,7 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 .rp-connect-picker { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .rp-connect-picker__group { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: baseline; gap: 12px; }
 .rp-connect-picker__label { font-size: 13px; }
-.rp-connect-chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.rp-connect-chips { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; min-width: 0; }
 .rp-connect-chip {
   display: inline-flex;
   align-items: center;

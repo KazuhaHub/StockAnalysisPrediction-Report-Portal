@@ -161,8 +161,13 @@ function PickerGroup({ group, label, selected, methods, onSelect }: { group: Mcp
   // reflow since, or a fold still easing, is where it starts from), then eased to the height after.
   const row = useRef<HTMLDivElement>(null)
   const fromHeight = useRef<number | null>(null)
+  // The chips that stay (the chosen one, Other) are moved too, from where they were: otherwise they jump to
+  // their new place the moment the folded chips leave, which reads as a flash.
+  const fromRects = useRef(new Map<string, DOMRect>())
   const captureHeight = () => {
-    if (row.current && !reducedMotion()) fromHeight.current = row.current.getBoundingClientRect().height
+    if (!row.current || reducedMotion()) return
+    fromHeight.current = row.current.getBoundingClientRect().height
+    fromRects.current = new Map([...refs.current].map(([id, el]) => [id, el.getBoundingClientRect()]))
   }
   useLayoutEffect(() => {
     const el = row.current
@@ -172,6 +177,21 @@ function PickerGroup({ group, label, selected, methods, onSelect }: { group: Mcp
     const reset = () => { el.style.height = ''; el.style.overflow = ''; el.style.overflowClipMargin = ''; el.style.transition = '' }
     reset()
     const to = el.getBoundingClientRect().height
+    const rects = fromRects.current
+    fromRects.current = new Map()
+    for (const [id, chip] of refs.current) {
+      const was = rects.get(id)
+      if (!was) continue
+      const now = chip.getBoundingClientRect()
+      const dx = was.left - now.left
+      const dy = was.top - now.top
+      if (!dx && !dy) continue
+      chip.style.transition = 'none'
+      chip.style.transform = `translate(${dx}px, ${dy}px)`
+      void chip.offsetWidth
+      chip.style.transition = ''
+      chip.style.transform = ''
+    }
     if (from === to) return
     // clip, with a margin, rather than hidden: the chosen chip's ring and a focus outline stay visible.
     el.style.overflow = 'clip'
