@@ -232,6 +232,37 @@ func (s *Store) SetAnnouncementEnabled(id int64, on bool) error {
 	return err
 }
 
+// EnableAnnouncementClearingWindow switches a row on and drops its time window in one write, and
+// reports whether it did. It serves the list switch on an announcement whose window has already
+// ended: re-enabling it with that window kept would let the expiry sweep switch it off again
+// within a minute.
+//
+// Two differences from SetAnnouncementEnabled, both because this changes WHEN readers see the row,
+// not only whether the switch is on. The WHERE repeats the end the caller read, so a new window
+// another admin saved in between is never wiped. And updated_at is bumped, so an edit dialog opened
+// before this write is refused as stale instead of silently writing the old window back.
+func (s *Store) EnableAnnouncementClearingWindow(id int64, endsAt string) (bool, error) {
+	res, err := s.exec("UPDATE announcements SET enabled=1,starts_at='',ends_at='',updated_at=? WHERE id=? AND ends_at=?",
+		time.Now().UTC().Format(announcementStamp), id, endsAt)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// CloseEndedAnnouncement switches off one row the expiry sweep found past its end, and reports
+// whether it did. The WHERE repeats what the sweep read — still enabled, same ends_at — so an
+// operator who extended or disabled the row between the read and this write is never overridden.
+func (s *Store) CloseEndedAnnouncement(id int64, endsAt string) (bool, error) {
+	res, err := s.exec("UPDATE announcements SET enabled=0 WHERE id=? AND enabled=1 AND ends_at=?", id, endsAt)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // SetAnnouncementDisplay rewrites a row's display mode, keeping the legacy `popup` column in sync
 // (popup = display != strip) so a binary rolled back across this release still shows the row where
 // it did before. One guarded switch, never an interpolated caller string.

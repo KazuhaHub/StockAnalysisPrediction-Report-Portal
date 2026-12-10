@@ -265,6 +265,67 @@ describe('AnnouncementPage', () => {
     expect(await screen.findByText('announcementAdmin.status.scheduled')).toBeTruthy()
   })
 
+  // The expiry sweep switches an announcement off once its end time passes and keeps the window, so
+  // a switched-off row with a past end is one that ran, not an unpublished draft.
+  it('reports a switched-off announcement whose window has passed as ended, not as a draft', async () => {
+    const past = new Date(Date.now() - 3600000).toISOString()
+    apiMock.get.mockResolvedValue({ items: [announcement({ enabled: false, endsAt: past })] })
+    renderPage()
+    expect(await screen.findByText('announcementAdmin.status.ended')).toBeTruthy()
+    expect(screen.queryByText('announcementAdmin.status.draft')).toBeNull()
+  })
+
+  // The server clears the spent window (and bumps updated_at) when the switch re-enables an ended
+  // row, so the page reloads it rather than guessing with the browser's clock.
+  it('reloads an ended announcement after the switch re-enables it', async () => {
+    const user = userEvent.setup()
+    const past = new Date(Date.now() - 3600000).toISOString()
+    apiMock.get.mockResolvedValueOnce({ items: [announcement({ enabled: false, endsAt: past })] })
+    apiMock.get.mockResolvedValue({ items: [announcement({ enabled: true, updatedAt: '2026-12-10T00:00:00Z' })] })
+    renderPage()
+
+    await user.click(await screen.findByRole('switch', { name: 'announcementAdmin.enabled' }))
+    await waitFor(() => expect(apiMock.patch).toHaveBeenCalledWith('/api/admin/announcements/1', { enabled: true }))
+    expect(await screen.findByText('announcementAdmin.status.live')).toBeTruthy()
+  })
+
+  // Either end of the window stands alone: a start with no end, or an end with no start, saves as
+  // exactly that rather than being dropped or paired with an invented other end.
+  it.each([
+    ['only a start', { startsAt: '2027-01-01T00:00:00.000Z', endsAt: '' }],
+    ['only an end', { startsAt: '', endsAt: '2027-01-01T00:00:00.000Z' }],
+  ])('keeps a window with %s', async (_, win) => {
+    const user = userEvent.setup()
+    apiMock.get.mockResolvedValue({ items: [announcement(win)] })
+    const { container } = renderPage()
+    await screen.findByText('维护窗口')
+
+    await user.click(container.querySelector('.anticon-edit')!.closest('button')!)
+    await screen.findByRole('dialog')
+    await user.click(screen.getByRole('button', { name: /common\.save/ }))
+
+    await waitFor(() => expect(apiMock.put).toHaveBeenCalledTimes(1))
+    expect(apiMock.put.mock.calls[0][1]).toMatchObject(win)
+  })
+
+  // Saving it on with the old window would have the sweep switch it straight off again; the server
+  // refuses that too, but the form says so before the round trip, next to the field to fix.
+  it('refuses to save an enabled announcement whose window has already ended', async () => {
+    const user = userEvent.setup()
+    const past = new Date(Date.now() - 3600000).toISOString()
+    apiMock.get.mockResolvedValue({ items: [announcement({ enabled: false, endsAt: past })] })
+    const { container } = renderPage()
+    await screen.findByText('维护窗口')
+
+    await user.click(container.querySelector('.anticon-edit')!.closest('button')!)
+    const drawer = await screen.findByRole('dialog')
+    await user.click(within(drawer).getByRole('switch', { name: /announcementAdmin\.enabled/ }))
+    await user.click(screen.getByRole('button', { name: /common\.save/ }))
+
+    expect(await screen.findByText('announcementAdmin.windowEnded')).toBeTruthy()
+    expect(apiMock.put).not.toHaveBeenCalled()
+  })
+
   it('drops the reader feed’s cached ETag after a change so the admin’s own shell updates now', async () => {
     const user = userEvent.setup()
     renderPage()

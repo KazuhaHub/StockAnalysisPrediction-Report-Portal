@@ -300,14 +300,17 @@ func TestReaderFeedHonoursEnabledEmptyAndWindow(t *testing.T) {
 	t.Parallel()
 	s := newV1Server(t)
 	past := time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339)
-	justPast := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+	justPast := time.Now().UTC().Add(-time.Minute)
 	future := time.Now().UTC().Add(2 * time.Hour).Format(time.RFC3339)
 
 	mustAddAnnouncement(t, s, `{"title":"生效中"}`)
 	mustAddAnnouncement(t, s, `{"title":"已关闭","enabled":false}`)
 	mustAddAnnouncement(t, s, `{"content":"只有正文"}`)
 	mustAddAnnouncement(t, s, fmt.Sprintf(`{"title":"未开始","startsAt":%q}`, future))
-	mustAddAnnouncement(t, s, fmt.Sprintf(`{"title":"已过期","startsAt":%q,"endsAt":%q}`, past, justPast))
+	// Saving an enabled row with an ended window is refused, so the clock passes its end instead. The
+	// reader must not show it in the minute before the expiry sweep switches it off.
+	expired := mustAddAnnouncement(t, s, fmt.Sprintf(`{"title":"已过期","startsAt":%q,"endsAt":%q}`, past, future))
+	endAnnouncement(t, s, expired, justPast)
 	mustAddAnnouncement(t, s, fmt.Sprintf(`{"title":"窗口内","startsAt":%q,"endsAt":%q}`, past, future))
 
 	got := feedTitles(readerFeed(t, s, "admin"))
@@ -433,7 +436,7 @@ func TestWindowRejectsAnInvertedRange(t *testing.T) {
 func TestWindowIsStoredAsAUTCInstant(t *testing.T) {
 	t.Parallel()
 	s := newV1Server(t)
-	id := mustAddAnnouncement(t, s, `{"title":"维护","endsAt":"2026-09-01T22:00:00+08:00"}`)
+	id := mustAddAnnouncement(t, s, `{"title":"维护","enabled":false,"endsAt":"2026-09-01T22:00:00+08:00"}`)
 	if got := s.st.GetAnnouncement(id).EndsAt; got != "2026-09-01T14:00:00Z" {
 		t.Errorf("stored endsAt=%q, want the same instant in UTC", got)
 	}

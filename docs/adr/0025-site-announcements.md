@@ -184,6 +184,33 @@ screen of stale warnings, and a band that is stale is a band nobody reads — wh
 whole feature. The list also flags an enabled, end-less announcement that has not been touched in
 14 days, for the operator who will not set a window.
 
+**An announcement whose end time passes is switched off, and its window is kept.** Before this the
+row stayed enabled and the reader feed merely filtered it out, so the console showed a switch that
+was on for something nobody could see. `announcementExpiryLoop` now sweeps once a minute and sets
+`enabled=0` on every enabled row past its end, writing one `policy.change` line per row with the
+`system` actor. Readers notice nothing new — the feed still filters by window on every request, so
+the minute between the end and the sweep shows them nothing — and `updated_at` is left alone, as for
+the list switch, so an edit dialog open across the sweep does not turn into a stale-save conflict.
+
+The window stays because it is the record of when the announcement ran: a switched-off row with a
+past end is listed as **ended**, not as an unpublished draft. Clearing it at the sweep would have
+made the two indistinguishable, and would have turned a later re-enable into an end-less
+announcement without anyone deciding that. The window is cleared only when somebody turns the row
+back on, and the two paths differ on purpose:
+
+- **The list switch** (`PATCH`) shows no window, so switching an ended row on clears its window in
+  the same write and says so in its tooltip; the audit line carries the window it had. Keeping the
+  window would have the next sweep switch the row off again within a minute. Unlike a plain flip of
+  the switch this write bumps `updated_at`, because it changes when readers see the row: an edit
+  dialog opened before it must be refused as stale rather than write the old window back. Its WHERE
+  repeats the end it read, so a new window another admin saved in between is never wiped (409).
+- **The edit form** shows the window, so there an enabled save whose end has passed is refused with
+  `announcement_window_ended`, on the server and in the form, and the operator moves or clears it.
+
+The form edits the two ends with two separate pickers rather than one range picker. Either end is
+optional on its own, and a range picker could neither commit an end with no start nor clear one end
+without the other.
+
 ### PATCH for the inline switches; whole-set reorder
 
 Two handler shapes differ from `links`, which is otherwise the template.
