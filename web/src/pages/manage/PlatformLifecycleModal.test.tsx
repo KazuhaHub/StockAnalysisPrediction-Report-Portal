@@ -15,6 +15,18 @@ const mock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), user: 'admin', lan
 vi.mock('../../api/client', async original => ({ ...await original<typeof import('../../api/client')>(), api: { get: mock.get, post: mock.post }, errText: (e: unknown) => e instanceof Error ? e.message : String(e) }))
 vi.mock('../../auth', () => ({ useAuth: () => ({ user: mock.user }) }))
 vi.mock('../../prefs', () => ({ usePrefs: () => ({ lang: mock.lang }) }))
+// The recipient picker has its own tests; here it is a stub that shows how it was configured and
+// picks the OUs named by its buttons, so what is tested is the mapping between OU ids and principals.
+vi.mock('../../components/RecipientPicker', () => ({
+  default: ({ value = [], onChange, mode, ouOnly, allowDefaultOU, disabled }: { value?: string[]; onChange?: (v: string[]) => void; mode: string; ouOnly?: boolean; allowDefaultOU?: boolean; disabled?: boolean }) => (
+    <div data-testid="recipient-picker" data-mode={mode} data-ou-only={String(!!ouOnly)} data-default={String(!!allowDefaultOU)} data-disabled={String(!!disabled)}>
+      <span data-testid="recipient-value">{value.join(',')}</span>
+      <button type="button" onClick={() => onChange?.(['g:7'])}>pick-7</button>
+      <button type="button" onClick={() => onChange?.(['g:1'])}>pick-default</button>
+      <button type="button" onClick={() => onChange?.(Array.from({ length: 129 }, (_, i) => `g:${i + 1}`))}>pick-many</button>
+    </div>
+  ),
+}))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: mock.t }) }))
 
 const operation = '11111111-1111-4111-8111-111111111111'
@@ -156,7 +168,7 @@ describe('application installation flow', () => {
   it('asks for the audience first and does not create a plan until next', async () => {
     mount()
     await start(false)
-    expect(await screen.findByRole('combobox', { name: 'appPlatform.audience' })).toBeTruthy()
+    expect(await screen.findByTestId('recipient-picker')).toBeTruthy()
     expect(screen.getByText('appPlatform.step.audience')).toBeTruthy()
     expect(mock.post).not.toHaveBeenCalled()
   })
@@ -439,7 +451,7 @@ describe('application installation flow', () => {
     const user = await start(false)
     await screen.findByText('appPlatform.permissionDiff')
     expect(mock.post).toHaveBeenCalledWith(`${root}/plans`, { action: 'update', release_sha256: release, trust_revision: '1', installation_id: operation })
-    expect(screen.queryByRole('combobox', { name: 'appPlatform.audience' })).toBeNull()
+    expect(screen.queryByTestId('recipient-picker')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'appPlatform.confirmUpdate' }))
     await screen.findByRole('button', { name: 'appPlatform.done' })
     expect(operations()).toHaveLength(1)
@@ -643,20 +655,35 @@ describe('application installation flow', () => {
     mount()
     const user = await preview()
     await user.click(screen.getByRole('button', { name: 'appPlatform.back' }))
-    expect(await screen.findByRole('combobox', { name: 'appPlatform.audience' })).toBeTruthy()
+    expect(await screen.findByTestId('recipient-picker')).toBeTruthy()
   })
 })
 
 describe('opening an installation to organizational units', () => {
-  const groups = (items: unknown[]) => mock.get.mockImplementation((url: string) => Promise.resolve(url.includes('/operations/') ? finished : { items: url.includes('kind=ou') ? items : [], next_cursor: '' }))
+  // The first page of subjects names the review; the directory (the picker's source) finds the Default OU.
+  const groups = (items: Array<{ id: string; name: string; default?: boolean }>) => mock.get.mockImplementation((url: string) => {
+    if (url.includes('/operations/')) return Promise.resolve(finished)
+    if (url === '/api/directory/ous') return Promise.resolve({ ous: items.map(i => ({ id: Number(i.id), principal: `g:${i.id}`, name: i.name, parentId: 0, restricted: false, isDefault: !!i.default, directMembers: 0, headcount: 0 })) })
+    return Promise.resolve({ items: url.includes('kind=ou') ? items : [], next_cursor: '' })
+  })
+  it('picks organizational units only, as a union, and may pick the Default OU', async () => {
+    groups([{ id: '7', name: 'Research' }])
+    mount()
+    await start(false)
+    const picker = await screen.findByTestId('recipient-picker')
+    expect(picker.getAttribute('data-ou-only')).toBe('true')
+    expect(picker.getAttribute('data-mode')).toBe('union')
+    expect(picker.getAttribute('data-default')).toBe('true')
+  })
+
   it('sends the chosen OU ids as open_to_ous and shows them in the review', async () => {
     groups([{ id: '7', name: 'Research' }])
     mock.post.mockImplementation((url: string) => Promise.resolve(url.endsWith('/plans') ? { ...review(), review: { ...review().review, open_to_ous: ['7'] } } : { operation_id: operation }))
     mount()
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'start' }))
-    await user.click(await screen.findByRole('combobox', { name: 'appPlatform.audience' }))
-    await user.click(await screen.findByText('Research (7)'))
+    await user.click(await screen.findByRole('button', { name: 'pick-7' }))
+    expect(screen.getByTestId('recipient-value').textContent).toBe('g:7')
     await user.click(await screen.findByRole('button', { name: 'appPlatform.next' }))
     const dialog = await screen.findByRole('dialog')
     await screen.findByRole('document')
@@ -665,15 +692,43 @@ describe('opening an installation to organizational units', () => {
     expect(mock.get.mock.calls.some(([url]) => String(url).includes('kind=user'))).toBe(false)
   })
 
+  it('names a chosen unit that the first page of subjects did not carry', async () => {
+    groups([{ id: '7', name: 'Research' }])
+    mock.post.mockImplementation((url: string, body?: { principals?: string[] }) => Promise.resolve(
+      url.endsWith('/plans') ? { ...review(), review: { ...review().review, open_to_ous: ['42'] } }
+        : url === '/api/directory/resolve' ? { items: (body?.principals ?? []).map(p => ({ principal: p, kind: 'group', name: 'Far away', display: 'Far away', path: [], restricted: false, missing: false })) }
+        : { operation_id: operation }))
+    mount()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'start' }))
+    await user.click(await screen.findByRole('button', { name: 'pick-7' }))
+    await user.click(await screen.findByRole('button', { name: 'appPlatform.next' }))
+    const dialog = await screen.findByRole('dialog')
+    await screen.findByRole('document')
+    expect(await within(dialog).findByText('Far away')).toBeTruthy()
+  })
+
+  it('keeps at most 128 units: more is said and cannot be continued', async () => {
+    groups([{ id: '7', name: 'Research' }])
+    mount()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'start' }))
+    await user.click(await screen.findByRole('button', { name: 'pick-many' }))
+    expect(await screen.findByText('appPlatform.audienceTooMany')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'appPlatform.next' }) as HTMLButtonElement).disabled).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'pick-7' }))
+    expect(screen.queryByText('appPlatform.audienceTooMany')).toBeNull()
+    expect((screen.getByRole('button', { name: 'appPlatform.next' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it('says that choosing the Default OU opens the application to every organizational unit', async () => {
     groups([{ id: '1', name: 'Default', default: true }, { id: '7', name: 'Research' }])
     mount()
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'start' }))
-    await user.click(await screen.findByRole('combobox', { name: 'appPlatform.audience' }))
-    await user.click(await screen.findByText('Research (7)'))
+    await user.click(await screen.findByRole('button', { name: 'pick-7' }))
     expect(screen.queryByText('appPlatform.defaultOUNote')).toBeNull()
-    await user.click(await screen.findByText('Default (1)'))
+    await user.click(await screen.findByRole('button', { name: 'pick-default' }))
     expect(await screen.findByText('appPlatform.defaultOUNote')).toBeTruthy()
   })
 
@@ -756,27 +811,5 @@ describe('a rejected or interrupted confirmation', () => {
     sessionStorage.setItem(storageKey, JSON.stringify({ plan_id: plan, plan_sha256: digest, idempotency_key: operation }))
     mount()
     expect(await screen.findByRole('button', { name: 'appPlatform.retrySame' })).toBeTruthy()
-  })
-})
-
-describe('the organizational unit directory', () => {
-  it('discards a cursor response overtaken by a reload of the directory', async () => {
-    let resolve!: (value: unknown) => void
-    let fresh = false
-    mock.get.mockImplementation((url: string) => url.includes('kind=ou&after=')
-      ? new Promise(done => { resolve = done })
-      : Promise.resolve(url.includes('kind=ou') ? { items: [{ id: fresh ? '2' : '1', name: fresh ? 'Fresh' : 'First' }], next_cursor: '1' } : url.includes('/operations/') ? finished : { items: [], next_cursor: '' }))
-    const page = mount()
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'start' }))
-    await user.click(await screen.findByRole('button', { name: 'appPlatform.moreGroups' }))
-    fresh = true
-    mock.t = key => key
-    page.rerender(tree())
-    await act(async () => { resolve({ items: [{ id: '9', name: 'Stale' }], next_cursor: '' }) })
-    await waitFor(() => expect((screen.getByRole('combobox', { name: 'appPlatform.audience' }) as HTMLInputElement).disabled).toBe(false))
-    await user.click(screen.getByRole('combobox', { name: 'appPlatform.audience' }))
-    await screen.findByText('Fresh (2)')
-    expect(screen.queryByText('Stale (9)')).toBeNull()
   })
 })

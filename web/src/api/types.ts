@@ -1168,15 +1168,6 @@ export interface Announcement {
   endsAt: string
 }
 
-// Somebody an announcement (or a report version) can be addressed to: an OU or one account, in the
-// single-column `g:<id>` / `u:<name>` encoding the store uses.
-export interface Principal {
-  principal: string
-  name: string
-  restricted?: boolean
-  display?: string
-}
-
 // One announcement as the ADMIN sees it (GET /api/admin/announcements) — the whole row.
 export interface AdminAnnouncement extends Announcement {
   ord: number
@@ -2072,3 +2063,53 @@ export interface TaskItem {
   cancel?: string
   link: string
 }
+
+// The directory every recipient picker reads (GET /api/directory/*, session auth). An OU is `g:<id>`
+// and an account `u:<name>`, the same single-column encoding grants and announcements store.
+export interface DirectoryOu {
+  id: number
+  principal: string
+  name: string
+  /** 0 = a root. */
+  parentId: number
+  restricted: boolean
+  isDefault: boolean
+  /** Accounts attached directly to this OU (not its subtree). */
+  directMembers: number
+  /** Accounts in this OU and everything beneath it. */
+  headcount: number
+}
+
+export interface DirectoryMember {
+  principal: string
+  username: string
+  display: string
+  ouId: number
+  /** Names of the OU chain, root first. */
+  ouPath: string[]
+  restricted: boolean
+  active: boolean
+}
+
+export interface DirectoryOusResp { ous: DirectoryOu[] }
+export interface DirectoryMembersResp { members: DirectoryMember[]; total: number }
+export interface DirectorySearchResp {
+  ous: Array<DirectoryOu & { path: string[] }>
+  users: DirectoryMember[]
+  usersTruncated: boolean
+}
+
+export interface DirectoryResolvedItem {
+  principal: string
+  kind: 'group' | 'user'
+  name: string
+  display: string
+  path: string[]
+  /** For an account, the id of the OU it belongs to. */
+  ouId?: number
+  restricted: boolean
+  /** The OU or account no longer exists. */
+  missing: boolean
+}
+export interface DirectoryResolveResp { items: DirectoryResolvedItem[] }
+export interface DirectoryReachResp { count: number }

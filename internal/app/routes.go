@@ -298,6 +298,12 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	s.perm(mux, "POST /api/reports", PermEditReport, s.apiReportCreate)
 	s.perm(mux, "PUT /api/reports/{id}", PermEditReport, s.apiReportSave)
 	s.perm(mux, "DELETE /api/reports/{id}", PermEditReport, s.apiReportDelete)
+	// Recipient picker (read-only): browse the OU tree lazily and search server-side.
+	s.perm(mux, "GET /api/directory/ous", PermEditReport, s.apiDirectoryOUs)
+	s.perm(mux, "GET /api/directory/members", PermEditReport, s.apiDirectoryMembers)
+	s.perm(mux, "GET /api/directory/search", PermEditReport, s.apiDirectorySearch)
+	s.perm(mux, "POST /api/directory/resolve", PermEditReport, s.apiDirectoryResolve)
+	s.perm(mux, "POST /api/directory/reach", PermEditReport, s.apiDirectoryReach)
 	// The edit history. Same permission and same parent-report authorization as the editor: a
 	// revision carries no viewer rows of its own, so the report's read scope is the only scope there
 	// is. Restore is a save, not a fourth write path — see report_revision_api.go.

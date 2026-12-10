@@ -42,14 +42,7 @@ func (s *Server) apiAdminVersions(w http.ResponseWriter, r *http.Request, user s
 		jsonError(w, http.StatusInternalServerError, "database error")
 		return
 	}
-	users := make([]map[string]any, 0)
-	for _, u := range s.st.Users() {
-		users = append(users, map[string]any{
-			"principal": userPrincipal(u.Username), "name": u.Username,
-			"restricted": u.Restricted, "display": u.Name(),
-		})
-	}
-	writeJSON(w, map[string]any{"versions": versions, "groups": groups, "users": users, "ou_effective": effective})
+	writeJSON(w, map[string]any{"versions": versions, "groups": groups, "ou_effective": effective})
 }
 
 type ouVersionGrant struct {

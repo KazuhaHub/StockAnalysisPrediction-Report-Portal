@@ -56,11 +56,19 @@ vi.mock('../components/Markdown', () => ({
   default: ({ md }: { md?: string }) => <div data-testid="preview">{md}</div>,
 }))
 
+// The recipient picker has its own tests; here it is a stub that shows how it was configured and
+// picks one OU and one account when asked.
+vi.mock('../components/RecipientPicker', () => ({
+  default: ({ value = [], onChange, mode, allowDefaultOU, showReach }: { value?: string[]; onChange?: (v: string[]) => void; mode: string; allowDefaultOU?: boolean; showReach?: boolean }) => (
+    <div data-testid="recipient-picker" data-mode={mode} data-default={String(!!allowDefaultOU)} data-reach={String(showReach)}>
+      <span data-testid="recipient-value">{value.join(',')}</span>
+      <button type="button" onClick={() => onChange?.(['g:3', 'u:alice'])}>pick-two</button>
+    </div>
+  ),
+}))
+
 const baseForm = {
   subtypes: ['深度分析'],
-  groups: [{ principal: 'g:3', name: '华东' }],
-  users: [{ principal: 'u:alice', name: 'alice' }],
-  usersTruncated: false,
   today: '2026-09-02',
   audience: 'grant',
   viewers: [],
@@ -142,6 +150,26 @@ describe('saving', () => {
     expect(sent.viewers).toEqual([])
     // The concurrency token loaded with the form goes back with the save.
     expect(sent.updated_at).toBe('tok')
+  })
+
+  it('addresses a report through the recipient picker: union, and no Default OU (that is "everyone")', async () => {
+    state.form = { ...baseForm, from: 12, manual: true, id: 12, updated_at: 'tok',
+      symbol: '600519', date: '2026-09-02', subtype: '深度分析', title: 't', body_md: '正文',
+      audience: 'grant', viewers: ['g:9'] }
+    renderEditor('/report/12/edit')
+    await screen.findByText('reportEditor.titleEdit')
+    const picker = await screen.findByTestId('recipient-picker')
+    expect(picker.getAttribute('data-mode')).toBe('union')
+    expect(picker.getAttribute('data-default')).toBe('false')
+    // Viewers only limit restricted accounts (unrestricted ones and admins read every report), so a
+    // union headcount would overstate who is held back: the picker must not show one.
+    expect(picker.getAttribute('data-reach')).toBe('false')
+    expect(screen.getByTestId('recipient-value').textContent).toBe('g:9')
+
+    await userEvent.click(screen.getByRole('button', { name: 'pick-two' }))
+    await userEvent.click(screen.getByText('common.save'))
+    await waitFor(() => expect(state.putTo).toBe('/api/reports/12'))
+    expect((state.posted as Record<string, unknown>).viewers).toEqual(['g:3', 'u:alice'])
   })
 
   it('sends the token the last save returned, not the one the page loaded with', async () => {

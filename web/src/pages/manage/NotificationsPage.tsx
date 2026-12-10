@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Alert, App, Button, Checkbox, Drawer, Form, Input, InputNumber, Modal, Select, Space, Switch, Tabs, Tag, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
 import Confirm from '../../components/Confirm'
+import RecipientPicker from '../../components/RecipientPicker'
 import { notifications, type NotificationChannel, type NotificationDelivery, type NotificationDeliveryDetail, type NotificationOverview, type NotificationRoute, type NotificationChannelInput, type NotificationRouteInput, type NotificationState } from '../../api/notifications'
 import { errText } from '../../api/client'
 import { useLoadFailure } from '../../lib/useOnReconnect'
@@ -209,7 +210,7 @@ export default function NotificationsPage() {
         <Form.Item name="channel_id" label={t('notify.channels')} rules={[{ required: true }]}><Select options={channels.filter(c => !c.id.startsWith('legacy:')).map(c => ({ value: c.id, label: c.label }))} /></Form.Item>
         <Form.Item name="events" label={t('notify.events')} rules={[{ required: true }]}><Select mode="multiple" options={data?.events.map(value => ({ value, label: eventLabel(value) }))} /></Form.Item>
         <Form.Item name="recipient_mode" label={t('notify.audience')} rules={[{ required: true }]}><Select options={['grant', 'creator', 'destination'].map(value => ({ value, label: t(`notify.mode.${value}`) }))} /></Form.Item>
-        {recipientMode === 'grant' && <Form.Item name="grants" label={t('notify.grants')} extra={t('notify.emptyGrants')}><Select mode="multiple" optionFilterProp="label" options={data?.principals.map(p => ({ value: p.principal, label: `${t(`notify.principal.${p.kind}`)}: ${p.label}` }))} /></Form.Item>}
+        {recipientMode === 'grant' && <Form.Item name="grants" label={t('notify.grants')} extra={t('notify.emptyGrants')}><RecipientPicker mode="union" allowDefaultOU /></Form.Item>}
         {recipientMode !== 'destination' && <Form.Item name="mandatory" label={t('notify.mandatory')} valuePropName="checked"><Switch /></Form.Item>}
         <Form.Item name="enabled" label={t('notify.enabled')} valuePropName="checked"><Switch /></Form.Item>
       </Form>

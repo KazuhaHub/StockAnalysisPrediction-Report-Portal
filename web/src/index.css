@@ -3846,3 +3846,57 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 @media (prefers-reduced-motion: reduce) {
   .rp-card-table:not(.rp-card-table--cards) .ant-table-tbody > tr:is(.rp-row-toggle, .ant-table-expanded-row) > td { transition: none; }
 }
+
+/* Recipient picker (components/RecipientPicker): the field with its chips, and the two-pane dialog.
+   Below the `sm` breakpoint the dialog is full screen and the panes stack: the browser fills the
+   space and the selected list stays a compact section at the bottom that never collapses. */
+.rp-recipient-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  min-height: 40px;
+  padding: 4px 8px;
+  border: 1px solid var(--ant-color-border);
+  border-radius: var(--ant-border-radius);
+  background: var(--ant-color-bg-container);
+  transition: border-color 0.2s;
+}
+.rp-recipient-field:hover { border-color: var(--ant-color-primary-hover); }
+.rp-recipient-hint, .rp-recipient-summary { margin-top: 6px; font-size: 13px; }
+.rp-recipient-chip { display: inline-flex; align-items: center; gap: 6px; margin: 0; max-width: 100%; padding-inline: 8px 2px; }
+.rp-recipient-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-recipient-chip-sub { font-size: 12px; white-space: nowrap; }
+.rp-recipient-chip-tag { margin: 0 0 0 6px; font-size: 11px; line-height: 18px; }
+.rp-recipient-chip .rp-recipient-chip-tag { margin: 0; }
+.rp-recipient-chip-x.ant-btn { width: 20px; height: 20px; min-width: 20px; padding: 0; font-size: 10px; }
+.rp-recipient-body { display: grid; grid-template-columns: 1fr 1fr; height: min(520px, calc(100dvh - 200px)); min-height: 0; border-block: 1px solid var(--ant-color-split); }
+.rp-recipient-body--stacked { display: flex; flex-direction: column; flex: 1; height: auto; border-block: 0; }
+.rp-recipient-browser { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-inline-end: 1px solid var(--ant-color-split); }
+.rp-recipient-body--stacked .rp-recipient-browser { flex: 1 1 0; border-inline-end: 0; border-bottom: 1px solid var(--ant-color-split); }
+.rp-recipient-selected { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.rp-recipient-body--stacked .rp-recipient-selected { flex: 0 0 34%; min-height: 136px; }
+.rp-recipient-search { padding: 12px 12px 8px; }
+.rp-recipient-crumbs { padding: 0 16px 8px; }
+.rp-recipient-crumbs .ant-btn-link { padding-inline: 0; height: auto; }
+.rp-recipient-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 8px 8px; }
+.rp-recipient-sect { padding: 8px 8px 4px; font-size: 12px; color: var(--ant-color-text-tertiary); }
+.rp-recipient-row { display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 4px 8px; border-radius: var(--ant-border-radius-sm); transition: background 0.15s; }
+.rp-recipient-row:hover { background: var(--ant-color-fill-tertiary); }
+.rp-recipient-body--stacked .rp-recipient-row { min-height: 44px; }
+.rp-recipient-row .ant-checkbox-wrapper { flex: 1; min-width: 0; align-items: center; }
+.rp-recipient-row .ant-checkbox-wrapper > span:last-child { flex: 1; min-width: 0; }
+.rp-recipient-row-body { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.rp-recipient-row-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.rp-recipient-row-title, .rp-recipient-row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-recipient-row-sub { font-size: 12px; color: var(--ant-color-text-tertiary); }
+.rp-recipient-mark { background: none; color: var(--ant-color-primary); padding: 0; }
+.rp-recipient-drill.ant-btn { flex: none; }
+.rp-recipient-more { padding: 8px; text-align: center; }
+.rp-recipient-state { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 24px 8px; }
+.rp-recipient-selected-head { display: flex; align-items: baseline; justify-content: space-between; padding: 12px 16px 8px; }
+.rp-recipient-note { padding: 8px 16px; font-size: 12px; border-top: 1px solid var(--ant-color-split); }
+.rp-recipient-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) {
+  .rp-recipient-field, .rp-recipient-row { transition: none; }
+}

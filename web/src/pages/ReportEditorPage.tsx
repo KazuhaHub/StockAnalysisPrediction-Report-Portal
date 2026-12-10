@@ -29,9 +29,8 @@ import { useTranslation } from 'react-i18next'
 import Confirm, { confirmAction } from '../components/Confirm'
 import { ApiError, api, errText } from '../api/client'
 import { useLoadFailure } from '../lib/useOnReconnect'
-import type { Principal } from '../api/types'
 import Markdown from '../components/Markdown'
-import { principalOptions } from '../components/principals'
+import RecipientPicker from '../components/RecipientPicker'
 import ReportHistoryDrawer from '../components/ReportHistoryDrawer'
 import { notifyError } from '../lib/notify'
 import { LoadingPlaceholder } from '../components/LoadGate'
@@ -66,9 +65,6 @@ interface EditorForm {
   audience: 'all' | 'grant'
   viewers: string[]
   subtypes: string[]
-  groups: Principal[]
-  users: Principal[]
-  usersTruncated: boolean
   today: string
 }
 
@@ -172,16 +168,6 @@ export default function ReportEditorPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingId, from, reloads, retryKey])
-
-  const audienceOptions = useMemo(
-    () =>
-      principalOptions(data?.groups ?? [], data?.users ?? [], {
-        groups: t('announcementAdmin.principalGroups'),
-        users: t('announcementAdmin.principalUsers'),
-        restricted: t('announcementAdmin.restrictedTag'),
-      }),
-    [data, t],
-  )
 
   // snapshot is exactly the set of fields a save sends, so "changed" means "a save would write
   // something different" — not "a control was touched". Reusing the payload's own shape is what
@@ -469,20 +455,11 @@ export default function ReportEditorPage() {
                     getFieldValue('audience') === 'grant' ? (
                       <Form.Item
                         name="viewers"
-                        extra={
-                          data.usersTruncated
-                            ? t('announcementAdmin.grantsTruncated', { count: data.users.length })
-                            : undefined
-                        }
                         rules={[{ required: true, message: t('reportEditor.audienceRequired') }]}
                       >
-                        <Select
-                          mode="multiple"
-                          allowClear
-                          options={audienceOptions}
-                          optionFilterProp="label"
-                          placeholder={t('reportEditor.audiencePlaceholder')}
-                        />
+                        {/* Union: a report addressed to an OU is readable by its whole subtree. No Default
+                            OU — it sits on every account's chain, which is what "everyone" above means. */}
+                        <RecipientPicker mode="union" showReach={false} />
                       </Form.Item>
                     ) : null
                   }

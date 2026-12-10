@@ -1061,20 +1061,27 @@ func scanUser(scan func(...any) error) (User, error) {
 }
 
 func (s *Store) Users() []User {
+	out, _ := s.UsersErr()
+	return out
+}
+
+// UsersErr is Users that reports a failed read instead of answering with an empty list, for
+// callers that must not mistake a database error for "no accounts".
+func (s *Store) UsersErr() ([]User, error) {
 	rows, err := s.query("SELECT " + userCols + " FROM users u ORDER BY u.role, u.username")
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 	var out []User
 	for rows.Next() {
 		u, err := scanUser(rows.Scan)
 		if err != nil {
-			continue
+			return nil, err
 		}
 		out = append(out, u)
 	}
-	return out
+	return out, rows.Err()
 }
 
 func (s *Store) GetUser(name string) *User {

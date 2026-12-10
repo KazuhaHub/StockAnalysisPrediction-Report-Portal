@@ -6,11 +6,23 @@ import VersionsPage from './VersionsPage'
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), del: vi.fn() }))
 vi.mock('../../api/client', () => ({ api, errText: (error: unknown) => String(error) }))
+
+// The recipient picker has its own tests; here it is a stub that shows how it was configured.
+vi.mock('../../components/RecipientPicker', () => ({
+  default: ({ value = [], onChange, mode, allowDefaultOU, hint, modalNote }: { value?: string[]; onChange?: (v: string[]) => void; mode: string; allowDefaultOU?: boolean; hint?: React.ReactNode; modalNote?: React.ReactNode }) => (
+    <div data-testid="recipient-picker" data-mode={mode} data-default={String(!!allowDefaultOU)}>
+      <span data-testid="recipient-value">{value.join(',')}</span>
+      <div data-testid="recipient-hint">{hint}</div>
+      <div data-testid="recipient-note">{modalNote}</div>
+      <button type="button" onClick={() => onChange?.([...value, 'u:solo'])}>add-solo</button>
+    </div>
+  ),
+}))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: Record<string, unknown>) => (o ? `${key}:${JSON.stringify(o)}` : key) }) }))
 const listing = { versions: [
   { name: 'default', label: 'Internal', ord: 0, visibility: 'all', grants: ['g:1'], is_default: true, reports: 9 },
   { name: 'client', label: 'Client', ord: 1, visibility: 'owner', grants: ['g:2'], is_default: false, reports: 3 },
-], groups: [{ principal: 'g:1', name: 'Default' }, { principal: 'g:2', name: 'Customers' }], users: [] }
+], groups: [{ principal: 'g:1', name: 'Default' }, { principal: 'g:2', name: 'Customers' }] }
 
 beforeEach(() => {
   api.get.mockReset().mockResolvedValue(structuredClone(listing))
@@ -21,7 +33,7 @@ const mount = () => render(<MemoryRouter><App><VersionsPage /></App></MemoryRout
 
 describe('report-version editing', () => {
   it('renders and opens an edition when the server returns null for an empty grant list', async () => {
-    api.get.mockResolvedValueOnce({ versions: [{ ...listing.versions[1], grants: null }], groups: null, users: null })
+    api.get.mockResolvedValueOnce({ versions: [{ ...listing.versions[1], grants: null }], groups: null })
     mount()
     expect(await screen.findByText('versions.noGrants')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'common.edit' }))
@@ -78,7 +90,6 @@ describe('report-version editing', () => {
         { principal: 'g:3', name: 'Acme', parent_id: 2 },
         { principal: 'g:4', name: 'Beta', parent_id: 2 },
       ],
-      users: [{ principal: 'u:solo', name: 'solo' }],
     })
     mount()
     const row = (await screen.findByText('Client')).closest('tr')!
@@ -86,6 +97,22 @@ describe('report-version editing', () => {
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(/versions\.inheritsTo:\{"list":"Acme"\}/)).toBeTruthy()
     expect(within(dialog).getByText(/versions\.ownGrantStops:\{"list":"Beta"\}/)).toBeTruthy()
-    expect(within(dialog).getByLabelText('versions.principalUsers')).toBeTruthy()
+    // A grant resolves at the nearest unit that has one, so choosing an OU implies nothing: mode
+    // "nearest". The Default OU is grantable here (it is the root of the chain).
+    const picker = within(dialog).getByTestId('recipient-picker')
+    expect(picker.getAttribute('data-mode')).toBe('nearest')
+    expect(picker.getAttribute('data-default')).toBe('true')
+    expect(within(dialog).getByTestId('recipient-value').textContent).toBe('g:2')
+    expect(within(dialog).getByTestId('recipient-note').textContent).toContain('versions.grantOUsHint')
+  })
+
+  it('saves OU and account grants as one list', async () => {
+    mount()
+    const row = (await screen.findByText('Client')).closest('tr')!
+    fireEvent.click(within(row).getByRole('button', { name: 'common.edit' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'add-solo' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /common.save/ }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/admin/versions', expect.objectContaining({ grants: ['g:2', 'u:solo'] })))
   })
 })

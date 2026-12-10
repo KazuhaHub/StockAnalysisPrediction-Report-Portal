@@ -1,3 +1,4 @@
+import OrgUnitTreeSelect from '../../components/OrgUnitTreeSelect'
 import { useEffect, useMemo, useState } from 'react'
 import { Alert, App, Button, ConfigProvider, Input, Select, Space, Switch, Tooltip, Typography } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
@@ -187,14 +188,14 @@ export default function SSORulesEditor({
       title: t('sso.rules.targetGroup'),
       width: 160,
       render: (_: unknown, _r: SSORuleRow, i: number) => (
-        <Select
-          size="small"
+        <OrgUnitTreeSelect
+          groups={groups}
+          includeDefault
+          defaultLabel={t('users.defaultGroupTag')}
           allowClear
-          style={{ width: '100%' }}
           placeholder={t('sso.rules.unchanged')}
           value={rules[i].target_group || undefined}
-          options={groups.map((g) => ({ value: g.id, label: g.name }))}
-          onChange={(v) => patch(i, { target_group: v || 0 })}
+          onChange={(v) => patch(i, { target_group: Number(v) || 0 })}
         />
       ),
     },

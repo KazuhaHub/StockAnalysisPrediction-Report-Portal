@@ -110,19 +110,12 @@ func (s *Server) apiNotifications(w http.ResponseWriter, r *http.Request, user s
 		notificationAPIError(w, err)
 		return
 	}
-	principals := []map[string]string{}
-	for _, u := range s.st.Users() {
-		principals = append(principals, map[string]string{"principal": userPrincipal(u.Username), "label": u.Name(), "kind": "user"})
-	}
-	for _, g := range s.st.ListUserGroups() {
-		principals = append(principals, map[string]string{"principal": groupPrincipal(g.ID), "label": g.Name, "kind": "group"})
-	}
 	token, counts, err := s.st.notificationQueueReview()
 	if err != nil {
 		notificationAPIError(w, err)
 		return
 	}
-	writeJSON(w, map[string]any{"channels": views, "routes": routes, "events": s.notificationEvents(), "principals": principals, "dispatch_paused": s.st.GetSetting("notification_dispatch_paused", "0") == "1", "review_token": token, "counts": counts, "retention": s.st.notificationRetention()})
+	writeJSON(w, map[string]any{"channels": views, "routes": routes, "events": s.notificationEvents(), "dispatch_paused": s.st.GetSetting("notification_dispatch_paused", "0") == "1", "review_token": token, "counts": counts, "retention": s.st.notificationRetention()})
 }
 
 func (s *Server) apiNotificationChannelSave(w http.ResponseWriter, r *http.Request, user string) {

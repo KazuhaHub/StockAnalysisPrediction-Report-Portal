@@ -35,7 +35,6 @@ export interface NotificationOverview {
   channels: NotificationChannel[]
   routes: NotificationRoute[]
   events: string[]
-  principals: Array<{ principal: string; label: string; kind: 'user' | 'group' }>
   dispatch_paused: boolean
   review_token: string
   counts: Record<'pending' | 'leased' | 'retry_wait' | 'uncertain', number>

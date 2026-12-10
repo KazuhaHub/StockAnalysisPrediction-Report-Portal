@@ -37,6 +37,44 @@ func block(t *testing.T, doc map[string]any, name string) map[string]any {
 	return m
 }
 
+// The registration default-OU picker draws the OU tree, so each unit carries its parent and whether
+// it is the Default OU.
+func TestTheSecurityPageListsUnitsAsATree(t *testing.T) {
+	t.Parallel()
+	s := limitsServer(t)
+	parent, err := s.st.CreateUserGroup("Parent", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := s.st.CreateUserGroup("Child", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.st.SetGroupParent(child, parent); err != nil {
+		t.Fatal(err)
+	}
+	groups, _ := readSecurity(t, s)["groups"].([]any)
+	var sawChild, sawDefault bool
+	for _, raw := range groups {
+		g := raw.(map[string]any)
+		if _, ok := g["parent_id"]; !ok {
+			t.Fatalf("a unit has no parent_id: %v", g)
+		}
+		if int64(g["id"].(float64)) == child {
+			sawChild = true
+			if int64(g["parent_id"].(float64)) != parent {
+				t.Errorf("child parent_id = %v, want %d", g["parent_id"], parent)
+			}
+		}
+		if g["is_default"] == true {
+			sawDefault = true
+		}
+	}
+	if !sawChild || !sawDefault {
+		t.Errorf("child listed=%v, default flagged=%v", sawChild, sawDefault)
+	}
+}
+
 // The three blocks report what the portal is actually doing, on a portal that has never saved them.
 func TestTheSecurityPageShowsTheShippedPolicy(t *testing.T) {
 	t.Parallel()

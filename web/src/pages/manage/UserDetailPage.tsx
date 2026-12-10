@@ -1,3 +1,4 @@
+import OrgUnitTreeSelect from '../../components/OrgUnitTreeSelect'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { flushSync } from 'react-dom'
@@ -284,13 +285,15 @@ export default function UserDetailPage() {
                           <Select id="ud-role" value={draft.value.role} onChange={(role) => draft.patch({ role })} options={roles.map((r) => ({ value: r.code, label: r.name }))} />
                         </Form.Item>
                         <Form.Item label={t('users.group')} htmlFor="ud-group" extra={t('users.primaryGroupHint')}>
-                          <Select
+                          <OrgUnitTreeSelect
                             id="ud-group"
+                            groups={groups}
+                            includeDefault
+                            defaultLabel={t('users.defaultGroupTag')}
                             allowClear
                             placeholder={t('users.inheritDefault')}
                             value={draft.value.primary_group || undefined}
-                            onChange={(id?: number) => draft.patch({ primary_group: id ?? 0 })}
-                            options={groups.map((g) => ({ value: g.id, label: g.is_default ? `${g.name} · ${t('users.defaultGroupTag')}` : g.name }))}
+                            onChange={(id) => draft.patch({ primary_group: id === undefined ? 0 : Number(id) })}
                           />
                         </Form.Item>
                         <Form.Item label={t('users.expires')} htmlFor="ud-expires" extra={t('users.expiresHint')}>

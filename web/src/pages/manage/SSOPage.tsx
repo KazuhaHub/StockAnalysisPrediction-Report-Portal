@@ -1,3 +1,4 @@
+import OrgUnitTreeSelect from '../../components/OrgUnitTreeSelect'
 import { useEffect, useState } from 'react'
 import { Alert, App, Button, Card, Collapse, Form, Grid, Input, InputNumber, Select, Space, Switch, Tabs, Tag, Typography, Upload } from 'antd'
 import { CopyOutlined, ReloadOutlined } from '@ant-design/icons'
@@ -435,13 +436,7 @@ function ProviderForm({
         />
       </Form.Item>
       <Form.Item name="default_group" label={t('sso.defaultGroup')} extra={t('sso.defaultGroupHint')}>
-        <Select
-          allowClear
-          options={groups.map((g) => ({
-            value: g.id,
-            label: g.restricted_effective ? `${g.name} · ${t('users.restrictedTag')}` : g.name,
-          }))}
-        />
+        <OrgUnitTreeSelect groups={groups.map((g) => ({ ...g, restricted: g.restricted_effective }))} includeDefault defaultLabel={t('users.defaultGroupTag')} allowClear />
       </Form.Item>
       <Form.Item name="default_expiry_days" label={t('sso.defaultExpiry')} extra={t('sso.defaultExpiryHint')}>
         <InputNumber min={0} max={3650} style={{ width: '100%' }} />

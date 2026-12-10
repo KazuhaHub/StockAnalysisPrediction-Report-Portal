@@ -1,3 +1,4 @@
+import OrgUnitTreeSelect from '../../components/OrgUnitTreeSelect'
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, App, Card, ConfigProvider, Divider, Input, InputNumber, Radio, Select, Space, Switch, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
@@ -79,6 +80,8 @@ interface GroupRow {
   id: number
   name: string
   restricted?: boolean
+  parent_id?: number
+  is_default?: boolean
 }
 
 interface SecurityDraft {
@@ -372,17 +375,13 @@ function GlobalSecuritySettings() {
             />
           </Row>
           <Row label={t('security.regGroup')} hint={t('security.regGroupHint')}>
-            <Select
-              value={reg.default_group || ''}
-              style={{ width: '100%' }}
-              onChange={(v) => setReg({ ...reg, default_group: v })}
-              options={[
-                { value: '', label: t('security.regGroupNone') },
-                ...groups.map((g) => ({
-                  value: String(g.id),
-                  label: g.restricted ? `${g.name} · ${t('users.restrictedTag')}` : g.name,
-                })),
-              ]}
+            <OrgUnitTreeSelect
+              groups={groups}
+              includeDefault
+              defaultLabel={t('users.defaultGroupTag')}
+              value={reg.default_group ? Number(reg.default_group) : ''}
+              onChange={(v) => setReg({ ...reg, default_group: v === undefined || v === '' ? '' : String(v) })}
+              extraOptions={[{ value: '', label: t('security.regGroupNone') }]}
             />
           </Row>
           <Row label={t('security.regExpiry')} hint={t('security.regExpiryHint')}>

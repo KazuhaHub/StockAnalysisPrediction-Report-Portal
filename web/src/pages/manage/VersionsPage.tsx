@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, App, Button, ConfigProvider, Drawer, Form, Input, Select, Space, Tag, TreeSelect, Typography } from 'antd'
+import { Alert, App, Button, ConfigProvider, Drawer, Form, Input, Select, Space, Tag, Typography } from 'antd'
 import { DeleteOutlined, EditOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import Confirm from '../../components/Confirm'
@@ -13,7 +13,9 @@ import { PolicyPage } from './OUPolicyWorkspace'
 import CardTable from '../../components/CardTable'
 import { notifyError } from '../../lib/notify'
 import { confirmLeave } from './useLeaveGuard'
-import { grantInheritance, ouTreeData, type GrantOU } from './versionGrantTree'
+import { grantInheritance, type GrantOU } from './versionGrantTree'
+import RecipientPicker from '../../components/RecipientPicker'
+import { usePrincipalNames } from '../../components/useRecipientDirectory'
 
 interface VersionRow {
   name: string
@@ -39,7 +41,6 @@ function VersionRegistry() {
   const { message, modal } = App.useApp()
   const [versions, setVersions] = useState<VersionRow[]>([])
   const [groups, setGroups] = useState<Principal[]>([])
-  const [users, setUsers] = useState<Principal[]>([])
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [loadErr, setLoadErr] = useState('')
@@ -55,11 +56,10 @@ function VersionRegistry() {
   const load = (opts?: LoadOpts) => {
     setLoading(true)
     setLoadErr('')
-    return api.get<{ versions: (Omit<VersionRow, 'grants'> & { grants: string[] | null })[]; groups: Principal[]; users: Principal[] }>('/api/admin/versions')
+    return api.get<{ versions: (Omit<VersionRow, 'grants'> & { grants: string[] | null })[]; groups: Principal[] }>('/api/admin/versions')
       .then((result) => {
         setVersions((result.versions ?? []).map((version) => ({ ...version, grants: version.grants ?? [] })))
         setGroups(result.groups ?? [])
-        setUsers(result.users ?? [])
         setLoaded(true)
       })
       .then(...settleOnAnswer(() => setLoading(false), opts))
@@ -104,20 +104,18 @@ function VersionRegistry() {
     catch (error) { notifyError(errText(error, t)) }
   }
   const patch = (changes: Partial<VersionRow>) => setDraft((value) => value ? { ...value, ...changes } : value)
-  // OUs are picked from the tree, so a grant visibly covers the units beneath it; accounts from a list.
+  // The OU tree below is only for saying what a grant reaches; picking goes through the directory.
   const ous: GrantOU[] = groups.map((group) => ({ ...group, parent_id: group.parent_id ?? 0 }))
-  const ouTree = ouTreeData(ous)
-  const userOptions = users.map((user) => ({ value: user.principal,
-    label: user.display && user.display !== user.name ? `${user.display} (${user.name})` : user.name }))
   const draftOUs = draft ? draft.grants.filter((principal) => principal.startsWith('g:')) : []
-  const draftUsers = draft ? draft.grants.filter((principal) => !principal.startsWith('g:')) : []
   const otherGrants: Record<string, string[]> = {}
   for (const version of versions) {
     if (!adding && version.name === original?.name) continue
     for (const principal of version.grants) (otherGrants[principal] ??= []).push(version.label || version.name)
   }
   const reach = grantInheritance(draftOUs, ous, otherGrants)
-  const names = new Map([...groups, ...users].map((principal) => [principal.principal, principal.display || principal.name]))
+  const groupNames = new Map(groups.map((group) => [group.principal, group.name]))
+  const userName = usePrincipalNames(versions.flatMap((version) => version.grants).filter((principal) => !principal.startsWith('g:')))
+  const nameOf = (principal: string) => groupNames.get(principal) ?? userName(principal)
   const filtered = versions.filter((version) => [version.name, version.label].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
 
   return (
@@ -140,7 +138,7 @@ function VersionRegistry() {
             </Space> },
             { title: t('versions.visibility'), dataIndex: 'visibility', render: (value: VersionRow['visibility']) => t(VISIBILITY[value] ?? value) },
             { title: t('versions.grants'), render: (_, version) => <Typography.Text type={version.grants.length ? undefined : 'secondary'}>
-              {version.grants.map((principal) => names.get(principal) ?? principal).join(', ') || t('versions.noGrants')}
+              {version.grants.map(nameOf).join(', ') || t('versions.noGrants')}
             </Typography.Text> },
             { title: t('versions.reportCount'), dataIndex: 'reports', width: 90 },
             { title: '', width: 100, align: 'right', render: (_, version) => <Space size={4}>
@@ -170,19 +168,25 @@ function VersionRegistry() {
                 options={Object.entries(VISIBILITY).map(([value, label]) => ({ value, label: t(label) }))} />
             </Form.Item>
             <Typography.Paragraph type="secondary">{t('versions.grantsHint')}</Typography.Paragraph>
-            <Form.Item label={t('versions.principalGroups')} extra={<Space orientation="vertical" size={2}>
-              <span>{t('versions.grantOUsHint')}</span>
-              {reach.inherits.length > 0 && <span>{t('versions.inheritsTo', { list: reach.inherits.join('、') })}</span>}
-              {reach.stopped.length > 0 && <Typography.Text type="warning" style={{ fontSize: 'inherit' }}>{t('versions.ownGrantStops', { list: reach.stopped.join('、') })}</Typography.Text>}
-            </Space>}>
-              <TreeSelect aria-label={t('versions.principalGroups')} multiple allowClear treeDefaultExpandAll showSearch
-                treeNodeFilterProp="title" value={draftOUs} treeData={ouTree} placeholder={t('versions.grantsPlaceholder')}
-                treeTitleRender={(node) => <span>{String(node.title)}{node.restricted && <Tag color="volcano" style={{ marginInlineStart: 6 }}>{t('versions.restrictedTag')}</Tag>}</span>}
-                onChange={(value: string[]) => patch({ grants: [...value, ...draftUsers] })} />
-            </Form.Item>
-            <Form.Item label={t('versions.principalUsers')} extra={t('versions.grantUsersHint')}>
-              <Select aria-label={t('versions.principalUsers')} mode="multiple" allowClear value={draftUsers}
-                onChange={(value: string[]) => patch({ grants: [...draftOUs, ...value] })} options={userOptions} optionFilterProp="label" />
+            <Form.Item label={t('versions.grants')}>
+              {/* Nearest: a grant resolves at the nearest unit that has one, so choosing an OU implies
+                  nothing about the units beneath it; the summary under the field says what it reaches. */}
+              <RecipientPicker
+                mode="nearest"
+                allowDefaultOU
+                value={draft.grants}
+                onChange={(grants) => patch({ grants })}
+                hint={<Space orientation="vertical" size={2}>
+                  <span>{t('versions.grantOUsHint')}</span>
+                  {reach.inherits.length > 0 && <span>{t('versions.inheritsTo', { list: reach.inherits.join('、') })}</span>}
+                  {reach.stopped.length > 0 && <Typography.Text type="warning" style={{ fontSize: 'inherit' }}>{t('versions.ownGrantStops', { list: reach.stopped.join('、') })}</Typography.Text>}
+                  <span>{t('versions.grantUsersHint')}</span>
+                </Space>}
+                modalNote={<Space orientation="vertical" size={2}>
+                  <span>{t('versions.grantOUsHint')}</span>
+                  <span>{t('versions.grantUsersHint')}</span>
+                </Space>}
+              />
             </Form.Item>
           </Form>
         </ConfigProvider>}

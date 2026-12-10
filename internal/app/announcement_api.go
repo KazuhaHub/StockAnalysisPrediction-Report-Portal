@@ -210,14 +210,9 @@ func adminAnnouncementJSON(a Announcement) map[string]any {
 	}
 }
 
-// maxPickerUsers bounds the account list the editor offers. VersionsPage puts every account into a
-// Select with no paging, which is fine at fifty and unusable at five thousand; here the list is
-// capped, the page says so, and an admin who needs an account past the cap types the principal.
-const maxPickerUsers = 200
-
-// apiAdminAnnouncements lists every row for the management page, plus the principals a row can be
-// addressed to — one round trip, because the page cannot render the audience of an existing
-// announcement without the names to render it with.
+// apiAdminAnnouncements lists every row for the management page. The principals a row can be
+// addressed to are not part of it: the editor picks them from the directory (/api/directory/*),
+// which browses and searches server-side instead of shipping a capped list.
 //
 // Times go out as UTC instants and the editor renders them in the operator's own clock, the way
 // every other instant in this app is shown (lib/datetime.ts): the panel timezone governs
@@ -228,14 +223,9 @@ func (s *Server) apiAdminAnnouncements(w http.ResponseWriter, r *http.Request, u
 	for _, a := range list {
 		items = append(items, adminAnnouncementJSON(a))
 	}
-	// The Default OU is on every account's chain, so addressing it is addressing everybody — which
-	// audience='all' already says. The save path refuses it; leaving it out of the picker means an
-	// admin never has to discover that by being rejected.
-	groups, users, truncated := s.recipientPicker(false)
 	writeJSON(w, map[string]any{
-		"items": items, "groups": groups, "users": users,
-		"usersTruncated": truncated,
-		"collapse":       s.announcementCollapse(),
+		"items":    items,
+		"collapse": s.announcementCollapse(),
 	})
 }
 

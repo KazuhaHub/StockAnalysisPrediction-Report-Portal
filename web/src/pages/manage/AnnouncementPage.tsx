@@ -8,7 +8,6 @@ import {
   Empty,
   Form,
   Input,
-  Radio,
   Segmented,
   Select,
   Space,
@@ -41,9 +40,10 @@ import AnnouncementVarInsert from '../../components/AnnouncementVarInsert'
 import { checkAnnouncementVars } from '../../lib/announcementVars'
 import { useOptionalSite } from '../../site'
 import type { TextAreaRef } from 'antd/es/input/TextArea'
-import type { Principal } from '../../api/types'
 import { DragHandle, SortableItem, SortableWrapper } from './dnd'
-import { principalName, principalOptions } from '../../components/principals'
+import RecipientPicker from '../../components/RecipientPicker'
+import PrincipalSearchSelect from '../../components/PrincipalSearchSelect'
+import { usePrincipalNames } from '../../components/useRecipientDirectory'
 import LoadGate from '../../components/LoadGate'
 import { notifyError } from '../../lib/notify'
 import StatusTag from '../../components/StatusTag'
@@ -93,9 +93,6 @@ export default function AnnouncementPage() {
   const { refresh: refreshFeed } = useAnnouncements()
   const { token } = theme.useToken()
   const [items, setItems] = useState<AdminAnnouncement[]>([])
-  const [groups, setGroups] = useState<Principal[]>([])
-  const [users, setUsers] = useState<Principal[]>([])
-  const [usersTruncated, setUsersTruncated] = useState(false)
   const [collapse, setCollapse] = useState(false)
   const [previewAs, setPreviewAs] = useState<string | undefined>()
   const [preview, setPreview] = useState<Announcement[] | null>(null)
@@ -141,19 +138,10 @@ export default function AnnouncementPage() {
     setLoading(true)
     setLoadErr('')
     return api
-      .get<{
-        items: AdminAnnouncement[]
-        groups: Principal[]
-        users: Principal[]
-        usersTruncated: boolean
-        collapse: boolean
-      }>('/api/admin/announcements')
+      .get<{ items: AdminAnnouncement[]; collapse: boolean }>('/api/admin/announcements')
       .then((r) => {
         setItems(r.items || [])
         setCollapse(r.collapse === true)
-        setGroups(r.groups || [])
-        setUsers(r.users || [])
-        setUsersTruncated(r.usersTruncated === true)
         setLoaded(true)
       })
       // Not a `finally`-only settle: a failed GET that renders as "no announcements yet" looks
@@ -288,14 +276,8 @@ export default function AnnouncementPage() {
     await refreshed()
   }
 
-  // Two groups, the way the report-versions picker does it, so an admin who has used one knows
-  // this one. Shared with the report editor, which addresses the same principals.
-  const audienceOptions = principalOptions(groups, users, {
-    groups: t('announcementAdmin.principalGroups'),
-    users: t('announcementAdmin.principalUsers'),
-    restricted: t('announcementAdmin.restrictedTag'),
-  })
-  const nameOf = (p: string) => principalName(groups, users, p)
+  // Recipients are named through the directory, a batch at a time, so a row never prints `g:7`.
+  const nameOf = usePrincipalNames([...items.flatMap((a) => a.grants), ...(previewAs ? [previewAs] : [])])
 
   const loadPreview = (principal?: string) => {
     setPreviewAs(principal)
@@ -444,15 +426,11 @@ export default function AnnouncementPage() {
                 admins too — so "addressed correctly" and "addressed to nobody" look identical from
                 here. This is the only cheap way to tell them apart before publishing, and it asks
                 the server the same question a real reader's browser asks. */}
-            <Select
-              allowClear
-              showSearch
-              optionFilterProp="label"
+            <PrincipalSearchSelect
               style={{ minWidth: 200 }}
               placeholder={t('announcementAdmin.previewAs')}
               value={previewAs}
               onChange={loadPreview}
-              options={audienceOptions}
             />
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               {t('announcementAdmin.hint')}
@@ -617,12 +595,11 @@ export default function AnnouncementPage() {
             />
           </Form.Item>
           <Form.Item name="audience" label={t('announcementAdmin.audience')}>
-            <Radio.Group
+            <Segmented
               options={[
                 { value: 'all', label: t('announcementAdmin.audience.all') },
                 { value: 'grant', label: t('announcementAdmin.audience.grant') },
               ]}
-              optionType="button"
             />
           </Form.Item>
           <Form.Item shouldUpdate={(a, b) => a.audience !== b.audience} noStyle>
@@ -631,19 +608,14 @@ export default function AnnouncementPage() {
                 <Form.Item
                   name="grants"
                   label={t('announcementAdmin.grants')}
-                  extra={usersTruncated ? t('announcementAdmin.grantsTruncated', { count: users.length }) : undefined}
                   // Saving a targeted announcement with nobody in its audience stores a row that
                   // reaches no one and reports no problem — the standard path to an operator
                   // concluding the feature is broken. The server refuses it too.
                   rules={[{ required: true, message: t('announcementAdmin.grantsRequired') }]}
                 >
-                  <Select
-                    mode="multiple"
-                    allowClear
-                    options={audienceOptions}
-                    optionFilterProp="label"
-                    placeholder={t('announcementAdmin.grantsPlaceholder')}
-                  />
+                  {/* Union: choosing an OU includes its sub-units, so what it covers is locked. No Default
+                      OU — "everyone" already says that, and the server refuses it as a grant. */}
+                  <RecipientPicker mode="union" />
                 </Form.Item>
               ) : null
             }
