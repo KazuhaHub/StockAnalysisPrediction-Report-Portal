@@ -47,8 +47,8 @@ import { principalName, principalOptions } from '../../components/principals'
 import LoadGate from '../../components/LoadGate'
 import { notifyError } from '../../lib/notify'
 import StatusTag from '../../components/StatusTag'
+import { formatReportDateTime } from '../../lib/datetime'
 
-const { RangePicker } = DatePicker
 const ANNOUNCEMENT_LEVELS: AnnouncementLevel[] = ['notice', 'success', 'warning', 'error']
 
 const LEVEL_DOT: Record<AnnouncementLevel, string> = {
@@ -81,7 +81,10 @@ interface FormValues {
   grants: string[]
   title: string
   content: string
-  window?: [dayjs.Dayjs | null, dayjs.Dayjs | null] | null
+  // Two pickers, not one range: each end is optional on its own, and a range picker can neither
+  // commit one end alone nor clear one end without the other.
+  startsAt?: dayjs.Dayjs | null
+  endsAt?: dayjs.Dayjs | null
 }
 
 // Site announcements. One row per announcement, dragged into the order readers see, each saved on
@@ -214,7 +217,8 @@ export default function AnnouncementPage() {
       grants: a?.grants || [],
       title: a?.title || '',
       content: a?.content || '',
-      window: a && (a.startsAt || a.endsAt) ? [a.startsAt ? dayjs(a.startsAt) : null, a.endsAt ? dayjs(a.endsAt) : null] : null,
+      startsAt: a?.startsAt ? dayjs(a.startsAt) : null,
+      endsAt: a?.endsAt ? dayjs(a.endsAt) : null,
     })
     setOpen(true)
   }
@@ -226,7 +230,8 @@ export default function AnnouncementPage() {
     } catch {
       return // antd draws the field errors; a rejected click must not surface as an unhandled rejection
     }
-    const [from, to] = v.window ?? [null, null]
+    const from = v.startsAt ?? null
+    const to = v.endsAt ?? null
     const payload = {
       enabled: v.enabled === true,
       display: v.display || 'strip',
@@ -260,9 +265,14 @@ export default function AnnouncementPage() {
   // The inline controls PATCH one field. Re-sending the whole row to flip one would write back the
   // title and body this page loaded, silently reverting another operator's edit.
   const toggle = async (a: AdminAnnouncement, patch: { enabled?: boolean; display?: AnnouncementDisplay }) => {
+    // Switching an ended row back on makes the server clear its spent window (and bump updated_at)
+    // in the same write, so that row is reloaded rather than patched locally: the server's clock
+    // decides whether the window had ended, and an edit opened next needs the new updatedAt.
+    const reload = patch.enabled === true && ended(a)
     setItems((prev) => prev.map((x) => (x.id === a.id ? { ...x, ...patch } : x)))
     try {
       await api.patch(`/api/admin/announcements/${a.id}`, patch)
+      if (reload) await load({ quiet: true })
       feedChanged()
     } catch (e) {
       notifyError(errText(e, t))
@@ -315,8 +325,12 @@ export default function AnnouncementPage() {
   // the fact — so it has to be a status the list reports, not only a validation rule.
   const unreachable = (a: AdminAnnouncement) => a.audience === 'grant' && a.grants.length === 0
 
+  // The expiry sweep switches an announcement off once its end passes and keeps the window, so a
+  // switched-off row with a past end ran and finished; one without is a draft nobody has published.
+  const ended = (a: { endsAt: string }) => !!a.endsAt && Date.parse(a.endsAt) <= Date.now()
+
   const statusOf = (a: AdminAnnouncement) => {
-    if (!a.enabled) return { key: 'draft', tone: 'neutral' as const }
+    if (!a.enabled) return ended(a) ? { key: 'ended', tone: 'neutral' as const } : { key: 'draft', tone: 'neutral' as const }
     if (unreachable(a)) return { key: 'unreachable', tone: 'error' as const }
     const now = Date.now()
     if (a.startsAt && Date.parse(a.startsAt) > now) return { key: 'scheduled', tone: 'waiting' as const }
@@ -371,6 +385,10 @@ export default function AnnouncementPage() {
           <Tooltip title={t('announcementAdmin.unreachableHint')}>
             <StatusTag tone="error">{t('announcementAdmin.status.unreachable')}</StatusTag>
           </Tooltip>
+        ) : status.key === 'ended' ? (
+          <Tooltip title={t('announcementAdmin.endedHint', { at: formatReportDateTime(a.endsAt) })}>
+            <StatusTag tone={status.tone}>{t('announcementAdmin.status.ended')}</StatusTag>
+          </Tooltip>
         ) : (
           <StatusTag tone={status.tone}>{t(`announcementAdmin.status.${status.key}`)}</StatusTag>
         )}
@@ -390,7 +408,7 @@ export default function AnnouncementPage() {
             <StatusTag tone="warning">{t('announcementAdmin.stale', { count: stale })}</StatusTag>
           </Tooltip>
         )}
-        <Tooltip title={t('announcementAdmin.enabled')}>
+        <Tooltip title={status.key === 'ended' ? t('announcementAdmin.reenableHint') : t('announcementAdmin.enabled')}>
           <Switch
             size="small"
             aria-label={t('announcementAdmin.enabled')}
@@ -674,8 +692,43 @@ export default function AnnouncementPage() {
               placeholder={t('settings.announcementContentPlaceholder')}
             />
           </Form.Item>
-          <Form.Item name="window" label={t('announcementAdmin.window')} extra={t('announcementAdmin.windowHint')}>
-            <RangePicker showTime style={{ width: '100%' }} allowEmpty={[true, true]} />
+          <Form.Item label={t('announcementAdmin.window')} extra={t('announcementAdmin.windowHint')} style={{ marginBottom: 0 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <Form.Item name="startsAt" style={{ flex: '1 1 200px', minWidth: 0 }}>
+                <DatePicker
+                  showTime
+                  style={{ width: '100%' }}
+                  placeholder={t('announcementAdmin.startsAtPlaceholder')}
+                  aria-label={t('announcementAdmin.startsAt')}
+                />
+              </Form.Item>
+              <Form.Item
+                name="endsAt"
+                style={{ flex: '1 1 200px', minWidth: 0 }}
+                dependencies={['enabled', 'startsAt']}
+                rules={[
+                  ({ getFieldValue }) => ({
+                    validator: (_, to: dayjs.Dayjs | null | undefined) => {
+                      if (!to) return Promise.resolve()
+                      const from: dayjs.Dayjs | null | undefined = getFieldValue('startsAt')
+                      // Mirrors the server: a window that closes before it opens shows nobody anything.
+                      if (from && !to.isAfter(from)) return Promise.reject(new Error(t('announcementAdmin.windowInverted')))
+                      // The expiry sweep would switch the row straight off again; the server refuses it too.
+                      if (getFieldValue('enabled') === true && !to.isAfter(dayjs()))
+                        return Promise.reject(new Error(t('announcementAdmin.windowEnded')))
+                      return Promise.resolve()
+                    },
+                  }),
+                ]}
+              >
+                <DatePicker
+                  showTime
+                  style={{ width: '100%' }}
+                  placeholder={t('announcementAdmin.endsAtPlaceholder')}
+                  aria-label={t('announcementAdmin.endsAt')}
+                />
+              </Form.Item>
+            </div>
           </Form.Item>
           {livePreview}
         </Form>

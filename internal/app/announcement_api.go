@@ -460,6 +460,14 @@ func (s *Server) validateAnnouncement(w http.ResponseWriter, in announcementInpu
 		return a, false
 	}
 	a.Enabled = boolOr(in.Enabled, cur == nil || a.Enabled)
+	// An enabled row whose window has already ended would be switched off by the next expiry sweep,
+	// which is never what saving meant. The form shows the window, so the operator is told to move
+	// or clear it rather than having it cleared behind their back (the list switch, which shows no
+	// window, clears it instead — see apiAnnouncementToggle).
+	if a.Enabled && announcementEnded(a, time.Now()) {
+		jsonErrorCode(w, http.StatusBadRequest, "announcement_window_ended", "展示时间段已结束，请修改结束时间或清空时间段后再启用")
+		return a, false
+	}
 	// The band stays locked unless asked; the popup can be silenced unless told otherwise, which is what
 	// every popup did before the switch existed.
 	strip := in.StripDismissible
@@ -661,7 +669,8 @@ func sameStrings(a, b []string) bool {
 // disclosure change wearing the costume of a convenience.
 func (s *Server) apiAnnouncementToggle(w http.ResponseWriter, r *http.Request, user string) {
 	id := pathID(r, "id")
-	if s.st.GetAnnouncement(id) == nil {
+	cur := s.st.GetAnnouncement(id)
+	if cur == nil {
 		jsonError(w, http.StatusNotFound, "not found")
 		return
 	}
@@ -675,7 +684,21 @@ func (s *Server) apiAnnouncementToggle(w http.ResponseWriter, r *http.Request, u
 	}
 	detail := map[string]any{"op": "toggle"}
 	if in.Enabled != nil {
-		if err := s.st.SetAnnouncementEnabled(id, *in.Enabled); err != nil {
+		var err error
+		// Switching an ended announcement back on drops its spent window in the same write: kept,
+		// it would have the expiry sweep switch the row off again within a minute. The audit line
+		// carries the window it had, which is the only record of it once cleared.
+		if *in.Enabled && announcementEnded(*cur, time.Now()) {
+			var done bool
+			if done, err = s.st.EnableAnnouncementClearingWindow(id, cur.EndsAt); err == nil && !done {
+				jsonErrorCode(w, http.StatusConflict, "announcement_stale", "公告已被他人修改，请刷新后重试")
+				return
+			}
+			detail["clearedWindow"] = map[string]string{"startsAt": cur.StartsAt, "endsAt": cur.EndsAt}
+		} else {
+			err = s.st.SetAnnouncementEnabled(id, *in.Enabled)
+		}
+		if err != nil {
 			jsonError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
