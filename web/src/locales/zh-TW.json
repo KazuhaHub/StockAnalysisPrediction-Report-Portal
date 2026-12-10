@@ -814,6 +814,7 @@
   "err.announcement_content_too_long": "公告內容過長。",
   "err.bad_announcement_variable": "公告中有無法識別的變數。",
   "err.announcement_default_ou_audience": "預設分組等同於全體使用者，請改用「所有人」。",
+  "err.announcement_window_ended": "展示時間段已結束，請修改結束時間或清空時間段後再啟用。",
   "err.announcement_reorder_stale": "公告列表已變化，已為你重新整理，請重新拖動。",
   "err.announcement_stale": "這條公告已被他人修改，請重新整理後重試。",
   "err.announcement_title_too_long": "公告標題過長。",

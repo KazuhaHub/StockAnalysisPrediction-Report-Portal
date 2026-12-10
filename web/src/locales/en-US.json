@@ -814,6 +814,7 @@
   "err.announcement_content_too_long": "The announcement content is too long.",
   "err.bad_announcement_variable": "The announcement contains a variable that cannot be recognized.",
   "err.announcement_default_ou_audience": "The Default group means everyone — use \"Everyone\" instead.",
+  "err.announcement_window_ended": "The display window has ended. Change the end time or clear the window before enabling.",
   "err.announcement_reorder_stale": "The announcement list changed. It has been reloaded; please drag again.",
   "err.announcement_stale": "Somebody else changed this announcement. Reload and try again.",
   "err.announcement_title_too_long": "The announcement title is too long.",

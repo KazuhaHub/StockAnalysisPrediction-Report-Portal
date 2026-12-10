@@ -814,6 +814,7 @@
   "err.announcement_content_too_long": "公告内容过长。",
   "err.bad_announcement_variable": "公告中有无法识别的变量。",
   "err.announcement_default_ou_audience": "默认分组等同于全体用户，请改用「所有人」。",
+  "err.announcement_window_ended": "展示时间段已结束，请修改结束时间或清空时间段后再启用。",
   "err.announcement_reorder_stale": "公告列表已变化，已为你刷新，请重新拖动。",
   "err.announcement_stale": "这条公告已被他人修改，请刷新后重试。",
   "err.announcement_title_too_long": "公告标题过长。",
