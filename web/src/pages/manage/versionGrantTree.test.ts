@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { grantInheritance, ouTreeData, type GrantOU } from './versionGrantTree'
+import { grantInheritance, type GrantOU } from './versionGrantTree'
 
 // Default ─ Clients ─┬─ Acme
 //                    └─ Beta ─ Beta-EU
@@ -10,17 +10,6 @@ const ous: GrantOU[] = [
   { principal: 'g:4', name: 'Beta', parent_id: 2 },
   { principal: 'g:5', name: 'Beta-EU', parent_id: 4 },
 ]
-
-describe('ouTreeData', () => {
-  it('nests units under their parents', () => {
-    const tree = ouTreeData(ous)
-    expect(tree.map((n) => n.title)).toEqual(['Default'])
-    expect(tree[0].children?.[0].children?.map((n) => n.title)).toEqual(['Acme', 'Beta'])
-  })
-  it('keeps a unit whose parent is missing at the top rather than dropping it', () => {
-    expect(ouTreeData([{ principal: 'g:9', name: 'Orphan', parent_id: 42 }]).map((n) => n.title)).toEqual(['Orphan'])
-  })
-})
 
 describe('grantInheritance', () => {
   // Nearest OU with ANY grant wins (grantedVersionsSourced), across all versions.

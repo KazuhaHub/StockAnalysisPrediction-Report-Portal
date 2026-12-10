@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import UsersPage from './UsersPage'
 import { mockNarrowViewport } from '../../test/narrow'
@@ -240,6 +241,27 @@ describe('UsersPage — opening an account', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'users.newPassword' })[0])
     expect(screen.getByTestId('where').textContent).toBe('/manage/users')
     expect(await screen.findByRole('dialog')).toBeTruthy()
+  })
+
+  // Moving several accounts to one OU is picked from the tree, then confirmed — not a flat menu.
+  it('moves the selected accounts to a unit chosen from the tree', async () => {
+    listing.groups = [
+      { id: 1, name: 'Default', is_default: true, members: 2, weight: 2 },
+      { id: 7, name: 'Research', members: 0, weight: null, parent_id: 1 } as never,
+      { id: 8, name: 'Macro', members: 0, weight: null, parent_id: 7 } as never,
+    ]
+    listing.users = [{ username: 'alice', role: 'user', display_name: 'Alice Chen', email: 'a@example.com', active: true, primary_group: 0 }]
+    open()
+    await screen.findByText(/^@alice/)
+    fireEvent.click(screen.getAllByRole('checkbox')[1])
+    fireEvent.click(await screen.findByRole('button', { name: 'users.bulkSetGroup' }))
+    const dialog = await screen.findByRole('dialog')
+    expect((within(dialog).getByRole('button', { name: 'common.ok' }) as HTMLButtonElement).disabled).toBe(true)
+    await userEvent.click(within(dialog).getByRole('combobox'))
+    await waitFor(() => expect(document.querySelector('.ant-select-dropdown')).not.toBeNull())
+    await userEvent.click(await within(document.querySelector('.ant-select-dropdown') as HTMLElement).findByText('Macro'))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'common.ok' }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/admin/users/bulk', { action: 'set_group', usernames: ['alice'], group_id: 8 }))
   })
 
   it('goes to the new account’s page after creating it', async () => {

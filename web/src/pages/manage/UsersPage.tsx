@@ -20,6 +20,7 @@ import {
 import dayjs from 'dayjs'
 import type { ColumnsType } from 'antd/es/table'
 import { useTableView } from '../../components/TableView'
+import OrgUnitTreeSelect from '../../components/OrgUnitTreeSelect'
 import AccessSummary from './AccessSummary'
 import {
   DeleteOutlined,
@@ -64,6 +65,10 @@ export default function UsersPage() {
   const [linked] = useSearchParams()
   const [tab, setTab] = useState(linked.get('tab') === 'groups' ? 'groups' : 'accounts')
   const [selected, setSelected] = useState<string[]>([])
+  // The bulk "move to OU" dialog: the unit is chosen from the tree, then confirmed.
+  const [moving, setMoving] = useState(false)
+  const [moveTo, setMoveTo] = useState<number>()
+  const [moveBusy, setMoveBusy] = useState(false)
   // Creating an account asks for few fields, so it stays a small dialog; editing one is the account's page.
   const [adding, setAdding] = useState(false)
   const [pwUser, setPwUser] = useState<string | null>(null)
@@ -160,6 +165,19 @@ export default function UsersPage() {
     message.success(t('users.bulkDone', { n: r.n }))
     setSelected([])
     load()
+  }
+
+  const confirmMove = async () => {
+    if (moveTo === undefined) return
+    setMoveBusy(true)
+    try {
+      await bulk('set_group', { group_id: moveTo })
+      setMoving(false)
+    } catch (e) {
+      notifyError(errText(e, t))
+    } finally {
+      setMoveBusy(false)
+    }
   }
 
   const openAdd = () => {
@@ -362,12 +380,9 @@ export default function UsersPage() {
             >
               <Button size="small">{t('users.bulkSetRole')}</Button>
             </Dropdown>
-            <Dropdown
-              menu={{ items: groups.map((g) => ({ key: g.id, label: g.name, onClick: () => bulk('set_group', { group_id: g.id }) })) }}
-              disabled={groups.length === 0}
-            >
-              <Button size="small">{t('users.bulkSetGroup')}</Button>
-            </Dropdown>
+            <Button size="small" disabled={groups.length === 0} onClick={() => { setMoveTo(undefined); setMoving(true) }}>
+              {t('users.bulkSetGroup')}
+            </Button>
             <Button size="small" onClick={() => bulk('clear_group')}>
               {t('users.bulkClearGroup')}
             </Button>
@@ -435,11 +450,7 @@ export default function UsersPage() {
             <Select options={roles.map((r) => ({ value: r.code, label: r.name }))} />
           </Form.Item>
           <Form.Item name="primary_group" label={t('users.group')} extra={t('users.primaryGroupHint')}>
-            <Select
-              allowClear
-              placeholder={t('users.inheritDefault')}
-              options={groups.map((g) => ({ value: g.id, label: g.is_default ? `${g.name} · ${t('users.defaultGroupTag')}` : g.name }))}
-            />
+            <OrgUnitTreeSelect groups={groups} includeDefault defaultLabel={t('users.defaultGroupTag')} allowClear placeholder={t('users.inheritDefault')} />
           </Form.Item>
           <Form.Item name="expires_at" label={t('users.expires')} extra={t('users.expiresHint')}>
             <DatePicker style={{ width: '100%' }} placeholder={t('users.expiresNever')} />
@@ -449,6 +460,19 @@ export default function UsersPage() {
         <AccessSummary role={draftRole} primaryGroup={draftGroup} />
       </Modal>
 
+      <Modal
+        open={moving}
+        title={t('users.bulkMoveTitle', { n: selected.length })}
+        okText={t('common.ok')}
+        cancelText={t('common.cancel')}
+        okButtonProps={{ disabled: moveTo === undefined, loading: moveBusy }}
+        cancelButtonProps={{ disabled: moveBusy }}
+        onCancel={() => !moveBusy && setMoving(false)}
+        onOk={confirmMove}
+        destroyOnHidden
+      >
+        <OrgUnitTreeSelect groups={groups} includeDefault defaultLabel={t('users.defaultGroupTag')} value={moveTo} onChange={(v) => setMoveTo(v === undefined ? undefined : Number(v))} placeholder={t('users.bulkMovePlaceholder')} />
+      </Modal>
       <ResetPasswordModal username={pwUser} onClose={() => setPwUser(null)} />
     </Space>
   )
@@ -600,11 +624,12 @@ function GroupsPanel({
         <Typography.Text strong>{t('users.groupName')}</Typography.Text>
         <Input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} style={{ marginBottom: 12 }} />
         <Typography.Text strong>{t('users.parentOu')}</Typography.Text>
-        <Select
-          style={{ width: '100%' }}
+        <OrgUnitTreeSelect
+          groups={groups}
+          includeDefault
+          defaultLabel={t('users.defaultGroupTag')}
           value={newParent || groups.find((g) => g.is_default)?.id}
-          onChange={setNewParent}
-          options={groups.map((g) => ({ value: g.id, label: g.name }))}
+          onChange={(v) => setNewParent(Number(v))}
         />
       </Modal>
     </div>

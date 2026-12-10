@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Alert, Button, Descriptions, Modal, Select, Space, Spin, Steps, Typography } from 'antd'
+import { Alert, Button, Descriptions, Modal, Space, Spin, Steps, Typography } from 'antd'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { usePrefs } from '../../prefs'
@@ -10,10 +10,32 @@ import PlatformReviewDetails, { reviewBlocked } from './PlatformReviewDetails'
 import OperationSteps, { useLastRunning } from './OperationSteps'
 import { useVersionChoice, VersionStepBody } from './PlatformVersionStep'
 import { installationPath } from './appsAdminModel'
+import RecipientPicker from '../../components/RecipientPicker'
+import { useDirectoryOus, usePrincipalNames } from '../../components/useRecipientDirectory'
 import type { PlatformLifecycle } from './platformLifecycle'
 
 const TITLE = { install: 'appPlatform.confirmTitle', update: 'appPlatform.confirmUpdateTitle', disable: 'appPlatform.confirmDisableTitle', uninstall: 'appPlatform.confirmUninstallTitle', enable: 'appPlatform.confirmEnableTitle', repair: 'appPlatform.confirmRepairTitle' } as const
 const OK = { install: 'appPlatform.confirm', update: 'appPlatform.confirmUpdate', disable: 'appPlatform.confirmDisable', uninstall: 'appPlatform.confirmUninstall', enable: 'appPlatform.confirmEnable', repair: 'appPlatform.confirmRepair' } as const
+
+// The platform accepts at most this many units in one open_to_ous list.
+const MAX_AUDIENCE = 128
+
+// Who a new app is opened to: organizational units only, picked from the directory. The platform's own
+// ids are bare strings; the picker's values are the `g:<id>` principals, so the two are mapped here.
+// Union: choosing a unit opens the app to everything beneath it, and the Default OU covers every unit.
+function AudienceOUs({ lifecycle }: { lifecycle: PlatformLifecycle }) {
+  const { t } = useTranslation()
+  const dir = useDirectoryOus()
+  const { selected, groups, busy } = lifecycle
+  const defaultId = dir.ous.find(o => o.isDefault)?.id
+  const defaultChosen = groups.some(g => g.default && selected.includes(g.id)) || (defaultId !== undefined && selected.includes(String(defaultId)))
+  return <>
+    <RecipientPicker mode="union" ouOnly allowDefaultOU value={selected.map(id => `g:${id}`)} onChange={values => lifecycle.setSelected(values.map(p => p.slice(2)))} disabled={busy || lifecycle.groupsLoading || !!lifecycle.groupsError} />
+    {selected.length > MAX_AUDIENCE && <Alert type="error" showIcon title={t('appPlatform.audienceTooMany', { count: MAX_AUDIENCE })} />}
+    {defaultChosen && <Alert type="info" showIcon title={t('appPlatform.defaultOUNote')} />}
+    {lifecycle.groupsError && <Alert type="error" title={lifecycle.groupsError} />}
+  </>
+}
 
 /**
  * The one modal every lifecycle action runs in: Steps for who can use a new app, the review, and the progress of
@@ -25,6 +47,10 @@ export default function PlatformLifecycleModal({ lifecycle, backTo }: { lifecycl
   const navigate = useNavigate()
   const { lang } = usePrefs()
   const { target, step, review, intent, busy, expired, progress, progressError, actionError, groups } = lifecycle
+  // A unit chosen from the directory may not be on the first page of OUs the review is named from.
+  const opened = review?.review.action === 'install' ? review.review.open_to_ous : []
+  const openedName = usePrincipalNames(opened.filter(id => !groups.some(g => g.id === id)).map(id => `g:${id}`))
+  const reviewGroups = [...groups, ...opened.filter(id => !groups.some(g => g.id === id) && openedName(`g:${id}`) !== `g:${id}`).map(id => ({ id, name: openedName(`g:${id}`) }))]
   const action = lifecycle.action ?? 'install'
   const lastRunning = useLastRunning(progress)
   const choice = useVersionChoice(lifecycle)
@@ -71,7 +97,7 @@ export default function PlatformLifecycleModal({ lifecycle, backTo }: { lifecycl
     ]
     if (step === 'audience') return [
       <Button key="cancel" disabled={busy} onClick={lifecycle.close}>{t('appPlatform.cancel')}</Button>,
-      <Button key="next" type="primary" loading={busy} disabled={lifecycle.groupsLoading || !!lifecycle.groupsError} onClick={lifecycle.next}>{t('appPlatform.next')}</Button>,
+      <Button key="next" type="primary" loading={busy} disabled={lifecycle.groupsLoading || !!lifecycle.groupsError || lifecycle.selected.length > MAX_AUDIENCE} onClick={lifecycle.next}>{t('appPlatform.next')}</Button>,
     ]
     if (step === 'review') return [
       <Button key="cancel" disabled={busy} onClick={lifecycle.close}>{t('appPlatform.cancel')}</Button>,
@@ -106,13 +132,10 @@ export default function PlatformLifecycleModal({ lifecycle, backTo }: { lifecycl
           { key: 'resources', label: t('appPlatform.resources'), children: release.backend && release.resources ? t('appPlatform.resourceSummary', { platforms: release.platforms?.join(', ') ?? t('appPlatform.none'), memory: release.resources.memory_mib, cpu: release.resources.cpu_millis, pids: release.resources.pids }) : t('appPlatform.frontendOnly') },
         ]} />}
         <Typography.Text strong>{t('appPlatform.audience')}</Typography.Text>
-        <Select mode="multiple" aria-label={t('appPlatform.audience')} placeholder={t('appPlatform.chooseAudience')} value={lifecycle.selected} options={groups.map(g => ({ value: g.id, label: `${g.name} (${g.id})` }))} disabled={busy || lifecycle.groupsLoading || !!lifecycle.groupsError} loading={lifecycle.groupsLoading} onChange={lifecycle.setSelected} optionFilterProp="label" maxCount={128} style={{ width: '100%' }} />
-        {groups.some(g => g.default && lifecycle.selected.includes(g.id)) && <Alert type="info" showIcon title={t('appPlatform.defaultOUNote')} />}
-        {lifecycle.groupsError && <Alert type="error" title={lifecycle.groupsError} />}
-        {lifecycle.groupCursor && <Button disabled={busy || lifecycle.groupsLoading} onClick={() => void lifecycle.loadMoreGroups()}>{t('appPlatform.moreGroups')}</Button>}
+        <AudienceOUs lifecycle={lifecycle} />
       </Space>}
       {step === 'review' && !review && !intent && !actionError && <div style={{ textAlign: 'center' }}><Spin /></div>}
-      {step === 'review' && review && !intent && <PlatformReviewDetails review={review} release={release} groups={groups} expired={expired} />}
+      {step === 'review' && review && !intent && <PlatformReviewDetails review={review} release={release} groups={reviewGroups} expired={expired} />}
       {step === 'progress' && <div className="rp-lifecycle-progress" role="region" aria-label={t('appPlatform.step.progress')} tabIndex={0}>
         <div role="status" aria-live="polite">
           {progressError && <Alert type="error" title={progressError} />}

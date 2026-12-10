@@ -152,14 +152,12 @@ export function usePlatformLifecycle(onChange?: () => void) {
   const mounted = useRef(false)
   const writing = useRef(false)
   const generation = useRef(0)
-  const directoryGeneration = useRef(0)
   const terminalSeen = useRef('')
   const trigger = useRef<HTMLElement | null>(null)
   const changed = useRef(onChange)
   changed.current = onChange
   const [target, setTarget] = useState<LifecycleTarget | null>(null)
   const [groups, setGroups] = useState<Subject[]>([])
-  const [groupCursor, setGroupCursor] = useState('')
   const [groupsLoading, setGroupsLoading] = useState(false)
   const [groupsError, setGroupsError] = useState('')
   const [actionError, setActionError] = useState('')
@@ -189,14 +187,13 @@ export function usePlatformLifecycle(onChange?: () => void) {
     return () => { mounted.current = false; generation.current = epoch + 1 }
   }, [storageKey])
 
-  // The OU directory is only needed while a new app is being opened to some of them.
+  // The first page of OUs names what the review lists; the picker itself reads the directory.
   useEffect(() => {
     if (!needsGroups) return
     const abort = new AbortController()
-    directoryGeneration.current++
     setGroupsLoading(true); setGroupsError('')
     api.get<Page<Subject>>(`${platformRoot}/subjects?kind=ou`, { signal: abort.signal })
-      .then(page => { if (!abort.signal.aborted) { setGroups(page.items); setGroupCursor(page.next_cursor) } })
+      .then(page => { if (!abort.signal.aborted) setGroups(page.items) })
       .catch(e => { if (!abort.signal.aborted) setGroupsError(errText(e, t)) })
       .finally(() => { if (!abort.signal.aborted) setGroupsLoading(false) })
     return () => abort.abort()
@@ -230,20 +227,6 @@ export function usePlatformLifecycle(onChange?: () => void) {
     const timer = setTimeout(() => setExpired(true), Math.max(0, Number(review.expires_ms) - Date.now()))
     return () => clearTimeout(timer)
   }, [review])
-
-  const loadMoreGroups = async () => {
-    if (writing.current || groupsLoading || groupsError) return
-    writing.current = true; setBusy(true); setActionError('')
-    const account = user
-    const epoch = generation.current
-    const directoryEpoch = directoryGeneration.current
-    try {
-      const page = await api.get<Page<Subject>>(`${platformRoot}/subjects?kind=ou&after=${encodeURIComponent(groupCursor)}`)
-      if (!live(account, epoch) || directoryGeneration.current !== directoryEpoch) return
-      setGroups(v => [...v, ...page.items]); setGroupCursor(page.next_cursor)
-    } catch (e) { if (live(account, epoch) && directoryGeneration.current === directoryEpoch) setActionError(errText(e, t)) }
-    finally { if (live(account, epoch)) { writing.current = false; setBusy(false) } }
-  }
 
   const plan = async (current: LifecycleTarget, openToOUs: string[], ignoreIntent = false) => {
     const { release, action } = current
@@ -360,7 +343,7 @@ export function usePlatformLifecycle(onChange?: () => void) {
   const step: LifecycleStep | null = operation ? 'progress' : review || intent ? 'review' : target ? (target.action === 'install' ? 'audience' : 'review') : picker ? 'version' : null
   return {
     target, action, step, picker, withVersion, pick, showOperation, open: step !== null && !hidden, hiddenPending: !!intent && hidden, reopen: () => setHidden(false),
-    groups, groupCursor, groupsLoading, groupsError, loadMoreGroups, selected, setSelected,
+    groups, groupsLoading, groupsError, selected, setSelected,
     review, expired, intent, definitive, busy, actionError,
     operation, progress, progressError, refreshProgress: () => setRefresh(v => v + 1),
     begin, next, confirm, clearRejected, back, close,

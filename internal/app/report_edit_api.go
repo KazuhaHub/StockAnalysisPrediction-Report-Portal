@@ -46,34 +46,6 @@ type reportEditInput struct {
 	UpdatedAt string `json:"updated_at"`
 }
 
-// recipientPicker is the group and account list an audience picker is drawn from — shared with the
-// announcements console so both editors offer the same principals under the same names, and so the
-// account cap is one number rather than two that drift.
-func (s *Server) recipientPicker(includeDefaultOU bool) (groups, users []map[string]any, truncated bool) {
-	defaultOU := s.st.DefaultGroupID()
-	groups = make([]map[string]any, 0)
-	for _, g := range s.st.ListUserGroups() {
-		if g.ID == defaultOU && !includeDefaultOU {
-			continue
-		}
-		groups = append(groups, map[string]any{
-			"principal": groupPrincipal(g.ID), "name": g.Name, "restricted": g.RestrictedEffective,
-		})
-	}
-	all := s.st.Users()
-	users = make([]map[string]any, 0, len(all))
-	for _, u := range all {
-		if len(users) >= maxPickerUsers {
-			break
-		}
-		users = append(users, map[string]any{
-			"principal": userPrincipal(u.Username), "name": u.Username,
-			"restricted": u.Restricted, "display": u.Name(),
-		})
-	}
-	return groups, users, len(all) > len(users)
-}
-
 // reportAudience reads a stored viewer list back as the editor's two-part choice. The Default OU
 // principal is on every account's chain, so a report addressed to it reaches everyone — which is
 // what "all" means, and storing it that way is why "everyone" needs no column of its own.
@@ -94,10 +66,8 @@ func (s *Server) reportAudience(viewers []string) (string, []string) {
 // (saving updates it in place) and `manualId` for a machine report that already HAS a hand-written
 // form, so the editor sends the author to that one instead of silently creating a second.
 func (s *Server) apiReportEditor(w http.ResponseWriter, r *http.Request, user string) {
-	groups, users, truncated := s.recipientPicker(false)
 	out := map[string]any{
-		"subtypes": pickableTypes(s.st.DiscoveredTypes()), "groups": groups, "users": users,
-		"usersTruncated": truncated, "today": s.panelToday(),
+		"subtypes": pickableTypes(s.st.DiscoveredTypes()), "today": s.panelToday(),
 		"audience": "grant", "viewers": []string{},
 	}
 	if raw := strings.TrimSpace(r.URL.Query().Get("from")); raw != "" {

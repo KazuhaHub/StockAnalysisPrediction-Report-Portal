@@ -8,7 +8,7 @@ vi.mock('../../api/notifications', () => ({ notifications: mock }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 
 const lost = () => Object.assign(new Error('network_unavailable'), { code: 'network_unavailable' })
-const overview = { channels: [], routes: [], events: [], principals: [], dispatch_paused: false, review_token: 't', counts: { pending: 0, leased: 0, retry_wait: 0, uncertain: 0 }, retention: { enabled: false, history_days: 30, inbox_days: 90 } }
+const overview = { channels: [], routes: [], events: [], dispatch_paused: false, review_token: 't', counts: { pending: 0, leased: 0, retry_wait: 0, uncertain: 0 }, retention: { enabled: false, history_days: 30, inbox_days: 90 } }
 
 describe('NotificationsPage history tab while the connection is down', () => {
   it('loads a never-loaded History tab once the connection returns', async () => {

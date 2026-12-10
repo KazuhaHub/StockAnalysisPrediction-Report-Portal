@@ -16,7 +16,8 @@ const apiMock = vi.hoisted(() => ({
 const forgetTagsMock = vi.hoisted(() => vi.fn())
 const refreshFeedMock = vi.hoisted(() => vi.fn())
 
-vi.mock('../../api/client', () => ({
+vi.mock('../../api/client', async (orig) => ({
+  ...(await orig<typeof import('../../api/client')>()),
   api: apiMock,
   errText: (e: unknown) => String(e),
 }))
@@ -64,22 +65,25 @@ function announcement(over: Partial<AdminAnnouncement> = {}): AdminAnnouncement 
   }
 }
 
-// The picker payload. The Default OU is absent because the server leaves it out: it is on every
-// account's chain, so offering it would be offering "everyone" under a name that reads like a
-// subset — and the save path refuses it anyway.
-const GROUPS = [
-  { principal: 'g:7', name: '华东' },
-  { principal: 'g:8', name: '外部客户 A', restricted: true },
-]
-const USERS = [{ principal: 'u:alice', name: 'alice', display: '张三' }]
+// The recipient picker has its own tests; here it is a stub that shows what it was given and picks
+// the OU named "East China" (test data below) when asked, so the page's wiring (value, mode, no Default OU) is what is tested.
+vi.mock('../../components/RecipientPicker', () => ({
+  default: ({ value = [], onChange, mode, allowDefaultOU }: { value?: string[]; onChange?: (v: string[]) => void; mode: string; allowDefaultOU?: boolean }) => (
+    <div data-testid="recipient-picker" data-mode={mode} data-default={String(!!allowDefaultOU)}>
+      <span data-testid="recipient-value">{value.join(',')}</span>
+      <button type="button" onClick={() => onChange?.(['g:7'])}>pick-east</button>
+    </div>
+  ),
+}))
 
-// antd puts pointer-events:none on a Select's placeholder, so clicking the visible text does
-// nothing; in antd 6 the thing that opens the dropdown is .ant-select-input (there is no longer a
-// .ant-select-selector). Find the Select by the placeholder it renders, then click its input.
-async function openSelect(user: ReturnType<typeof userEvent.setup>, placeholder: string) {
-  const box = screen.getByText(placeholder).closest('.ant-select') as HTMLElement
-  await user.click(box.querySelector('.ant-select-input') as HTMLElement)
-}
+const NAMES: Record<string, string> = { 'g:7': '华东', 'g:8': '外部客户 A' }
+const route = (extra: Record<string, unknown> = {}) =>
+  apiMock.get.mockImplementation(async (url: string) => {
+    if (url.startsWith('/api/directory/search')) {
+      return { ous: [{ id: 7, principal: 'g:7', name: '华东', isDefault: false, path: ['华东'] }], users: [], usersTruncated: false }
+    }
+    return { items: [announcement()], ...extra }
+  })
 
 function renderPage() {
   return render(
@@ -95,8 +99,12 @@ describe('AnnouncementPage', () => {
     forgetTagsMock.mockReset()
     refreshFeedMock.mockReset()
     refreshFeedMock.mockResolvedValue(undefined)
-    apiMock.get.mockResolvedValue({ items: [announcement()], groups: GROUPS, users: USERS })
-    apiMock.post.mockResolvedValue({ ok: true, id: 9 })
+    route()
+    apiMock.post.mockImplementation(async (url: string, body: { principals?: string[] }) =>
+      url === '/api/directory/resolve'
+        ? { items: (body.principals ?? []).map((p) => ({ principal: p, kind: 'group', name: NAMES[p] ?? p, display: NAMES[p] ?? p, path: [], restricted: false, missing: !NAMES[p] })) }
+        : { ok: true, id: 9 },
+    )
     apiMock.put.mockResolvedValue({ ok: true })
     apiMock.patch.mockResolvedValue({ ok: true })
     apiMock.del.mockResolvedValue({ ok: true })
@@ -110,13 +118,13 @@ describe('AnnouncementPage', () => {
   })
 
   it('shows an empty state rather than a settings form when there is nothing', async () => {
-    apiMock.get.mockResolvedValue({ items: [] })
+    route({ items: [] })
     renderPage()
     expect(await screen.findByText('announcementAdmin.empty')).toBeTruthy()
   })
 
   it('creates an announcement from the drawer, with a live preview', async () => {
-    apiMock.get.mockResolvedValue({ items: [] })
+    route({ items: [] })
     const user = userEvent.setup()
     renderPage()
 
@@ -134,7 +142,7 @@ describe('AnnouncementPage', () => {
   // Variables are rendered in the preview and the list exactly as a reader would see them, with
   // the full IANA zone; the stored text stays the template.
   it('renders variables in the live preview and saves the template verbatim', async () => {
-    apiMock.get.mockResolvedValue({ items: [] })
+    route({ items: [] })
     const user = userEvent.setup()
     renderPage()
 
@@ -153,7 +161,7 @@ describe('AnnouncementPage', () => {
   })
 
   it('refuses to save a variable a reader could not render, naming the token', async () => {
-    apiMock.get.mockResolvedValue({ items: [] })
+    route({ items: [] })
     const user = userEvent.setup()
     renderPage()
 
@@ -167,7 +175,7 @@ describe('AnnouncementPage', () => {
   })
 
   it('inserts a variable at the cursor from the insert menu', async () => {
-    apiMock.get.mockResolvedValue({ items: [] })
+    route({ items: [] })
     const user = userEvent.setup()
     renderPage()
 
@@ -183,7 +191,7 @@ describe('AnnouncementPage', () => {
   // The display mode is a three-way choice now, not a popup boolean: popup-only row that never
   // appears in the band is a state the boolean could not express.
   it('saves the chosen display mode', async () => {
-    apiMock.get.mockResolvedValue({ items: [] })
+    route({ items: [] })
     const user = userEvent.setup()
     renderPage()
 
@@ -330,7 +338,7 @@ describe('AnnouncementPage', () => {
   // that still allowed closing for up to a minute, so the band they went back to check still had
   // its close button — and closing it then stored a dismissal.
   it('reloads the shell’s feed after saving "readers can close it" off', async () => {
-    apiMock.get.mockResolvedValue({ items: [announcement({ stripDismissible: true })], groups: GROUPS, users: USERS })
+    apiMock.get.mockResolvedValue({ items: [announcement({ stripDismissible: true })] })
     const user = userEvent.setup()
     const { container } = renderPage()
     await screen.findByText('维护窗口')
@@ -354,7 +362,7 @@ describe('AnnouncementPage', () => {
     const POPUP = 'announcementAdmin.popupDismissible'
 
     async function openNew() {
-      apiMock.get.mockResolvedValue({ items: [] })
+      route({ items: [] })
       const user = userEvent.setup()
       renderPage()
       await user.click(await screen.findByRole('button', { name: /announcementAdmin\.add/ }))
@@ -396,8 +404,6 @@ describe('AnnouncementPage', () => {
     it('sends both values on save, including the one whose switch is hidden', async () => {
       apiMock.get.mockResolvedValue({
         items: [announcement({ display: 'strip', stripDismissible: true, popupDismissible: false })],
-        groups: GROUPS,
-        users: USERS,
       })
       const user = userEvent.setup()
       const { container } = renderPage()
@@ -428,8 +434,6 @@ describe('AnnouncementPage', () => {
   it('names the audience on a targeted row', async () => {
     apiMock.get.mockResolvedValue({
       items: [announcement({ audience: 'grant', grants: ['g:7'] })],
-      groups: GROUPS,
-      users: USERS,
     })
     renderPage()
     // The group's NAME, not the principal string an operator has never seen.
@@ -437,28 +441,41 @@ describe('AnnouncementPage', () => {
   })
 
   it('reveals the recipient picker only for a targeted announcement, and sends what was picked', async () => {
-    apiMock.get.mockResolvedValue({ items: [], groups: GROUPS, users: USERS })
+    route({ items: [] })
     const user = userEvent.setup()
     renderPage()
 
     await user.click(await screen.findByRole('button', { name: /announcementAdmin\.add/ }))
     await screen.findByPlaceholderText('settings.announcementTitlePlaceholder')
-    expect(screen.queryByText('announcementAdmin.grants')).toBeNull()
+    expect(screen.queryByTestId('recipient-picker')).toBeNull()
 
     await user.click(screen.getByText('announcementAdmin.audience.grant'))
-    await openSelect(user, 'announcementAdmin.grantsPlaceholder')
-    await user.click(await screen.findByTitle('华东'))
+    // Union: choosing an OU includes its sub-units. The Default OU is not offered: the "everyone"
+    // option already says it, and the server refuses it as a grant.
+    const picker = await screen.findByTestId('recipient-picker')
+    expect(picker.getAttribute('data-mode')).toBe('union')
+    expect(picker.getAttribute('data-default')).toBe('false')
+    await user.click(screen.getByRole('button', { name: 'pick-east' }))
     await user.click(screen.getByRole('button', { name: /common\.save/ }))
 
     await waitFor(() => expect(apiMock.post).toHaveBeenCalledTimes(1))
     expect(apiMock.post.mock.calls[0][1]).toMatchObject({ audience: 'grant', grants: ['g:7'] })
   })
 
+  it('asks for at least one recipient on a targeted announcement', async () => {
+    route({ items: [] })
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: /announcementAdmin\.add/ }))
+    await user.click(screen.getByText('announcementAdmin.audience.grant'))
+    await user.click(screen.getByRole('button', { name: /common\.save/ }))
+    expect(await screen.findByText('announcementAdmin.grantsRequired')).toBeTruthy()
+    expect(apiMock.post).not.toHaveBeenCalled()
+  })
+
   it('clears the recipients when an announcement goes back to everyone', async () => {
     apiMock.get.mockResolvedValue({
       items: [announcement({ audience: 'grant', grants: ['g:7'] })],
-      groups: GROUPS,
-      users: USERS,
     })
     const user = userEvent.setup()
     const { container } = renderPage()
@@ -480,8 +497,11 @@ describe('AnnouncementPage', () => {
     renderPage()
     await screen.findByText('维护窗口')
 
-    apiMock.get.mockResolvedValueOnce({ items: [{ id: 1, level: 'warning', title: '华东停电', content: '' }] })
-    await openSelect(user, 'announcementAdmin.previewAs')
+    const inner = apiMock.get.getMockImplementation()!
+    apiMock.get.mockImplementation(async (url: string) =>
+      url.startsWith('/api/admin/announcements/preview') ? { items: [{ id: 1, level: 'warning', title: '华东停电', content: '' }] } : inner(url),
+    )
+    await user.type(within(screen.getByText('announcementAdmin.previewAs').closest('.ant-select') as HTMLElement).getByRole('combobox'), '华东')
     await user.click(await screen.findByTitle('华东'))
 
     await waitFor(() =>
@@ -495,8 +515,9 @@ describe('AnnouncementPage', () => {
     renderPage()
     await screen.findByText('维护窗口')
 
-    apiMock.get.mockResolvedValueOnce({ items: [] })
-    await openSelect(user, 'announcementAdmin.previewAs')
+    const inner = apiMock.get.getMockImplementation()!
+    apiMock.get.mockImplementation(async (url: string) => (url.startsWith('/api/admin/announcements/preview') ? { items: [] } : inner(url)))
+    await user.type(within(screen.getByText('announcementAdmin.previewAs').closest('.ant-select') as HTMLElement).getByRole('combobox'), '华东')
     await user.click(await screen.findByTitle('华东'))
 
     expect(await screen.findByText('announcementAdmin.previewEmpty')).toBeTruthy()
@@ -507,8 +528,6 @@ describe('AnnouncementPage', () => {
   it('flags an announcement whose recipients have all gone away', async () => {
     apiMock.get.mockResolvedValue({
       items: [announcement({ audience: 'grant', grants: [] })],
-      groups: GROUPS,
-      users: USERS,
     })
     renderPage()
     expect(await screen.findByText('announcementAdmin.status.unreachable')).toBeTruthy()
@@ -518,8 +537,6 @@ describe('AnnouncementPage', () => {
   it('does not flag one that is merely switched off', async () => {
     apiMock.get.mockResolvedValue({
       items: [announcement({ enabled: false, audience: 'grant', grants: [] })],
-      groups: GROUPS,
-      users: USERS,
     })
     renderPage()
     expect(await screen.findByText('announcementAdmin.status.draft')).toBeTruthy()
@@ -529,7 +546,7 @@ describe('AnnouncementPage', () => {
   // does not stop readers ignoring a crowded band. The console says so instead.
   it('warns once too many announcements are live at the same time', async () => {
     const many = Array.from({ length: 6 }, (_, i) => announcement({ id: i + 1, title: `第 ${i} 条` }))
-    apiMock.get.mockResolvedValue({ items: many, groups: GROUPS, users: USERS })
+    apiMock.get.mockResolvedValue({ items: many })
     renderPage()
     expect(await screen.findByText('announcementAdmin.crowded:6')).toBeTruthy()
   })
@@ -539,7 +556,7 @@ describe('AnnouncementPage', () => {
       ...Array.from({ length: 3 }, (_, i) => announcement({ id: i + 1, title: `生效 ${i}` })),
       ...Array.from({ length: 8 }, (_, i) => announcement({ id: 100 + i, title: `草稿 ${i}`, enabled: false })),
     ]
-    apiMock.get.mockResolvedValue({ items, groups: GROUPS, users: USERS })
+    apiMock.get.mockResolvedValue({ items })
     renderPage()
     await screen.findByText('生效 0')
     expect(screen.queryByText(/announcementAdmin\.crowded/)).toBeNull()
@@ -551,8 +568,6 @@ describe('AnnouncementPage', () => {
   it('keeps every draggable row a sibling, so the rows can actually be dragged', async () => {
     apiMock.get.mockResolvedValue({
       items: [announcement({ id: 1, title: '第一条' }), announcement({ id: 2, title: '第二条' })],
-      groups: GROUPS,
-      users: USERS,
     })
     const { container } = renderPage()
     await screen.findByText('第二条')

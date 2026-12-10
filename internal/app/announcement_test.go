@@ -717,40 +717,28 @@ func TestPreviewRefusesAPrincipalThatDoesNotResolve(t *testing.T) {
 
 // ---------- the audience picker ----------
 
-func TestAdminListOffersAddressablePrincipalsButNotTheDefaultOU(t *testing.T) {
+// The editor picks recipients from the directory, so the list payload carries no picker data (and
+// with it no account cap).
+func TestAdminListCarriesNoPickerPayload(t *testing.T) {
 	t.Parallel()
 	s := newV1Server(t)
 	mustAddUser(t, s, "alice", false)
-	named, err := s.st.CreateUserGroup("华东", "", 0)
-	if err != nil {
-		t.Fatalf("create OU: %v", err)
-	}
 
 	rec := announcementReq(t, s, http.MethodGet, "/api/admin/announcements", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("admin list status=%d", rec.Code)
 	}
-	var out struct {
-		Groups []struct{ Principal string } `json:"groups"`
-		Users  []struct{ Principal string } `json:"users"`
-	}
+	var out map[string]json.RawMessage
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode admin list: %v", err)
 	}
-	seen := map[string]bool{}
-	for _, g := range out.Groups {
-		seen[g.Principal] = true
+	for _, k := range []string{"groups", "users", "usersTruncated"} {
+		if _, ok := out[k]; ok {
+			t.Errorf("admin list still carries %q", k)
+		}
 	}
-	if !seen[groupPrincipal(named)] {
-		t.Errorf("the named OU is missing from the picker: %v", out.Groups)
-	}
-	// The Default OU is on every account's chain, so offering it would be offering "everyone"
-	// under a name that reads like a subset. The save path refuses it; the picker must not tempt.
-	if seen[groupPrincipal(s.st.DefaultGroupID())] {
-		t.Errorf("the Default OU was offered as an audience")
-	}
-	if len(out.Users) == 0 {
-		t.Errorf("no accounts offered")
+	if _, ok := out["items"]; !ok {
+		t.Errorf("admin list lost its items")
 	}
 }
 

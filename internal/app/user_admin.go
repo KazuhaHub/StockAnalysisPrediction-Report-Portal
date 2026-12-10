@@ -466,21 +466,30 @@ func (s *Store) primaryGroupOfFrom(e migExec, username string) int64 {
 // AllPrimaryGroups returns username → primary group id for every assigned user, so a
 // user list can be enriched with one query instead of N.
 func (s *Store) AllPrimaryGroups() map[string]int64 {
+	m, err := s.AllPrimaryGroupsErr()
+	if err != nil {
+		return map[string]int64{}
+	}
+	return m
+}
+
+// AllPrimaryGroupsErr is AllPrimaryGroups that reports a failed read instead of answering empty.
+func (s *Store) AllPrimaryGroupsErr() (map[string]int64, error) {
 	m := map[string]int64{}
 	rows, err := s.query("SELECT username, group_id FROM users WHERE group_id IS NOT NULL")
 	if err != nil {
-		return m
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var name string
 		var id int64
 		if err := rows.Scan(&name, &id); err != nil {
-			continue
+			return nil, err
 		}
 		m[name] = id
 	}
-	return m
+	return m, rows.Err()
 }
 
 // GroupSettings is a user's fully-resolved run governance (group model B / OU tree, ADR 0022).

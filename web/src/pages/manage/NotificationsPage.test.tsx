@@ -3,10 +3,19 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { App } from 'antd'
 import NotificationsPage from './NotificationsPage'
 
-const mock = vi.hoisted(() => ({ overview: vi.fn(), saveChannel: vi.fn(), history: vi.fn(), dispatch: vi.fn(), preview: vi.fn(), retention: vi.fn() }))
+const mock = vi.hoisted(() => ({ overview: vi.fn(), saveChannel: vi.fn(), history: vi.fn(), saveRoute: vi.fn(), dispatch: vi.fn(), preview: vi.fn(), retention: vi.fn() }))
 vi.mock('../../api/notifications', () => ({ notifications: mock }))
+// The recipient picker has its own tests; here it is a stub that shows how it was configured.
+vi.mock('../../components/RecipientPicker', () => ({
+  default: ({ value = [], onChange, mode, allowDefaultOU }: { value?: string[]; onChange?: (v: string[]) => void; mode: string; allowDefaultOU?: boolean }) => (
+    <div data-testid="recipient-picker" data-mode={mode} data-default={String(!!allowDefaultOU)}>
+      <span data-testid="recipient-value">{value.join(',')}</span>
+      <button type="button" onClick={() => onChange?.([...value, 'u:ann'])}>add-ann</button>
+    </div>
+  ),
+}))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
-const overview = () => ({ channels: [{ id: 'slack', label: 'Operations Slack', adapter: 'slack', legacy_ref: '', enabled: true, paused: false, revision: 7, recipients: [], url_host: 'https://hooks.slack.com', has_url: true, has_signing_secret: false, available: true, created_at: '' }], routes: [], events: ['report.ingested'], principals: [], dispatch_paused: true, review_token: 'current-review', counts: { pending: 2, leased: 0, retry_wait: 0, uncertain: 1 }, retention: { enabled: false, history_days: 30, inbox_days: 90 } })
+const overview = () => ({ channels: [{ id: 'slack', label: 'Operations Slack', adapter: 'slack', legacy_ref: '', enabled: true, paused: false, revision: 7, recipients: [], url_host: 'https://hooks.slack.com', has_url: true, has_signing_secret: false, available: true, created_at: '' }], routes: [], events: ['report.ingested'], dispatch_paused: true, review_token: 'current-review', counts: { pending: 2, leased: 0, retry_wait: 0, uncertain: 1 }, retention: { enabled: false, history_days: 30, inbox_days: 90 } })
 const renderPage = () => render(<App><NotificationsPage /></App>)
 
 describe('NotificationsPage', () => {
@@ -40,6 +49,24 @@ describe('NotificationsPage', () => {
     fireEvent.click(screen.getByText('OK'))
     await waitFor(() => expect(mock.dispatch).toHaveBeenCalledWith(false, 'current-review'))
   })
+  // A rule's grant matches an account when any unit on its chain is granted, the Default OU
+  // included (notificationRouteAllows), so choosing an OU includes everything beneath it: union.
+  it('addresses a rule through the recipient picker in union mode and saves the grants', async () => {
+    mock.saveRoute.mockResolvedValue({})
+    mock.overview.mockResolvedValue({ ...overview(), routes: [{ id: 'r1', label: 'Ops', channel_id: 'slack', events: 'report.ingested', recipient_mode: 'grant', enabled: true, mandatory: false, revision: 2, grants: ['g:5'] }] })
+    renderPage()
+    fireEvent.click(await screen.findByText('notify.rules'))
+    const panel = screen.getByRole('tabpanel', { name: 'notify.rules' })
+    fireEvent.click(within(panel).getByText('common.edit'))
+    const picker = await screen.findByTestId('recipient-picker')
+    expect(picker.getAttribute('data-mode')).toBe('union')
+    expect(picker.getAttribute('data-default')).toBe('true')
+    expect(screen.getByTestId('recipient-value').textContent).toBe('g:5')
+    fireEvent.click(screen.getByText('add-ann'))
+    fireEvent.click(screen.getByText('OK'))
+    await waitFor(() => expect(mock.saveRoute).toHaveBeenCalledWith(expect.objectContaining({ grants: ['g:5', 'u:ann'], revision: 2 }), 'r1'))
+  })
+
   it('loads retention values and does not enable cleanup by opening its editor', async () => {
     mock.retention.mockResolvedValue({})
     renderPage()

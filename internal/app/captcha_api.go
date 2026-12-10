@@ -174,7 +174,7 @@ func (s *Server) apiCaptcha(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiAdminSecurity(w http.ResponseWriter, r *http.Request, user string) {
 	groups := make([]map[string]any, 0)
 	for _, g := range s.st.ListUserGroups() {
-		groups = append(groups, map[string]any{"id": g.ID, "name": g.Name, "restricted": g.RestrictedEffective})
+		groups = append(groups, map[string]any{"id": g.ID, "name": g.Name, "restricted": g.RestrictedEffective, "parent_id": g.ParentID, "is_default": g.IsDefault})
 	}
 	writeJSON(w, map[string]any{
 		"captcha": map[string]any{

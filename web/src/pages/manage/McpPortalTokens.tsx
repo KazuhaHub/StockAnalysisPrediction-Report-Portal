@@ -1,3 +1,4 @@
+import OrgUnitTreeSelect from '../../components/OrgUnitTreeSelect'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { App, Card, Checkbox, Input, Select, Space, Typography } from 'antd'
@@ -155,16 +156,18 @@ export default function McpPortalTokens({ ou }: { ou?: number }) {
               style={{ width: 220, maxWidth: '100%' }}
             />
             {ou === undefined && units && (
-              <Select
-                allowClear
-                showSearch={{ optionFilterProp: 'label' }}
-                aria-label={t('mcp.col.ou')}
-                placeholder={t('mcp.page.filterOU')}
-                value={view.unit}
-                onChange={(v?: number) => go({ unit: v })}
-                options={units.groups.map((g) => ({ value: g.id, label: g.name }))}
-                style={{ minWidth: 180 }}
-              />
+              <div style={{ minWidth: 180 }}>
+                <OrgUnitTreeSelect
+                  groups={units.groups}
+                  includeDefault
+                  defaultLabel={t('users.defaultGroupTag')}
+                  allowClear
+                  aria-label={t('mcp.col.ou')}
+                  placeholder={t('mcp.page.filterOU')}
+                  value={view.unit}
+                  onChange={(v) => go({ unit: v === undefined ? undefined : Number(v) })}
+                />
+              </div>
             )}
             <Select
               allowClear
