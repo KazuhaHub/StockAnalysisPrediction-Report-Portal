@@ -432,6 +432,7 @@ func RunServer(cfgPath string) {
 	go s.cleanupLoop()                 // run the admin-configured storage-retention pass on its cadence (ADR 0017)
 	go s.recurringLoop()               // fire recurring tasks into the run queue on their cadence (ADR 0018)
 	go s.authSweepLoop()               // drop expired pending logins + SAML replay entries (ADR 0023)
+	go s.announcementExpiryLoop()      // switch off announcements whose end time has passed (ADR 0025)
 	// The forecast evaluator (ADR 0029 §6). The loop checks its own switch every tick, so this starts
 	// a goroutine that does nothing at all until an admin turns it on — which is the same shape
 	// geo_update.go uses, and the reason the switch can be a setting rather than a build flag.
