@@ -1340,6 +1340,8 @@
   "links.hint": "拖动可调整顺序；把入口拖到某个分组标题下面即可归入该组。",
   "links.icon": "图标",
   "links.iconPlaceholder": "选择图标（可选）",
+  "links.iconFollow": "跟随快捷方式（默认）",
+  "links.iconDefaultLink": "默认（链接图标）",
   "links.label": "按钮文字",
   "links.labelAuto": "跟随语言",
   "links.labelAutoHint": "留空则按界面语言显示内置名称；填写后各语言都显示所填文字。",

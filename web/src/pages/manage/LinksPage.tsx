@@ -13,10 +13,11 @@ import { useAuth } from '../../auth'
 import type { AppLayoutEntry, AppLayoutResp, BatchTarget, ChatTarget, LinkGroup, LinkGroupMode, LinkItem } from '../../api/types'
 import { difyModeKind } from '../../lib/batchUi'
 import { DragHandle, SortableItem, useSortableSensors } from './dnd'
-import { LINK_ICON_OPTIONS, linkIconComponent } from '../../components/linkIcons'
+import { EntryIcon, LINK_ICON_OPTIONS, linkIconComponent } from '../../components/linkIcons'
 import LoadGate from '../../components/LoadGate'
 import { APP_SHORTCUTS, PLATFORM_PIN_PREFIX, builtinAppOptions, linkDisplayLabel, shortcutOfUrl, shortcutUrl, type ShortcutKey } from '../../lib/shortcuts'
 import { platformPinOptions } from '../../lib/appPins'
+import { parseAppDisplay, type AppDisplayView } from '../../lib/appDisplayV2'
 import { usePrefs } from '../../prefs'
 import StatusTag from '../../components/StatusTag'
 import { BUILTIN_PIN_PREFIX } from '../../lib/builtinApps'
@@ -63,6 +64,15 @@ export default function LinksPage() {
   const platformOptions = useMemo(() => platformPinOptions(layoutApps ?? [], lang), [layoutApps, lang])
   // What a blank entry pinned to a platform app shows: its display name.
   const platformNames = useMemo(() => Object.fromEntries(platformOptions.map((o) => [o.value, o.label])), [platformOptions])
+  // The installed apps' own icons, by pin key: an entry pinned to one with no icon chosen shows its icon.
+  const platformDisplays = useMemo(() => {
+    const out: Record<string, AppDisplayView> = {}
+    for (const e of layoutApps ?? []) {
+      const display = e.kind === 'platform' && e.installation_id && e.display != null ? parseAppDisplay(e.display) : null
+      if (display) out[PLATFORM_PIN_PREFIX + e.installation_id] = display
+    }
+    return out
+  }, [layoutApps])
   const pinsApp = links.some((l) => !!shortcutOfUrl(l.url)?.param?.startsWith(PLATFORM_PIN_PREFIX))
   // Same sensors as SortableWrapper, from the same place: this page has its own DndContext (see the
   // comment at the list below), and a second hand-rolled sensor list is how the two quietly diverge.
@@ -353,7 +363,6 @@ export default function LinksPage() {
   }
 
   const linkRow = (l: LinkItem) => {
-    const Icon = linkIconComponent(l.icon)
     const grouped = !!(l.groupId && l.groupId > 0)
     return (
       <div
@@ -372,7 +381,7 @@ export default function LinksPage() {
         }}
       >
         <DragHandle label={t('common.reorder')} />
-        <Icon />
+        <EntryIcon icon={l.icon} url={l.url} displays={platformDisplays} />
         <Typography.Text style={{ minWidth: 0, flex: '0 1 auto' }} ellipsis>
           {linkDisplayLabel(l, t, platformNames)}
         </Typography.Text>
@@ -507,8 +516,31 @@ export default function LinksPage() {
               )
             }}
           </Form.Item>
-          <Form.Item name="icon" label={t('links.icon')}>
-            <Select allowClear showSearch placeholder={t('links.iconPlaceholder')} options={iconSelectOptions} optionFilterProp="value" />
+          {/* Left empty, the icon is the default: a shortcut follows what it opens (the pinned app's own
+              icon included), a plain link shows the link glyph. The placeholder shows which one. */}
+          <Form.Item noStyle shouldUpdate={(a, b) => a.kind !== b.kind || a.shortcut !== b.shortcut || a.shortcutTarget !== b.shortcutTarget}>
+            {({ getFieldValue }) => {
+              const isShortcut = getFieldValue('kind') === 'shortcut'
+              const key = getFieldValue('shortcut') as ShortcutKey | undefined
+              // A shortcut with no action picked yet has nothing to follow: the text alone, no glyph to contradict it.
+              const preview = isShortcut ? (key ? <EntryIcon url={shortcutUrl(key, getFieldValue('shortcutTarget'))} displays={platformDisplays} /> : null) : <EntryIcon url="" />
+              return (
+                <Form.Item name="icon" label={t('links.icon')}>
+                  <Select
+                    allowClear
+                    showSearch
+                    placeholder={
+                      <Space size={8}>
+                        {preview}
+                        {isShortcut ? t('links.iconFollow') : t('links.iconDefaultLink')}
+                      </Space>
+                    }
+                    options={iconSelectOptions}
+                    optionFilterProp="value"
+                  />
+                </Form.Item>
+              )
+            }}
           </Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.kind !== b.kind}>
             {({ getFieldValue }) =>

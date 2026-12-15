@@ -150,3 +150,43 @@ describe('entry buttons pinned to a platform app', () => {
     expect((within(dialog).getByRole('textbox', { name: 'links.label' }) as HTMLInputElement).value).toBe('Notes')
   })
 })
+
+describe('an entry button with no icon chosen', () => {
+  const live1 = '55555555-5555-4555-8555-555555555555'
+  const display = { icon: 'calendar', texts: DESCRIPTOR_LOCALES.map(locale => ({ locale, name: 'Diary', description: 'd' })) }
+  // The list row holding this text: the nearest ancestor that also holds its drag handle.
+  const rowOf = (text: string) => {
+    let el: HTMLElement | null = screen.getByText(text)
+    while (el && !el.querySelector('[aria-label="common.reorder"]')) el = el.parentElement
+    return el as HTMLElement
+  }
+
+  it('is listed with the icon of what it opens: the pinned app’s own, the built-in app’s, or the link glyph', async () => {
+    live.layout = [{ key: `platform:${live1}`, kind: 'platform', name: 'Diary', builtin: false, installation_id: live1, app_id: 'diary', state: 'installed', display, access: [] }]
+    live.extraLinks = [{ id: 6, label: '', url: `rp:apps:platform:${live1}`, icon: '', newTab: false, groupId: 0, ord: 2 }]
+    render(<App><LinksPage /></App>)
+    await screen.findByText('Diary')
+    expect(rowOf('Diary').querySelector('[aria-label="calendar"]')).toBeTruthy()
+    expect(rowOf('nav.batch').querySelector('[aria-label="play-circle"]')).toBeTruthy()
+    expect(rowOf('GitHub').querySelector('[aria-label="link"]')).toBeTruthy()
+  })
+
+  it('offers following as the default in the editor of a shortcut, and the link glyph for a plain link', async () => {
+    live.layout = []
+    live.extraLinks = []
+    const user = userEvent.setup()
+    render(<App><LinksPage /></App>)
+    await screen.findByText('GitHub')
+    await user.click(screen.getAllByRole('button', { name: /common\.add/ })[0])
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('links.iconDefaultLink')).toBeTruthy()
+    await user.click(within(dialog).getByText('links.typeShortcut'))
+    const follow = await within(dialog).findByText('links.iconFollow')
+    expect(within(dialog).queryByText('links.iconDefaultLink')).toBeNull()
+    // No action picked yet: nothing to follow, so no glyph (least of all the link glyph) beside the text.
+    expect(follow.parentElement!.parentElement!.querySelector('[role="img"]')).toBeNull()
+    await user.click(within(dialog).getByRole('combobox', { name: 'links.shortcut' }))
+    await user.click(await screen.findByText('nav.queue', { selector: '.ant-select-item-option-content' }))
+    expect(within(dialog).getByText('links.iconFollow').parentElement!.parentElement!.querySelector('[aria-label="unordered-list"]')).toBeTruthy()
+  })
+})
