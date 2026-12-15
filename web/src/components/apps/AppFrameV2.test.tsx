@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { BridgeHostOptions } from '../../lib/bridge-v2'
-import AppFrameV2 from './AppFrameV2'
+import AppFrameV2, { APP_DOCUMENT_LOAD_DEADLINE_MS } from './AppFrameV2'
+import { BRIDGE_DEADLINE_MS } from '../../lib/bridge-v2'
 
 const sessions=vi.hoisted(()=>[] as {options:BridgeHostOptions;close:ReturnType<typeof vi.fn>;updatePresentation:ReturnType<typeof vi.fn>}[])
 vi.mock('../../lib/bridge-v2',async original=>({...await original<typeof import('../../lib/bridge-v2')>(),createBridgeHost:(options:BridgeHostOptions)=>{const session={options,close:vi.fn(),updatePresentation:vi.fn(()=>true)};sessions.push(session);return session}}))
@@ -39,7 +40,26 @@ test.each(['javascript:alert(1)','https://evil.invalid/app','//evil.invalid/app'
 test('asset delivery has a bounded deadline even if iframe load never fires',()=>{
  vi.useFakeTimers()
  try{
-  const view=render(<AppFrameV2 {...props}/>);act(()=>vi.advanceTimersByTime(10000));expect(screen.queryByTitle('Fixture')).toBeNull();expect(screen.getByRole('alert')).toBeTruthy();view.unmount()
+  const view=render(<AppFrameV2 {...props}/>);act(()=>vi.advanceTimersByTime(APP_DOCUMENT_LOAD_DEADLINE_MS));expect(screen.queryByTitle('Fixture')).toBeNull();expect(screen.getByRole('alert')).toBeTruthy();view.unmount()
+ }finally{vi.useRealTimers()}
+})
+
+// A large document (every asset is inlined, so a big app is one multi-megabyte page) can take longer
+// than the handshake deadline just to arrive and evaluate. Delivery is not the bridge: a document
+// still loading after the handshake deadline is still loading, not failed.
+// The handshake's own deadline starts when the bridge host is created, on load; bridge-v2.test.ts covers it.
+test('a document still loading past the handshake deadline keeps loading, and its load deadline ends at load',()=>{
+ vi.useFakeTimers()
+ try{
+  expect(APP_DOCUMENT_LOAD_DEADLINE_MS).toBeGreaterThan(BRIDGE_DEADLINE_MS)
+  render(<AppFrameV2 {...props}/>)
+  act(()=>vi.advanceTimersByTime(APP_DOCUMENT_LOAD_DEADLINE_MS-1))
+  expect(screen.queryByRole('alert')).toBeNull();expect(screen.getByRole('status')).toBeTruthy()
+  fireEvent.load(screen.getByTitle('Fixture'));expect(sessions).toHaveLength(1)
+  // The load deadline is spent once the document arrives: crossing it after load changes nothing.
+  act(()=>vi.advanceTimersByTime(BRIDGE_DEADLINE_MS-1));expect(screen.queryByRole('alert')).toBeNull()
+  // Failing the handshake is the bridge host's call (here mocked), not the frame's.
+  act(()=>sessions[0].options.onFailure?.('handshake_timeout'));expect(screen.getByRole('alert')).toBeTruthy()
  }finally{vi.useRealTimers()}
 })
 

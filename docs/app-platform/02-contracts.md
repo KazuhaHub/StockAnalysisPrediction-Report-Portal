@@ -197,7 +197,8 @@ Initial provisional bounds, to be confirmed at D3:
 
 | Boundary | Proposed default |
 | --- | --- |
-| Presentation handshake | 10 seconds; host error with explicit retry |
+| Document delivery | 60 seconds for the frame's document to load (every asset is inlined, so a large app is a multi-megabyte page); host error with explicit retry |
+| Presentation handshake | 10 seconds, counted from document load; host error with explicit retry |
 | Pending foreground API calls | 16 per installation/document; no automatic write replay |
 | Control message | 64 KiB; file transfer uses an approved separate stream |
 | Resize | Coalesce to at most 10/second; reject non-finite or negative sizes |

@@ -17,6 +17,13 @@ import { createAppObjectsTransport } from '../../lib/appObjectsV2'
 import { createAppNotificationsTransport } from '../../lib/appNotificationsV2'
 import { createAppPrincipalsTransport } from '../../lib/appPrincipalsV2'
 
+// How long the frame waits for its document to arrive and evaluate (the iframe's load event). This is
+// delivery, not the bridge: every asset is inlined into the one document, so a large app is a page of
+// several megabytes whose download, decode and first evaluation can by themselves take longer than the
+// handshake deadline on an ordinary connection. The handshake keeps its own BRIDGE_DEADLINE_MS, which
+// the bridge host starts once the document has loaded; this one only bounds a document that never does.
+export const APP_DOCUMENT_LOAD_DEADLINE_MS = 60_000
+
 export interface AppFrameV2Props {
   source: string
   title: string
@@ -201,7 +208,7 @@ function FrameDocument({ source, title, binding, presentation, capabilities: lau
     return () => { live.current = false; close() }
   }, [close])
   useLayoutEffect(() => {
-    assetTimer.current = setTimeout(fail, BRIDGE_DEADLINE_MS)
+    assetTimer.current = setTimeout(fail, APP_DOCUMENT_LOAD_DEADLINE_MS)
     return () => clearTimeout(assetTimer.current)
   }, [attempt, fail])
   useLayoutEffect(() => {
