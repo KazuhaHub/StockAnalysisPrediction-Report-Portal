@@ -279,10 +279,11 @@ export default function LinksPage() {
     // clear it so a stale value can't be saved (e.g. an apps `builtin:recurring` left on run-analysis
     // would serialize to a malformed pin).
     if ('shortcut' in changed) form.setFieldValue('shortcutTarget', undefined)
-    // Picking a Dify target or platform app pre-fills its name, since that name is admin data
-    // with no translation anyway. A built-in app is left blank so the button follows the language.
+    // Picking a Dify target pre-fills its name, since that name is admin data with no translation
+    // anyway. An app is left blank so the button follows the reader's language: a built-in app by its
+    // i18n key, a platform app by the per-language names in its signed display.
     const target = changed.shortcutTarget
-    if (typeof target === 'string' && target && !target.startsWith(BUILTIN_PIN_PREFIX) && !form.getFieldValue('label')) {
+    if (typeof target === 'string' && target && !target.startsWith(BUILTIN_PIN_PREFIX) && !target.startsWith(PLATFORM_PIN_PREFIX) && !form.getFieldValue('label')) {
       const name = targetOptionsFor(form.getFieldValue('shortcut')).find((o) => o.value === changed.shortcutTarget)?.label
       if (name) form.setFieldValue('label', name)
     }

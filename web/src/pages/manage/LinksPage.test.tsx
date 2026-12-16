@@ -127,7 +127,7 @@ describe('entry buttons pinned to a platform app', () => {
     } finally { live.gate = null }
   })
 
-  it('offers the platform apps after the built-in ones when picking a target, and fills in the label', async () => {
+  it('offers the platform apps after the built-in ones when picking a target, and leaves the label blank so it follows the language', async () => {
     live.layout = layout()
     live.extraLinks = []
     const user = userEvent.setup()
@@ -147,7 +147,11 @@ describe('entry buttons pinned to a platform app', () => {
     expect(options.indexOf('Notes')).toBeGreaterThan(options.indexOf('nav.batch'))
     expect(options).not.toContain('Retired v1')
     await user.click(screen.getByText('Notes', { selector: '.ant-select-item-option-content' }))
-    expect((within(dialog).getByRole('textbox', { name: 'links.label' }) as HTMLInputElement).value).toBe('Notes')
+    // A platform app carries its name in every language, so the label stays blank and the button
+    // follows the reader's language; the placeholder shows what it will read in the admin's.
+    const label = within(dialog).getByRole('textbox', { name: 'links.label' }) as HTMLInputElement
+    expect(label.value).toBe('')
+    expect(label.placeholder).toBe('Notes')
   })
 })
 
