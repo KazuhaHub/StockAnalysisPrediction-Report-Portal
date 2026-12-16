@@ -58,12 +58,14 @@ export default function HomePage() {
   const dataRef = useRef(data)
   dataRef.current = data
   // An entry pinned to a platform installation shows only while the app can be opened, which the access list
-  // alone cannot say once it is gone; so the hub's own directory is read, and only when such a pin exists.
+  // alone cannot say once it is gone; so the hub's own directory is read. It is asked for alongside the home
+  // page rather than after it, since that button waits for it and a second round trip in series made it appear
+  // seconds after the rest of the strip on a slow link. Once the home page shows no such pin, it is dropped.
   const hasPlatformPin = (data?.links ?? []).some((l) => {
     const res = shortcutOfUrl(l.url)
     return !!res && !!shortcutAppKey(res)?.startsWith(PLATFORM_PIN_PREFIX)
   })
-  const directory = useAppDirectory(user ?? null, hasPlatformPin)
+  const directory = useAppDirectory(user ?? null, !data || hasPlatformPin)
   const platformNames = useMemo(
     () => Object.fromEntries(directory.items.map((i) => [PLATFORM_PIN_PREFIX + i.installationId, appDisplayText(i.applicationId, i.display, i18n?.language || 'en-US').name])),
     [directory.items, i18n?.language],

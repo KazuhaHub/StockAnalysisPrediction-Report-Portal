@@ -20,12 +20,12 @@ import type { Group, HomeResp } from '../api/types'
 
 type Deferred = { url: string; resolve: (v: unknown) => void; reject: (e: unknown) => void }
 
-const state: { resp: Partial<HomeResp>; urls: string[]; quotes: Deferred[]; directory: unknown } = { resp: {}, urls: [], quotes: [], directory: { items: [], nextCursor: '' } }
+const state: { resp: Partial<HomeResp>; urls: string[]; quotes: Deferred[]; directory: unknown; directorySignals: AbortSignal[]; homeGate: Promise<void> | null } = { resp: {}, urls: [], quotes: [], directory: { items: [], nextCursor: '' }, directorySignals: [], homeGate: null }
 const access = vi.hoisted(() => ({ isOpen: (_key: string): boolean => true }))
 
 vi.mock('../api/client', () => ({
   api: {
-    get: (u: string) => {
+    get: (u: string, opts?: { signal?: AbortSignal }) => {
       state.urls.push(u)
       // The quote batch is handed back UNRESOLVED so a test can hold it open. That is the only way
       // to assert what the page looks like while a vendor is being slow, which is the state this
@@ -35,7 +35,11 @@ vi.mock('../api/client', () => ({
           state.quotes.push({ url: u, resolve, reject })
         })
       }
-      if (u.startsWith('/api/app-platform/apps')) return state.directory instanceof Error ? Promise.reject(state.directory) : Promise.resolve(state.directory)
+      if (u.startsWith('/api/app-platform/apps')) {
+        if (opts?.signal) state.directorySignals.push(opts.signal)
+        return state.directory instanceof Error ? Promise.reject(state.directory) : Promise.resolve(state.directory)
+      }
+      if (u.startsWith('/api/home') && state.homeGate) return state.homeGate.then(() => ({ ...state.resp }))
       // A COPY, not the object itself: the server answers a poll with an equal-but-new body, and
       // setState bails out of re-rendering when the next value is Object.is-equal to the current
       // one. Handing back the same reference would hide the very re-render the batch has to
@@ -258,7 +262,7 @@ describe('the version filter', () => {
     state.resp = { ...base, versions: twoVersions }
     renderHome('/?version=manual')
     // The very first request already carries it: the URL is the source of truth, not the form.
-    await waitFor(() => expect(state.urls[0]).toContain('version=manual'))
+    await waitFor(() => expect(state.urls.find((u) => u.startsWith('/api/home'))).toContain('version=manual'))
     await openFilters()
     // And the control shows it, so the reader can see which filter is on and clear it.
     expect(await screen.findByTitle('人工')).toBeTruthy()
@@ -716,11 +720,32 @@ describe('an entry button pinned to a platform app', () => {
     expect(await screen.findByText('My notes')).toBeTruthy()
   })
 
-  it('asks for the directory only when an entry is pinned to a platform app', async () => {
+  // The directory decides whether a pinned button shows, so asking for it only once the home page
+  // has answered put a second round trip in front of that button: it appeared seconds after the rest
+  // of the strip on a slow link. It is asked for alongside the home page instead.
+  it('asks for the directory alongside the home page, not after it', async () => {
+    state.resp = { ...base, links: [pin] }
+    state.directory = { items: [item()], nextCursor: '' }
+    let open!: () => void
+    state.homeGate = new Promise<void>((resolve) => { open = resolve })
+    try {
+      mount()
+      await waitFor(() => expect(platformRequests().length).toBeGreaterThan(0))
+      expect(screen.queryByText('Notes')).toBeNull()
+      await act(async () => { open() })
+      expect(await screen.findByText('Notes')).toBeTruthy()
+      expect(platformRequests()).toHaveLength(1)
+    } finally { state.homeGate = null }
+  })
+
+  it('drops the directory request once the home page shows no entry pinned to a platform app', async () => {
     state.resp = { ...base, links: [{ id: 1, label: '', url: 'rp:apps:builtin:batch', ord: 0 }] }
+    state.directorySignals = []
     mount()
     await screen.findByText('nav.batch')
-    expect(platformRequests()).toHaveLength(0)
+    expect(platformRequests()).toHaveLength(1)
+    expect(state.directorySignals).toHaveLength(1)
+    await waitFor(() => expect(state.directorySignals[0].aborted).toBe(true))
   })
 })
 
