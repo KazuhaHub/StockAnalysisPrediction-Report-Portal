@@ -1340,6 +1340,8 @@
   "links.hint": "Drag to reorder; drop a link under a group header to put it in that group.",
   "links.icon": "Icon",
   "links.iconPlaceholder": "Pick an icon (optional)",
+  "links.iconFollow": "Follow the shortcut (default)",
+  "links.iconDefaultLink": "Default (link icon)",
   "links.label": "Button text",
   "links.labelAuto": "Follows language",
   "links.labelAutoHint": "Leave blank to show the built-in name in each reader's language; text entered here is shown as written in every language.",

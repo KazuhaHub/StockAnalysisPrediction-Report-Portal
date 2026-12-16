@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import AppGlyph from '../components/apps/AppGlyph'
 import { Alert, Button, Card, Col, Empty, Row, Space, Tag, Typography, theme } from 'antd'
-import { AppstoreOutlined, ClockCircleOutlined, PlayCircleOutlined, SettingOutlined } from '@ant-design/icons'
+import { AppstoreOutlined, SettingOutlined } from '@ant-design/icons'
+import { BUILTIN_APP_ICONS } from '../components/linkIcons'
 import { Link, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { api, errText } from '../api/client'
@@ -23,11 +24,6 @@ import AppInstallationStatus from '../components/apps/AppInstallationStatus'
 // agree with it); installed iframe apps (ADR 0003) are downloaded at runtime and appear here for
 // every user the administrator has not closed them for. What is shown, and in which order, is the
 // server's answer (ADR 0048). Empty by default — the "app center" fills as you install apps.
-const BUILTIN_ICONS: Record<string, ReactNode> = {
-  batch: <PlayCircleOutlined />,
-  recurring: <ClockCircleOutlined />,
-}
-
 function AppCard({ icon, title, desc, tag, onClick, disabled = false, status, footer }: { icon: ReactNode; title: string; desc?: string; tag?: string; onClick: () => void; disabled?: boolean; status?: string; footer?: ReactNode }) {
   const { token } = theme.useToken()
   return (
@@ -151,10 +147,11 @@ export default function AppsHub() {
         <Row gutter={[16, 16]}>
           {entries.map((e) => {
             if (e.kind === 'builtin') {
+              const BuiltinIcon = BUILTIN_APP_ICONS[e.app.key] ?? AppstoreOutlined
               return (
                 <AppCard
                   key={BUILTIN_PIN_PREFIX + e.app.key}
-                  icon={BUILTIN_ICONS[e.app.key] ?? <AppstoreOutlined />}
+                  icon={<BuiltinIcon />}
                   title={t(e.app.titleKey)}
                   desc={t(e.app.descKey)}
                   tag={t('apps.builtin')}

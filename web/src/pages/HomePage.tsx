@@ -30,7 +30,7 @@ import { SiteLogo, useSite } from '../site'
 import { useAuth } from '../auth'
 import Omnibox from '../components/Omnibox'
 import ReportCard from '../components/ReportCard'
-import { linkIconComponent } from '../components/linkIcons'
+import { EntryIcon, linkIconComponent } from '../components/linkIcons'
 import { PLATFORM_PIN_PREFIX, platformPinId, linkDisplayLabel, shortcutAppKey, shortcutOfUrl, shortcutPerm, triggerShortcut } from '../lib/shortcuts'
 import { useAppDirectory } from '../lib/appDirectoryV2'
 import { appDisplayText } from '../lib/appDisplayV2'
@@ -67,6 +67,11 @@ export default function HomePage() {
   const platformNames = useMemo(
     () => Object.fromEntries(directory.items.map((i) => [PLATFORM_PIN_PREFIX + i.installationId, appDisplayText(i.applicationId, i.display, i18n?.language || 'en-US').name])),
     [directory.items, i18n?.language],
+  )
+  // The installed apps' own icons, by pin key: an entry pinned to one with no icon chosen shows its icon.
+  const platformDisplays = useMemo(
+    () => Object.fromEntries(directory.items.map((i) => [PLATFORM_PIN_PREFIX + i.installationId, i.display])),
+    [directory.items],
   )
   const [loading, setLoading] = useState(true)
   const [loadErr, setLoadErr] = useState('')
@@ -216,7 +221,7 @@ export default function HomePage() {
   // viewer lacks permission for (run-analysis without run_batch, or an entry pinned to a
   // permission-gated built-in app) is hidden (returns null).
   const renderLink = (l: LinkItem) => {
-    const Icon = linkIconComponent(l.icon)
+    const icon = <EntryIcon icon={l.icon} url={l.url} displays={platformDisplays} />
     const res = shortcutOfUrl(l.url)
     if (res) {
       const perm = shortcutPerm(res)
@@ -236,14 +241,14 @@ export default function HomePage() {
         }
       }
       return (
-        <Button key={l.id} icon={<Icon />} onClick={() => triggerShortcut(res.shortcut, navigate, res.param)}>
+        <Button key={l.id} icon={icon} onClick={() => triggerShortcut(res.shortcut, navigate, res.param)}>
           {linkDisplayLabel(l, t, platformNames)}
         </Button>
       )
     }
     const newTab = l.newTab !== false // default: open in a new tab
     return (
-      <Button key={l.id} icon={<Icon />} href={l.url} target={newTab ? '_blank' : undefined} rel={newTab ? 'noreferrer' : undefined}>
+      <Button key={l.id} icon={icon} href={l.url} target={newTab ? '_blank' : undefined} rel={newTab ? 'noreferrer' : undefined}>
         {linkDisplayLabel(l, t)}
       </Button>
     )
