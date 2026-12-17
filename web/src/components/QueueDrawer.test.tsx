@@ -202,11 +202,52 @@ describe('Tasks drawer tabs', () => {
     expect(grid!.children).toHaveLength(4)
   })
 
-  it('shows the Mine / All switch only while the Runs tab is on screen', async () => {
+  it('offers the Mine / All switch only while the Runs tab is on screen', async () => {
     const { rerender } = mount()
-    expect(await screen.findByText('queue.scope.mine')).toBeTruthy()
+    expect(await screen.findByRole('radio', { name: 'queue.scope.mine' })).toBeTruthy()
     rerender(<Harness tab="exports" />)
-    await waitFor(() => expect(screen.queryByText('queue.scope.mine')).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('radio', { name: 'queue.scope.mine' })).toBeNull())
+  })
+
+  // Switching tabs must not move the header or the tab bar. The switch is taller than the title, so
+  // its slot stays in the header on both tabs (hidden, inert and out of the accessibility tree on
+  // Exports) rather than coming and going; and the body keeps a stable scrollbar gutter, so a Runs
+  // list that scrolls and an Exports pane that does not leave the tab bar the same width.
+  it('keeps the header and tab bar layout the same on both tabs', async () => {
+    const { rerender } = mount()
+    await screen.findByRole('radio', { name: 'queue.scope.mine' })
+    const header = () => {
+      const extra = document.querySelector('.ant-drawer-extra')
+      const slot = extra?.querySelector(':scope > .rp-task-scope')
+      return { extra: !!extra, slot: !!slot, segmented: !!slot?.querySelector('.ant-segmented'), bodyClass: document.querySelector('.ant-drawer-body')?.classList.contains('rp-task-drawer__body') }
+    }
+    const onRuns = header()
+    expect(onRuns).toEqual({ extra: true, slot: true, segmented: true, bodyClass: true })
+    const slotRuns = document.querySelector('.rp-task-scope') as HTMLElement
+    expect(slotRuns.getAttribute('aria-hidden')).toBeNull()
+    expect(slotRuns.hasAttribute('inert')).toBe(false)
+
+    rerender(<Harness tab="exports" />)
+    await waitFor(() => expect(screen.queryByRole('radio', { name: 'queue.scope.mine' })).toBeNull())
+    expect(header()).toEqual(onRuns)
+    const slotExports = document.querySelector('.rp-task-scope') as HTMLElement
+    expect(slotExports.classList.contains('rp-task-scope--idle')).toBe(true)
+    expect(slotExports.getAttribute('aria-hidden')).toBe('true')
+    expect(slotExports.hasAttribute('inert')).toBe(true)
+
+    const css = readFileSync(resolve(__dirname, '../index.css'), 'utf8')
+    expect(css).toMatch(/\.rp-task-scope--idle\s*\{[^}]*visibility:\s*hidden/)
+    expect(css).toMatch(/\.rp-task-drawer__body\s*\{[^}]*scrollbar-gutter:\s*stable/)
+  })
+
+  it('reserves no switch slot for a non-administrator, on either tab', async () => {
+    store.admin = false
+    const { rerender } = mount()
+    await screen.findByText('queue.budget')
+    expect(document.querySelector('.rp-task-scope')).toBeNull()
+    rerender(<Harness tab="exports" />)
+    await screen.findByText('tasks.emptyExports')
+    expect(document.querySelector('.rp-task-scope')).toBeNull()
   })
 
   it('shows only Exports, without a tab bar, to a reader who cannot run', async () => {
