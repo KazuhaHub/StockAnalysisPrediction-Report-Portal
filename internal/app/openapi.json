@@ -180,6 +180,9 @@
         "x-i18n": {
           "en-US": {
             "properties": {
+              "fields": {
+                "description": "The report's structured fields (ADR 0052), keyed by the English keys registered under Report fields in the admin console, for example {\"target_price\": \"43.58\", \"rating\": \"Buy\"}. Prices and numbers as decimal strings or numbers; a ratio as 0.22 or \"22%\"; a date as YYYY-MM-DD. An unregistered key, a system field, a field not for this report type or a malformed value is ignored without failing the ingest, and each is reported in the response's fields_ignored. A value sent here wins over an extraction rule for the same key."
+              },
               "symbol": {
                 "description": "Stock symbol, for example 300750. Thematic reports without a single stock may omit it, but then `title` is required and anchors the identity key."
               },
@@ -232,6 +235,9 @@
           },
           "zh-TW": {
             "properties": {
+              "fields": {
+                "description": "報告的結構化欄位（ADR 0052），鍵為管理後台「報告欄位」中登記的英文鍵，例如 {\"target_price\": \"43.58\", \"rating\": \"增持\"}。價格與數字用十進位字串或數字；比例可寫 0.22 或 \"22%\"；日期為 YYYY-MM-DD。未登記的鍵、系統欄位、不適用於該報告類型或格式不對的值會被忽略，不影響入庫，並在回應的 fields_ignored 中逐項說明。同一個鍵，這裡提供的值優先於正文擷取規則。"
+              },
               "symbol": {
                 "description": "股票代碼，如 300750。專題/主題類報告（無單一對應個股）可留空，但此時 title 必填，作為身份鍵的替代錨點。"
               },
@@ -284,6 +290,12 @@
           }
         },
         "properties": {
+          "fields": {
+            "type": "object",
+            "additionalProperties": {"type": ["string", "number"]},
+            "description": "报告的结构化字段（ADR 0052），键为管理后台“报告字段”中登记的英文键，例如 {\"target_price\": \"43.58\", \"rating\": \"增持\"}。价格与数字用十进制字符串或数字；比例可写 0.22 或 \"22%\"；日期为 YYYY-MM-DD。未登记的键、系统字段、不适用于该报告类型或格式不对的值会被忽略，不影响入库，并在响应的 fields_ignored 中逐项说明。同一个键，这里提供的值优先于正文提取规则。",
+            "example": {"target_price": "43.58", "rating": "增持"}
+          },
           "symbol": {
             "type": "string",
             "description": "股票代码，如 300750。参与身份键。专题/主题类报告（无单一对应个股）可留空。",
@@ -901,7 +913,7 @@
             "description": "Deduplication is derived server-side from symbol|date|subtype|title|version. Title always participates, so two different topics of the same subtype on one day stay separate reports rather than overwriting each other; a thematic report without a symbol is identified by its title. A client-supplied id is not accepted and kind is not part of identity. Re-ingesting the same identity overwrites the row. The `created` response field distinguishes create vs overwrite, and `id` is the report's numeric id. Body size limit is 16 MB; at least one of `body_md` or `body_html` must contain non-whitespace content. If `body_md` is present, Markdown is authoritative and `body_html` is discarded; HTML is rendered again on detail reads.",
             "responses": {
               "200": {
-                "description": "Ingest succeeded"
+                "description": "Ingest succeeded. When some entries of fields were ignored, the response carries fields_ignored, giving each key and its reason (unknown_key / system_field / not_for_rtype / invalid_value; when fields as a whole is not an object, key fields with reason not_an_object)."
               },
               "400": {
                 "description": "bad_json / missing_param(symbol or title, subtype or rtype, nonblank body_md or body_html) / invalid_param(date)"
@@ -919,7 +931,7 @@
             "description": "去重身份由服務端按 symbol|date|subtype|title|version 判定（不接受客戶端 id，不含 kind）。title 恆參與，所以同一天同類型的不同選題各自成篇、互不覆蓋；無 symbol 的專題報告靠 title 立身。再次入庫同一身份會整行覆蓋。響應 created 區分新建/覆蓋，id 是該報告的數字 id。正文上限 16MB；body_md 或 body_html 至少一項須含非空白內容。若 body_md 存在，服務端以 Markdown 為準並丟棄 body_html，詳情讀取時再渲染 HTML。",
             "responses": {
               "200": {
-                "description": "入庫成功"
+                "description": "入庫成功。若 fields 中有被忽略的項，回應帶 fields_ignored，逐項給出鍵與原因（unknown_key / system_field / not_for_rtype / invalid_value；fields 整體不是物件時，鍵為 fields、原因為 not_an_object）。"
               },
               "400": {
                 "description": "bad_json / missing_param(symbol 或 title、subtype 或 rtype、非空白 body_md 或 body_html) / invalid_param(date)"
@@ -951,13 +963,14 @@
         ],
         "responses": {
           "200": {
-            "description": "入库成功",
+            "description": "入库成功。若 fields 中有被忽略的项，响应带 fields_ignored，逐项给出键与原因（unknown_key / system_field / not_for_rtype / invalid_value；fields 整体不是对象时，键为 fields、原因为 not_an_object）。",
             "content": {
               "application/json": {
                 "example": {
                   "ok": true,
                   "id": 123,
-                  "created": true
+                  "created": true,
+                  "fields_ignored": [{"key": "targetprice", "reason": "unknown_key"}]
                 }
               }
             }

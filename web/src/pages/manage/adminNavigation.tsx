@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import {
   ApiOutlined, AppstoreAddOutlined, AuditOutlined, BarChartOutlined, BranchesOutlined, ControlOutlined,
-  DatabaseOutlined, ExportOutlined, FileTextOutlined, FundProjectionScreenOutlined, GlobalOutlined,
+  DatabaseOutlined, ExportOutlined, IdcardOutlined, FileTextOutlined, FieldStringOutlined, FundProjectionScreenOutlined, GlobalOutlined,
   LoginOutlined, KeyOutlined, LineChartOutlined, LinkOutlined, LockOutlined, MailOutlined,
   MessageOutlined, NotificationOutlined, PlayCircleOutlined, RobotOutlined, ShareAltOutlined, SlidersOutlined, TagsOutlined, TeamOutlined,
 } from '@ant-design/icons'
@@ -21,10 +21,14 @@ export const ADMIN_GROUPS: { key: string; label: string; pages: AdminPage[] }[] 
     { key: 'site', label: 'settings.general', icon: <GlobalOutlined />, warm: '/api/admin/settings', related: ['email', 'security'] },
     { key: 'announcement', label: 'nav.announcement', icon: <NotificationOutlined />, warm: '/api/admin/announcements', related: ['users', 'links'] },
     { key: 'email', label: 'nav.email', icon: <MailOutlined />, warm: '/api/admin/email', related: ['notifications', 'security', 'site'] },
-    { key: 'links', label: 'nav.links', icon: <LinkOutlined />, warm: '/api/admin/links', related: ['apps', 'announcement'] },
+    { key: 'links', label: 'nav.links', icon: <LinkOutlined />, warm: '/api/admin/links', related: ['apps', 'announcement', 'cards'] },
+    // Home cards (ADR 0052): what each home card shows, computed from report fields.
+    { key: 'cards', label: 'nav.cardFields', icon: <IdcardOutlined />, warm: '/api/admin/card-fields', related: ['fields', 'links', 'quotes'] },
   ] },
   { key: 'content', label: 'nav.group.content', pages: [
-    { key: 'types', label: 'nav.types', icon: <TagsOutlined />, warm: '/api/admin/types', related: ['versions', 'batch'] },
+    { key: 'types', label: 'nav.types', icon: <TagsOutlined />, warm: '/api/admin/types', related: ['versions', 'batch', 'fields'] },
+    // Report fields (ADR 0052): the structured data reports carry, and how it is read from them.
+    { key: 'fields', label: 'nav.reportFields', icon: <FieldStringOutlined />, warm: '/api/admin/report-fields', related: ['cards', 'types', 'forecast'] },
     { key: 'versions', label: 'nav.versions', icon: <BranchesOutlined />, warm: '/api/admin/versions', related: ['users', 'types'] },
     { key: 'forecast', label: 'nav.forecast', icon: <FundProjectionScreenOutlined />, warm: '/api/admin/forecast', related: ['quotes', 'users', 'audit'], readerPage: { to: '/forecast', label: 'nav.forecast_record' } },
   ] },

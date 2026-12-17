@@ -194,6 +194,9 @@ func (s *Server) apiReportCreate(w http.ResponseWriter, r *http.Request, user st
 		return
 	}
 	rep.Author = user
+	// A hand-written report has no producer to send fields; the extraction rules read its body like
+	// any other report's (ADR 0052).
+	rep.Fields = s.extractedFields(rep.RType, rep.MD)
 	id, err := s.st.CreateManualReport(rep)
 	if err != nil {
 		var exists ErrReportExists
@@ -247,6 +250,7 @@ func (s *Server) apiReportSave(w http.ResponseWriter, r *http.Request, user stri
 	// Read before the store opens its transaction. On SQLite the pool is one connection wide, so a
 	// setting read from inside that transaction would wait on the connection the transaction holds.
 	next.Author = user
+	next.Fields = s.extractedFields(next.RType, next.MD)
 	written, changed, err := s.st.UpdateManualReport(id, next, in.UpdatedAt, s.reportRevisionsKeep())
 	if err != nil {
 		var exists ErrReportExists

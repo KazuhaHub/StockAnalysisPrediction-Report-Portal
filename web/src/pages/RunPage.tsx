@@ -13,6 +13,7 @@ import { useReaderPrefs } from '../reader'
 import { NO_ITEM_TOOLTIP } from '../lib/segmented'
 import { useLoadFailure } from '../lib/useOnReconnect'
 import ForecastReadingCard from '../components/ForecastReadingCard'
+import ReportKeyData from '../components/ReportKeyData'
 import ForecastSummaryChip from '../components/ForecastSummaryChip'
 import { useAuth } from '../auth'
 import { LoadingPlaceholder } from '../components/LoadGate'
@@ -187,6 +188,7 @@ export default function RunPage() {
               ) : undefined
             } style={readerVars}>
             {rep && forecastFullEnabled && !currentPrediction.unavailable && <ForecastSummaryChip prediction={dataAccess === accessKey ? data.prediction : undefined} loading={dataAccess !== accessKey && loading} />}
+            {rep && <ReportKeyData reportID={rep.id} date={data.date} cards={data.cards} fields={data.fields} horizon={data.horizon} />}
             {rep ? <Markdown md={rep.md} html={rep.html} /> : <Empty />}
           </Card>
           {rep && forecastCardEnabled && currentPrediction.error && (

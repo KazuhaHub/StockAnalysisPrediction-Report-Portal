@@ -29,6 +29,7 @@ import { completedBars, latestCompletedBar, readingSet } from '../lib/forecastRe
 import { chinaToday, forecastWindow } from '../lib/forecastPath'
 import { FavoriteButton } from '../components/FavoriteButton'
 import ForecastReadingCard from '../components/ForecastReadingCard'
+import ReportKeyData from '../components/ReportKeyData'
 import ForecastSummaryChip from '../components/ForecastSummaryChip'
 import { useAuth } from '../auth'
 import { useAppAccess } from '../appAccess'
@@ -724,6 +725,7 @@ export default function StockPage() {
                   </Typography.Text>
                 )}
                 {rep && forecastFullEnabled && !forecastDenied && <ForecastSummaryChip prediction={dataAccess === forecastKey ? data.prediction : undefined} loading={dataAccess !== forecastKey && summaryLoading} />}
+                {rep && shownRep === rep && <ReportKeyData reportID={rep.id} date={data.selDate} cards={data.cards} fields={data.fields} horizon={data.horizon} />}
                 {shownRep ? <Markdown md={shownRep.md} html={shownRep.html} /> : <Empty />}
               </Card>
             </Spin>

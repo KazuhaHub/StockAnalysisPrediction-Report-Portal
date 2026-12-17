@@ -50,12 +50,12 @@ func (s *Store) CreateManualReport(r Rep) (int64, error) {
 	r.Time = manualInstant()
 	var id int64
 	err := s.queryRow(`
-		INSERT INTO reports(title,symbol,name,rtype,rdate,kind,run_id,source,sent_at,body_md,body_html,version,author)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+		INSERT INTO reports(title,symbol,name,rtype,rdate,kind,run_id,source,sent_at,body_md,body_html,version,author,fields)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(`+reportIdentExpr+`) DO NOTHING
 		RETURNING id`,
 		r.Title, r.Symbol, r.Name, r.RType, r.Date, r.Kind, "", r.Source, r.Time, r.MD, "",
-		r.Version, r.Author).Scan(&id)
+		r.Version, r.Author, nullIfEmpty(r.Fields)).Scan(&id)
 	if err == sql.ErrNoRows {
 		var prev int64
 		s.queryRow("SELECT id FROM reports WHERE "+reportIdentWhere,
@@ -121,9 +121,9 @@ func (s *Store) UpdateManualReport(id int64, r Rep, expect string, keep int) (wr
 		author = r.Author
 	}
 	res, err := tx.Exec(s.bind(`UPDATE reports SET title=?, symbol=?, name=?, rtype=?, rdate=?, kind=?,
-		source=?, body_md=?, body_html='', sent_at=?, author=?
+		source=?, body_md=?, body_html='', sent_at=?, author=?, fields=?
 		WHERE id=? AND version=? AND sent_at=?`),
-		r.Title, r.Symbol, r.Name, r.RType, r.Date, r.Kind, r.Source, r.MD, now, author,
+		r.Title, r.Symbol, r.Name, r.RType, r.Date, r.Kind, r.Source, r.MD, now, author, nullIfEmpty(r.Fields),
 		id, manualVersionName, expect)
 	if err != nil {
 		// Rolled back BEFORE the probe, not by a deferred rollback afterwards: on SQLite the pool is

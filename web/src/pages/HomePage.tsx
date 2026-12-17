@@ -38,7 +38,9 @@ import { useAppAccess } from '../appAccess'
 import { startVisiblePoll } from '../lib/visiblePoll'
 import { useLoadFailure } from '../lib/useOnReconnect'
 import { loadFailure, settleOnAnswer } from '../lib/loadFailure'
-import { useHomeQuotes } from '../lib/useHomeQuotes'
+import { useHomeQuoteBatch } from '../lib/useHomeQuotes'
+import { prepareCards } from '../lib/cardFields'
+import { useNarrow } from '../lib/useNarrow'
 import { versionLabel } from '../lib/versionLabel'
 import { useFavorites } from '../favorites'
 import FavoritesGrid from '../components/FavoritesGrid'
@@ -198,10 +200,17 @@ export default function HomePage() {
   // a late answer drops into a hole that is already the right size instead of re-flowing the whole
   // grid under somebody who has started reading (ReportCard's QUOTE_LINE_H says the rest). Paying
   // it while the feature is off is the price of never paying it while the feature works.
-  const quotes = useHomeQuotes(
+  //
+  // Which lines a card shows is the administrator's configuration (ADR 0052). With the price line
+  // hidden and nothing computed against it, the page asks the vendor for nothing at all.
+  // Parsed once per feed, not once per card.
+  const cards = useMemo(() => prepareCards(data?.cards), [data?.cards])
+  const phone = useNarrow()
+  const { quotes, answered: quotesAnswered } = useHomeQuoteBatch(
     favoriteMode
       ? []
       : (data?.groups || []).map((g) => (g.market && g.symbol ? `${g.market}:${g.symbol}` : '')).filter(Boolean),
+    cards.needsQuotes,
   )
 
   const kindOptions = (data?.kinds || []).map((x) => ({ value: x, label: x }))
@@ -522,7 +531,14 @@ export default function HomePage() {
           <Row gutter={[16, 16]}>
             {data?.groups.map((g) => (
               <Col key={g.key} xs={24} sm={12} lg={8} xl={6}>
-                <ReportCard g={g} kindColors={data.kindColors} quote={quotes.get(`${g.market}${g.symbol}`)} />
+                <ReportCard
+                  g={g}
+                  kindColors={data.kindColors}
+                  quote={quotes.get(`${g.market}${g.symbol}`)}
+                  cards={cards}
+                  quotesAnswered={quotesAnswered}
+                  phone={phone}
+                />
               </Col>
             ))}
           </Row>

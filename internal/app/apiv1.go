@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/KazuhaHub/StockAnalysisPrediction-Report-Portal/internal/reportfield"
 )
 
 var reISODate = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
@@ -185,6 +187,9 @@ type v1IngestRequest struct {
 	// Dify template or an emptied parameter) and is refused as not_object.
 	Predictions json.RawMessage      `json:"predictions"`
 	Tracking    []v1TrackingItemWire `json:"tracking"`
+	// Fields (ADR 0052): structured values by field key. A value that cannot be stored never fails
+	// the ingest; it is listed in the response's fields_ignored instead.
+	Fields json.RawMessage `json:"fields"` // kept raw: a malformed value is reported, never a failed ingest
 }
 
 // v1TrackingItemWire is one assumption/tracking item on the ingest body.
@@ -300,10 +305,14 @@ func (s *Server) v1Ingest(w http.ResponseWriter, r *http.Request) {
 	if version == "" {
 		version = s.st.DefaultVersion()
 	}
+	sentFields, fieldsIgnored := reportfield.DecodeSent(in.Fields)
+	fieldValues, ignoredValues := reportfield.ForIngest(s.st.ReportFields(), rtype, sentFields, in.BodyMD)
+	fieldsIgnored = append(fieldsIgnored, ignoredValues...)
 	id, created, err := s.st.UpsertReport(Rep{
 		RunID: in.RunID, Symbol: in.Symbol, Name: name, Date: in.Date, Kind: kind,
 		RType: rtype, Title: in.Title, Source: in.Source, Time: ingestInstant(in.Time),
 		MD: in.BodyMD, HTML: htmlToStore(in.BodyMD, in.BodyHTML), Version: in.Version,
+		Fields: reportfield.Encode(fieldValues),
 	})
 	if err != nil {
 		log.Printf("v1 ingest db error: %v", err)
@@ -417,6 +426,12 @@ func (s *Server) v1Ingest(w http.ResponseWriter, r *http.Request) {
 	// nowhere to put it". It is informational — the HTTP status is 200 whatever it says (ADR 0029
 	// §5.5, D3: a payload the ledger cannot use never costs a report).
 	out["predictions_status"] = predStatusValue(predStatus, predSet)
+	// fields_ignored is present only when something was sent or extracted that could not be kept:
+	// unlike predictions it has no "none", because a producer that sends no fields has nothing to
+	// compare against (ADR 0052).
+	if len(fieldsIgnored) > 0 {
+		out["fields_ignored"] = fieldsIgnored
+	}
 	if predStatus == predStateRejected {
 		errsOut := make([]map[string]any, 0, len(predErrs))
 		for _, e := range predErrs {

@@ -1,9 +1,10 @@
 import { Button, Card, Space, Tag, Typography, theme } from 'antd'
 import { CalendarOutlined, FileTextOutlined, RightOutlined } from '@ant-design/icons'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import type { Group } from '../api/types'
+import { prepareCards, visibleCount, type PreparedCards } from '../lib/cardFields'
 import { formatReportDateTime, isInstant } from '../lib/datetime'
 import { clickable } from '../lib/clickable'
 import type { CardQuote } from '../lib/useHomeQuotes'
@@ -11,6 +12,7 @@ import type { CardQuote } from '../lib/useHomeQuotes'
 // here would be a second money format in the portal, agreeing with the strip on 33.35 and disagreeing
 // with it on every seven-figure amount.
 import { fenToYuan, signedFenToYuan } from '../lib/money'
+import { CardItemGrid, evaluateItems, itemSources } from './CardItems'
 import { FavoriteButton } from './FavoriteButton'
 import { QuotePhaseLabel } from './QuotePhaseLabel'
 import { useMarketTone } from '../lib/useMarketTone'
@@ -30,15 +32,27 @@ const QUOTE_LINE_H = 22
 const PREVIEW_REPORT_LIMIT = 3
 const PREVIEW_HOVER_DELAY_SECONDS = 0.7
 
+// The layout of a server that predates configurable cards: the price line and nothing else.
+const DEFAULT_CARDS: PreparedCards = prepareCards(undefined)
+
 export default function ReportCard({
   g,
   kindColors,
   quote,
+  cards = DEFAULT_CARDS,
+  quotesAnswered = true,
+  phone = false,
 }: {
   g: Group
   kindColors?: Record<string, string>
   /** Absent until the page's batch lands, and absent forever when it fails — see useHomeQuotes. */
   quote?: CardQuote
+  /** What the card shows under its header (ADR 0052), prepared once for the page. */
+  cards?: PreparedCards
+  /** Whether the page's quote batch has answered, so a live formula can tell "not yet" from "none". */
+  quotesAnswered?: boolean
+  /** Phone width: fewer items before "+N", and no hover expansion to show the rest. */
+  phone?: boolean
 }) {
   const { t } = useTranslation()
   const { token } = theme.useToken()
@@ -114,6 +128,14 @@ export default function ReportCard({
   const previewMembers = members.slice(0, PREVIEW_REPORT_LIMIT)
   const hiddenPreviewCount = Math.max(0, Math.max(g.n, members.length) - previewMembers.length)
 
+  // A thematic card (no symbol) has no items: the server sends it no values.
+  const items = useMemo(
+    () => (g.symbol ? evaluateItems(cards, g.fields, quote, quotesAnswered) : []),
+    [cards, g.symbol, g.fields, quote, quotesAnswered],
+  )
+  const visible = visibleCount(cards, phone)
+  const sources = itemSources(items, (id) => members.find((m) => m.id === id)?.rtype)
+
   const preview = (
     <div
       className="rp-report-card-preview"
@@ -123,6 +145,14 @@ export default function ReportCard({
       <div className="rp-report-card-preview__title">
         <Typography.Text strong>{t('card.quickPreview')}</Typography.Text>
       </div>
+
+      {/* Where every value on the card came from: a reader who hovers to see more is also the
+          one asking what the numbers are based on. The folded items open in place, above. */}
+      {sources.length > 0 && (
+        <Typography.Text type="secondary" className="rp-report-card-preview__sources" data-testid="card-items-sources">
+          {t('card.itemsSource', { sources: sources.join(t('common.listSeparator')) })}
+        </Typography.Text>
+      )}
 
       {previewMembers.length > 0 && (
         <div className="rp-report-card-preview__reports">
@@ -173,6 +203,38 @@ export default function ReportCard({
           </Button>
         </Space>
       </div>
+    </div>
+  )
+
+  // The live price, and the hole it lands in (see the comment where it is placed).
+  const quoteLine = (
+    <div
+      data-testid="card-quote-line"
+      style={{ height: QUOTE_LINE_H, display: 'flex', alignItems: 'baseline', gap: 8, overflow: 'hidden' }}
+    >
+      {quote && (
+        <>
+          <span
+            data-testid="card-quote"
+            style={{ color: moveColour, fontSize: 16, fontWeight: 600, lineHeight: 1.2, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}
+          >
+            {fenToYuan(quote.last)}
+          </span>
+          <span style={{ color: moveColour, fontSize: 13, lineHeight: 1.2, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+            {signedFenToYuan(quote.change)}
+          </span>
+          {/* Verbatim, with a '%' and nothing else — not parsed, not reformatted, not derived
+              from last and prevClose (which is not even carried this far). ADR 0028 §4: on an
+              ex-rights morning the exchange restates the previous close and the vendor's
+              percentage is computed against that, so our own arithmetic would print a
+              double-digit crash on a stock that opened flat. */}
+          <span style={{ color: moveColour, fontSize: 13, lineHeight: 1.2, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+            {quote.changePct}%
+          </span>
+          {/* What the number is; see QuotePhaseLabel for the rules. */}
+          <QuotePhaseLabel quote={quote} />
+        </>
+      )}
     </div>
   )
 
@@ -239,37 +301,11 @@ export default function ReportCard({
               to mis-compare it against. A halted stock is shown as whatever the vendor published for
               it — this line has no room for the 停牌 tag the strip carries, and inventing one from a
               price alone is not something a card can honestly do. */}
-          {!!g.symbol && (
-            <div
-              data-testid="card-quote-line"
-              style={{ height: QUOTE_LINE_H, display: 'flex', alignItems: 'baseline', gap: 8, overflow: 'hidden' }}
-            >
-              {quote && (
-                <>
-                  <span
-                    data-testid="card-quote"
-                    style={{ color: moveColour, fontSize: 16, fontWeight: 600, lineHeight: 1.2, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}
-                  >
-                    {fenToYuan(quote.last)}
-                  </span>
-                  <span style={{ color: moveColour, fontSize: 13, lineHeight: 1.2, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
-                    {signedFenToYuan(quote.change)}
-                  </span>
-                  {/* Verbatim, with a '%' and nothing else — not parsed, not reformatted, not derived
-                      from last and prevClose (which is not even carried this far). ADR 0028 §4: on an
-                      ex-rights morning the exchange restates the previous close and the vendor's
-                      percentage is computed against that, so our own arithmetic would print a
-                      double-digit crash on a stock that opened flat. */}
-                  <span style={{ color: moveColour, fontSize: 13, lineHeight: 1.2, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
-                    {quote.changePct}%
-                  </span>
-                  {/* What the number is; see QuotePhaseLabel for the rules. */}
-                  <QuotePhaseLabel quote={quote} />
-                </>
-              )}
-            </div>
-          )}
-
+          {cards.quote && cards.quoteFirst && !!g.symbol && quoteLine}
+          {/* Expanded, the card has room to spare: the folded items open where they were folded,
+              in the same grid, instead of in a second list below. */}
+          <CardItemGrid items={items} visible={previewOpen ? items.length : visible} phone={phone} />
+          {cards.quote && !cards.quoteFirst && !!g.symbol && quoteLine}
           <Space size={[6, 6]} wrap>
             {visibleKinds.map((k) => (
               <Tag key={k} color={kindColors?.[k] || 'default'} style={{ marginInlineEnd: 0 }}>

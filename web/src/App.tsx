@@ -44,6 +44,8 @@ const AdminDraftBoundary = lazyRetry(() => import('./pages/manage/AdminDraftBoun
 const StatisticsPage = lazyRetry(() => import('./pages/manage/StatisticsPage'))
 const AdminOverviewPage = lazyRetry(() => import('./pages/manage/AdminOverviewPage'))
 const LinksPage = lazyRetry(() => import('./pages/manage/LinksPage'))
+const CardFieldsPage = lazyRetry(() => import('./pages/manage/CardFieldsPage'))
+const ReportFieldsPage = lazyRetry(() => import('./pages/manage/ReportFieldsPage'))
 const TypesPage = lazyRetry(() => import('./pages/manage/TypesPage'))
 const UsersPage = lazyRetry(() => import('./pages/manage/UsersPage'))
 const UserDetailPage = lazyRetry(() => import('./pages/manage/UserDetailPage'))
@@ -268,6 +270,8 @@ function AppRoutes() {
           <Route path="announcement" element={<AnnouncementPage />} />
           <Route path="email" element={<EmailPage />} />
           <Route path="links" element={<LinksPage />} />
+          <Route path="cards" element={<CardFieldsPage />} />
+          <Route path="fields" element={<ReportFieldsPage />} />
           <Route path="types" element={<TypesPage />} />
           <Route path="versions" element={<VersionsPage />} />
           <Route path="forecast" element={<ForecastPage />} />

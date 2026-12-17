@@ -550,8 +550,20 @@ func (s *Server) apiHome(w http.ResponseWriter, r *http.Request, user string) {
 		}
 	}
 	homeLinks, homeGroups, kindColors := s.st.HomeConfig()
+	// Card items (ADR 0052). A restricted external viewer is the one an internal-only field is
+	// withheld from; sc is non-nil exactly for that viewer.
+	shown := groups[lo:hi]
+	view := s.cardViewFor(s.fieldAccessFor(r.Context(), user))
+	values := s.groupValues(view, shown)
+	gj := groupsJSON(shown)
+	for i, g := range shown {
+		if v := values[g.Key]; len(v) > 0 {
+			gj[i]["fields"] = v
+		}
+	}
 	writeJSON(w, map[string]any{
-		"groups":   groupsJSON(groups[lo:hi]),
+		"groups":   gj,
+		"cards":    s.cardPayload(view),
 		"newTotal": newTotal, "oldTotal": oldTotal, "totalRuns": totalRuns,
 		"page": page, "pages": pages, "size": size,
 		"types": types, "kinds": kinds, "versions": s.presentVersionsFrom(facetVersions),
@@ -749,6 +761,7 @@ func (s *Server) apiStock(w http.ResponseWriter, r *http.Request, user string) {
 	if prediction := s.forecastReadingSummary(r, user, rep); prediction != nil {
 		out["prediction"] = prediction
 	}
+	s.attachKeyData(out, r, user, rep, scope)
 	writeJSON(w, out)
 }
 
@@ -783,6 +796,7 @@ func (s *Server) apiRun(w http.ResponseWriter, r *http.Request, user string) {
 	if prediction := s.forecastReadingSummary(r, user, rep); prediction != nil {
 		out["prediction"] = prediction
 	}
+	s.attachKeyData(out, r, user, rep, s.viewerScopeFor(r.Context(), user))
 	writeJSON(w, out)
 }
 

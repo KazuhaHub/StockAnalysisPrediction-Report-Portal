@@ -12,8 +12,8 @@ func TestUserPrefsStepDeclaresExactlyTheApprovedShape(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	steps := st.migrations()
-	if steps[len(steps)-1].id != "0031" {
-		t.Fatalf("the preferences step must be the last in the list, got %s", steps[len(steps)-1].id)
+	if steps[len(steps)-2].id != "0031" {
+		t.Fatalf("the preferences step must directly precede the report fields step (0032), got %s", steps[len(steps)-2].id)
 	}
 	m := migration0031()
 	if m.id != "0031" || !m.restore.olderDumpOK || m.restore.needsDataUpgrade || m.restore.upgradeOnRestore {
@@ -111,7 +111,8 @@ func TestUserPrefsStepAppliesOnAFreshStore(t *testing.T) {
 func TestUserPrefsBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
-	dump := withoutSections(t, dumpOf(t, src), []string{"user_preferences"}, []string{"0031"})
+	// The dump also predates 0032 (report fields), which follows this step in the ledger.
+	dump := withoutSections(t, dumpOf(t, src), []string{"user_preferences"}, []string{"0031", "0032"})
 	if bytes.Contains(dump, []byte(`"user_preferences"`)) || bytes.Contains(dump, []byte(`"0031"`)) {
 		t.Fatal("fixture still describes step 0031")
 	}
