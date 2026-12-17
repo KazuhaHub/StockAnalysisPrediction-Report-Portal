@@ -410,21 +410,30 @@ export default function QueueDrawer({ open, onClose, canRun, canExport, tasks, r
     <Drawer
       title={t('tasks.title')}
       extra={
-        admin && showRuns && activeTab === 'runs' ? (
-          <Segmented
-            size="small"
-            value={scope}
-            onChange={(v) => setScope(v as QueueScope)}
-            options={[
-              { label: t('queue.scope.mine'), value: 'mine' },
-              { label: t('queue.scope.all'), value: 'all' },
-            ]}
-          />
+        // The switch is taller than the title, so its slot stays in the header on both tabs and is
+        // only hidden on Exports: the header, and the tab bar under it, never move between tabs.
+        admin && showRuns ? (
+          <span
+            className={onRuns ? 'rp-task-scope' : 'rp-task-scope rp-task-scope--idle'}
+            aria-hidden={onRuns ? undefined : true}
+            inert={!onRuns}
+          >
+            <Segmented
+              size="small"
+              value={scope}
+              onChange={(v) => setScope(v as QueueScope)}
+              options={[
+                { label: t('queue.scope.mine'), value: 'mine' },
+                { label: t('queue.scope.all'), value: 'all' },
+              ]}
+            />
+          </span>
         ) : null
       }
       size={420}
       open={open}
       onClose={onClose}
+      classNames={{ body: 'rp-task-drawer__body' }}
       styles={{ body: { padding: '0 12px 8px' } }}
       footer={
         <Button type="link" icon={<ArrowRightOutlined />} iconPlacement="end" onClick={() => { onClose(); navigate(footerTo) }} style={{ padding: 0 }}>
