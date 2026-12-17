@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { App, Grid } from 'antd'
 import { MemoryRouter } from 'react-router'
 import type { BatchItem, BatchJob, BatchJobDetail } from '../api/types'
-import JobDetailDrawer from './JobDetailDrawer'
+import JobDetailDrawer, { JOB_DRAWER_WIDTH } from './JobDetailDrawer'
 
 const store = vi.hoisted(() => ({ detail: null as unknown, admin: true, user: 'alice' }))
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
@@ -141,6 +141,94 @@ describe('single-run layout', () => {
 
 // Where a row's detail unfolds: antd's expanded row on a wide screen, inside the card on a phone.
 const detailRow = () => document.querySelector('.ant-table-expanded-row:not(.rp-card-detail-host), td.rp-card-detail:not(:empty)') as HTMLElement | null
+
+describe('who and how', () => {
+  it('names who started a single run and how', async () => {
+    store.detail = detail({ created_by: 'wfeixu', via: 'mcp' })
+    mount()
+    expect(await screen.findByText('wfeixu')).toBeTruthy()
+    expect(screen.getByText('batch.col.createdBy')).toBeTruthy()
+    expect(screen.getByText('queue.via.mcp')).toBeTruthy()
+  })
+
+  it('shows no origin for a job recorded before the origin was', async () => {
+    store.detail = detail({ via: undefined })
+    mount()
+    expect(await screen.findByText('Deep Research')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('queue.via.')
+  })
+
+  it('names who started a batch job and how', async () => {
+    store.detail = detail({ total: 2, created_by: 'wfeixu', via: 'web' }, [item(), item({ id: 71, row_index: 1 })])
+    mount()
+    expect(await screen.findByText('queue.startedBy:{"user":"wfeixu"}')).toBeTruthy()
+    expect(screen.getByText('queue.via.web')).toBeTruthy()
+  })
+
+  it('does not repeat a schedule origin the source tag beside it already says', async () => {
+    store.detail = detail({ via: 'schedule', surface: 'recurring' })
+    mount()
+    expect(await screen.findByText('queue.source.recurring')).toBeTruthy()
+    expect(screen.queryByText('queue.via.schedule')).toBeNull()
+  })
+})
+
+// A single run is a short record; only a batch's row table needs the wide drawer. A phone keeps full width.
+describe('drawer width', () => {
+  const wrapperWidth = () => (document.querySelector('.ant-drawer-content-wrapper') as HTMLElement | null)?.style.width
+  const wide = () => vi.spyOn(Grid, 'useBreakpoint').mockReturnValue({ xs: true, sm: true, md: true, lg: true } as ReturnType<typeof Grid.useBreakpoint>)
+
+  it('is narrow for a single run and while loading', async () => {
+    const bp = wide()
+    try {
+      let answer: (v: unknown) => void = () => {}
+      apiMock.get.mockImplementation((url: string) =>
+        url.includes('/targets') ? Promise.resolve({ targets: [] }) : new Promise((r) => { answer = r }))
+      mount()
+      await waitFor(() => expect(wrapperWidth()).toBe(`${JOB_DRAWER_WIDTH.run}px`))
+      await act(async () => answer(detail()))
+      await waitFor(() => expect(document.querySelector('.ant-descriptions')).not.toBeNull())
+      expect(wrapperWidth()).toBe(`${JOB_DRAWER_WIDTH.run}px`)
+    } finally {
+      bp.mockRestore()
+    }
+  })
+
+  // A caller that already knows the job has several rows opens it wide, so the drawer does not widen on load.
+  it('opens wide while loading when told the job has several rows', async () => {
+    const bp = wide()
+    try {
+      apiMock.get.mockImplementation((url: string) =>
+        url.includes('/targets') ? Promise.resolve({ targets: [] }) : new Promise(() => {}))
+      mount({ rows: 3 })
+      await waitFor(() => expect(wrapperWidth()).toBe(`${JOB_DRAWER_WIDTH.batch}px`))
+    } finally {
+      bp.mockRestore()
+    }
+  })
+
+  it('is wide for a batch job', async () => {
+    const bp = wide()
+    try {
+      store.detail = detail({ total: 2 }, [item(), item({ id: 71, row_index: 1 })])
+      mount()
+      await waitFor(() => expect(document.querySelector('.ant-table')).not.toBeNull())
+      expect(wrapperWidth()).toBe(`${JOB_DRAWER_WIDTH.batch}px`)
+    } finally {
+      bp.mockRestore()
+    }
+  })
+
+  it('fills a phone screen', async () => {
+    mount()
+    await waitFor(() => expect(document.querySelector('.ant-descriptions')).not.toBeNull())
+    expect(wrapperWidth()).toBe('100%')
+  })
+
+  it('keeps the single-run width narrower than the batch width', () => {
+    expect(JOB_DRAWER_WIDTH.run).toBeLessThan(JOB_DRAWER_WIDTH.batch)
+  })
+})
 
 describe('batch layout', () => {
   const two = () => detail({ total: 2 }, [item(), item({ id: 71, row_index: 1 })])

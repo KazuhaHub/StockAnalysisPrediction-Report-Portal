@@ -4,6 +4,9 @@ import { useSyncExternalStore } from 'react'
 // drawer rows and the completion notifications can ask for it without owning the drawer; the shell
 // hosts it once (JobDetailHost).
 let current: number | null = null
+// How many rows the opened run has, when the opener knows: the detail then opens at its final width
+// instead of widening once a batch has loaded. Undefined when unknown.
+let rowsHint: number | undefined
 const listeners = new Set<() => void>()
 
 function set(id: number | null) {
@@ -31,8 +34,16 @@ export function dismissTaskOverlays(): void {
   window.dispatchEvent(new Event(CLOSE_TASKS_EVENT))
 }
 
-export const openJobDetail = (id: number): void => set(id)
-export const closeJobDetail = (): void => set(null)
+export const openJobDetail = (id: number, rows?: number): void => {
+  rowsHint = rows
+  set(id)
+}
+export const closeJobDetail = (): void => {
+  rowsHint = undefined
+  set(null)
+}
+/** The row count the opener gave with the open run, if any. */
+export const jobDetailRowsHint = (): number | undefined => rowsHint
 
 const subscribe = (l: () => void) => {
   listeners.add(l)

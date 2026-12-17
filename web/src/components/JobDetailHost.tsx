@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { closeJobDetail, useOpenJobDetail } from '../lib/jobDetailStore'
+import { closeJobDetail, jobDetailRowsHint, useOpenJobDetail } from '../lib/jobDetailStore'
 import JobDetailDrawer from './JobDetailDrawer'
 
 // The one in-place run detail of the signed-in shell: opened from a Tasks drawer row or a notification,
@@ -21,6 +21,7 @@ export default function JobDetailHost({ onNavigate }: { onNavigate?: () => void 
   return (
     <JobDetailDrawer
       jobId={id}
+      rows={jobDetailRowsHint()}
       zIndex={1010}
       onClose={closeJobDetail}
       onOpenInQueue={() => {

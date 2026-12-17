@@ -6,7 +6,7 @@ import { Link, MemoryRouter, useLocation } from 'react-router'
 import type { BatchJob, TaskItem } from '../api/types'
 import QueueDrawer, { type DrawerTab } from './QueueDrawer'
 import JobDetailHost from './JobDetailHost'
-import { closeJobDetail } from '../lib/jobDetailStore'
+import { closeJobDetail, jobDetailRowsHint } from '../lib/jobDetailStore'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -120,6 +120,42 @@ const confirmBtn = async (name: string) =>
     if (!p) throw new Error('no confirmation open')
     return p as HTMLElement
   })).getByRole('button', { name })
+
+describe('who started a run and how', () => {
+  it("names each run's owner and its origin under everyone's runs", async () => {
+    store.jobs = [job({ id: 1, created_by: 'wfeixu', via: 'mcp' }), job({ id: 2, created_by: 'nick', via: 'web' })]
+    mount()
+    await waitFor(() => expect(rows('tasks.section.active')).toHaveLength(2))
+    const [first, second] = rows('tasks.section.active')
+    expect(within(first).getByText('wfeixu')).toBeTruthy()
+    expect(within(first).getByText('queue.via.mcp')).toBeTruthy()
+    expect(within(second).getByText('nick')).toBeTruthy()
+    expect(within(second).getByText('queue.via.web')).toBeTruthy()
+    // A filled tag is the same grey as the drawer's list, so the origin tag is outlined to stay visible.
+    expect(within(first).getByText('queue.via.mcp').closest('.ant-tag')?.classList.contains('ant-tag-outlined')).toBe(true)
+  })
+
+  it('does not repeat the owner under my own runs', async () => {
+    store.admin = false
+    // A schedule's fire always carries the recurring surface; the row has no source tag, so it says it.
+    store.jobs = [job({ id: 1, created_by: 'alice', via: 'schedule', surface: 'recurring' })]
+    mount()
+    await waitFor(() => expect(rows('tasks.section.active')).toHaveLength(1))
+    const [only] = rows('tasks.section.active')
+    expect(within(only).queryByText('alice')).toBeNull()
+    expect(within(only).getByText('queue.via.schedule')).toBeTruthy()
+  })
+})
+
+describe('opening a run from the Tasks drawer', () => {
+  it('tells the detail how many rows the run has', async () => {
+    store.jobs = [job({ id: 4, total: 3 })]
+    mount()
+    await waitFor(() => expect(rows('tasks.section.active')).toHaveLength(1))
+    fireEvent.click(rows('tasks.section.active')[0].querySelector('.rp-task-row__main') as HTMLElement)
+    expect(jobDetailRowsHint()).toBe(3)
+  })
+})
 
 describe('Tasks drawer mine / all (ADR 0047)', () => {
   it('lets an administrator switch to their own runs', async () => {

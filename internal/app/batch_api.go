@@ -399,7 +399,7 @@ func jobJSON(j BatchJob) map[string]any {
 		"id": j.ID, "target_id": j.TargetID, "status": j.Status, "priority": j.Priority,
 		"concurrency": j.Concurrency, "max_retries": j.MaxRetries,
 		"total": j.Total, "succeeded": j.Succeeded, "partial": j.Partial, "failed": j.Failed, "cancelled": cancelled,
-		"created_by": j.CreatedBy, "created_at": j.CreatedAt, "started_at": j.StartedAt, "finished_at": j.FinishedAt,
+		"created_by": j.CreatedBy, "via": j.Via, "created_at": j.CreatedAt, "started_at": j.StartedAt, "finished_at": j.FinishedAt,
 		"run_at": j.RunAt, // one-shot scheduled start ("" = ASAP; ADR 0007)
 		// The same moments as unix milliseconds: the strings above are zoneless wall-clock in the server's
 		// zone, which only another wall-clock in that zone can be compared with. 0 = unset.

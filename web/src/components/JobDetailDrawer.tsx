@@ -41,6 +41,11 @@ const symbolOf = (it: BatchItem) => {
   }
 }
 
+// A single run is a short key/value record; only a batch's row table needs room. A phone uses the full
+// screen either way. The single-run width fits the technical section's ids (a UUID beside its label and
+// copy button) on one line.
+export const JOB_DRAWER_WIDTH = { run: 560, batch: 680 } as const
+
 export interface JobDetailDrawerProps {
   jobId: number | null
   onClose: () => void
@@ -48,16 +53,18 @@ export interface JobDetailDrawerProps {
   onOpenInQueue?: () => void
   /** Raises the drawer above another one it opens over. */
   zIndex?: number
+  /** The job's row count when the opener knows it, so a batch opens wide rather than widening on load. */
+  rows?: number
 }
 
 // A run's detail: one run reads as a single record (inputs, times, outcome, actions); a batch job lists its
 // rows, which can be cancelled one by one (per-row close) or several at once (checkbox multi-select), by the
 // job's owner or an admin. Shared by the queue page (?job=) and the in-place detail over any page.
-export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex }: JobDetailDrawerProps) {
+export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex, rows }: JobDetailDrawerProps) {
   const { t } = useTranslation()
   const { message } = App.useApp()
   const { admin, user } = useAuth()
-  const fullWidth = !Grid.useBreakpoint().md // phone: the 680px drawer would overflow the screen
+  const fullWidth = !Grid.useBreakpoint().md // phone: a fixed-width drawer would overflow the screen
   const [detail, setDetail] = useState<BatchJobDetail | null>(null)
   const [selected, setSelected] = useState<Key[]>([])
   // A row's details unfold and fold (Expand): the table row stays mounted while the motion plays, and
@@ -259,6 +266,7 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
         )}
         <Descriptions bordered size="small" column={1} styles={{ label: { width: 120 } }}>
           <Descriptions.Item label={t('queue.detail.workflow')}>{target}</Descriptions.Item>
+          <Descriptions.Item label={t('batch.col.createdBy')}>{j.created_by || dash}</Descriptions.Item>
           <Descriptions.Item label={t('batch.col.inputs')}>
             <RunInputs inputs={it.inputs} />
           </Descriptions.Item>
@@ -320,7 +328,7 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
   return (
     <Drawer
       title={detail ? t('batch.jobTitle', { id: detail.job.id }) : t('batch.jobDetail')}
-      size={fullWidth ? '100%' : 680}
+      size={fullWidth ? '100%' : (detail ? !single : (rows ?? 1) > 1) ? JOB_DRAWER_WIDTH.batch : JOB_DRAWER_WIDTH.run}
       open={open}
       onClose={onClose}
       destroyOnHidden
@@ -346,7 +354,12 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex 
       {detail && single && singleRun(single, detail)}
       {detail && !single && (
         <>
-          <Space wrap style={{ display: 'flex', marginBottom: 12 }}>{executionTags(t, detail.job)}</Space>
+          <Space wrap style={{ display: 'flex', marginBottom: 12 }}>
+            {executionTags(t, detail.job)}
+            {detail.job.created_by && (
+              <Typography.Text type="secondary">{t('queue.startedBy', { user: detail.job.created_by })}</Typography.Text>
+            )}
+          </Space>
           {/* A job the queue calls "running" is not necessarily running HERE: after a restart the row
               survives while the goroutine driving it does not, and the portal reconciles it by polling
               rather than by executing. The one signal that tells an admin whether a stuck job is stuck

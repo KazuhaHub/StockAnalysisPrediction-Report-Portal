@@ -93,6 +93,7 @@ type BatchJob struct {
 	CreatedBy, CreatedAt, StartedAt, FinishedAt string
 	RunAt                                       string // one-shot scheduled start (ADR 0007); "" = run ASAP
 	RunPreset                                   string // JSON preset-window snapshot (ADR 0014); "" = none
+	Via                                         string // how the run was started (run_via.go); "" = not recorded
 	runningItems, liveItems                     int    // scheduler snapshot; populated by SchedulableJobs
 }
 
@@ -372,6 +373,12 @@ func (s *Store) CancellingJobIDs() []int64 {
 // given priority and its items. The scheduler admits it to 'running' later, subject
 // to the global budget (see docs/adr/0004-run-queue.md).
 func (s *Store) CreateBatchJob(targetID int64, concurrency, maxRetries int, createdBy string, rows []map[string]string, priority string, notify ...bool) (int64, error) {
+	return s.CreateBatchJobVia("", targetID, concurrency, maxRetries, createdBy, rows, priority, notify...)
+}
+
+// CreateBatchJobVia is CreateBatchJob recording how the run was started (one of runVias). Every
+// submission entry point uses it; "" stores NULL, the value of a job whose origin is not known.
+func (s *Store) CreateBatchJobVia(via string, targetID int64, concurrency, maxRetries int, createdBy string, rows []map[string]string, priority string, notify ...bool) (int64, error) {
 	if len(rows) == 0 {
 		return 0, fmt.Errorf("batch job has no rows")
 	}
@@ -387,13 +394,13 @@ func (s *Store) CreateBatchJob(targetID int64, concurrency, maxRetries int, crea
 		return 0, err
 	}
 	defer tx.Rollback()
-	jobSQL := `INSERT INTO batch_jobs(target_id,status,concurrency,max_retries,total,created_by,created_at,started_at,priority)
-		VALUES(?,?,?,?,?,?,?,?,?)`
+	jobSQL := `INSERT INTO batch_jobs(target_id,status,concurrency,max_retries,total,created_by,created_at,started_at,priority,via)
+		VALUES(?,?,?,?,?,?,?,?,?,?)`
 	ownerGeneration, err := jobNotificationOwnerGeneration(migExec{s: s, ex: tx}, createdBy)
 	if err != nil {
 		return 0, err
 	}
-	args := []any{targetID, "queued", concurrency, maxRetries, len(rows), createdBy, now, "", priority}
+	args := []any{targetID, "queued", concurrency, maxRetries, len(rows), createdBy, now, "", priority, nullIfEmpty(via)}
 	var jobID int64
 	if s.driver == "postgres" {
 		err = tx.QueryRow(s.bind(jobSQL+" RETURNING id"), args...).Scan(&jobID)
@@ -771,18 +778,19 @@ func (s *Store) RequeueItems(jobID int64, statuses ...string) (int, error) {
 // batchJobCols is the shared SELECT list for a job row. priority and run_at are columns
 // on batch_jobs now (folded from job_queue / job_schedule, ADR 0013).
 const batchJobCols = `b.id,b.target_id,b.status,b.priority,b.concurrency,b.max_retries,
-	b.total,b.succeeded,b.partial,b.failed,b.created_by,b.created_at,b.started_at,b.finished_at,b.run_at,b.run_preset`
+	b.total,b.succeeded,b.partial,b.failed,b.created_by,b.created_at,b.started_at,b.finished_at,b.run_at,b.run_preset,b.via`
 
 // batchJobFrom is the shared FROM clause.
 const batchJobFrom = `FROM batch_jobs b`
 
 func scanBatchJob(scan func(...any) error) (BatchJob, error) {
 	var j BatchJob
-	var priority, createdBy, createdAt, startedAt, finishedAt, status, runAt, runPreset sql.NullString
+	var priority, createdBy, createdAt, startedAt, finishedAt, status, runAt, runPreset, via sql.NullString
 	if err := scan(&j.ID, &j.TargetID, &status, &priority, &j.Concurrency, &j.MaxRetries,
-		&j.Total, &j.Succeeded, &j.Partial, &j.Failed, &createdBy, &createdAt, &startedAt, &finishedAt, &runAt, &runPreset); err != nil {
+		&j.Total, &j.Succeeded, &j.Partial, &j.Failed, &createdBy, &createdAt, &startedAt, &finishedAt, &runAt, &runPreset, &via); err != nil {
 		return BatchJob{}, err
 	}
+	j.Via = via.String
 	j.Status, j.Priority, j.CreatedBy, j.CreatedAt, j.StartedAt, j.FinishedAt, j.RunAt, j.RunPreset =
 		status.String, priority.String, createdBy.String, createdAt.String, startedAt.String, finishedAt.String, runAt.String, runPreset.String
 	return j, nil

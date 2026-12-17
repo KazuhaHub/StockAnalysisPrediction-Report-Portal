@@ -133,7 +133,7 @@ func (s *Server) fireRecurringTask(task RecurringTask) (int64, error) {
 	if maxRetries < 0 {
 		maxRetries = 0
 	}
-	jobID, err := s.st.CreateBatchJob(task.TargetID, conc, maxRetries, task.CreatedBy, rows, priority)
+	jobID, err := s.st.CreateBatchJobVia(RunViaSchedule, task.TargetID, conc, maxRetries, task.CreatedBy, rows, priority)
 	if err != nil {
 		log.Printf("recurring task %d (%q): create job failed: %v", task.ID, task.Name, err)
 		return 0, err

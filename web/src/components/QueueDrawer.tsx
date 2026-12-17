@@ -6,7 +6,7 @@ import Confirm from './Confirm'
 import { useLocation, useNavigate } from 'react-router'
 import { api, errText } from '../api/client'
 import type { BatchJob, BatchQueueSummary, BatchTarget, TaskItem } from '../api/types'
-import { InputsPreview, isTerminal, jobProgressPresentation } from '../lib/batchUi'
+import { InputsPreview, isTerminal, jobProgressPresentation, viaTag } from '../lib/batchUi'
 import { UNCHANGED, forgetTags, getIfChanged, type TagHolder } from '../lib/conditionalGet'
 import { fmtBytes, notifyExportsChanged } from '../lib/exportJobs'
 import { watchQueue } from '../lib/queueWatch'
@@ -211,6 +211,19 @@ export default function QueueDrawer({ open, onClose, canRun, canExport, tasks, r
     </section>
   )
 
+  // Who started the run (only under everyone's runs: under mine it is always the reader) and how. A run
+  // recorded before the origin was shows no tag.
+  const runMeta = (j: BatchJob) => {
+    const owner = scope === 'all' && j.created_by ? j.created_by : null
+    const via = viaTag(t, j)
+    return owner || via ? (
+      <>
+        {owner && <span className="rp-task-row__owner">{owner}</span>}
+        {via}
+      </>
+    ) : undefined
+  }
+
   const runRow = (j: BatchJob) => {
     const live = !isTerminal(j.status)
     const progress = jobProgressPresentation(j)
@@ -271,7 +284,7 @@ export default function QueueDrawer({ open, onClose, canRun, canExport, tasks, r
         onOpen={() => {
           // The queue page already shows this run in its own drawer: step aside rather than stack a second one.
           if (pageShowsJob(loc, j.id)) onClose()
-          else openJobDetail(j.id)
+          else openJobDetail(j.id, j.total)
         }}
         tone={tone}
         name={
@@ -281,6 +294,7 @@ export default function QueueDrawer({ open, onClose, canRun, canExport, tasks, r
           </>
         }
         sub={<InputsPreview inputs={j.inputs} rowCount={j.total} rows={1} style={{ whiteSpace: 'nowrap' }} />}
+        meta={runMeta(j)}
         percent={percent}
         detail={detail}
         time={formatTaskTime(live ? j.created_at : j.finished_at, lang, undefined, t('tasks.justNow'))}

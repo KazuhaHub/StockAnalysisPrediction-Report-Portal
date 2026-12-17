@@ -160,6 +160,10 @@ export interface BatchQueueSummary {
   done_today?: number // terminal jobs finished today (server-side count; exact under the paginated list)
 }
 
+// How a run was started (batch_jobs.via, run_via.go): a closed set the UI translates.
+export const RUN_VIAS = ['web', 'api', 'mcp', 'schedule', 'app'] as const
+export type RunVia = (typeof RUN_VIAS)[number]
+
 export interface BatchJob {
   id: number
   target_id: number
@@ -181,6 +185,8 @@ export interface BatchJob {
   failed: number
   cancelled?: number // rows the operator cancelled individually (terminal, neither ok nor fail)
   created_by: string
+  /** How the run was started; empty on a job recorded before the origin was. */
+  via?: RunVia | ''
   created_at: string
   started_at: string
   finished_at: string
