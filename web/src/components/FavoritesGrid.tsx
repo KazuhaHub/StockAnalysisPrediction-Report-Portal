@@ -29,6 +29,7 @@ import { clickable } from '../lib/clickable'
 import { useAppAccess } from '../appAccess'
 import { FavoriteButton } from './FavoriteButton'
 import { notifyError } from '../lib/notify'
+import { useMarketTone } from '../lib/useMarketTone'
 
 const PAGE_SIZE = 20
 
@@ -43,6 +44,7 @@ function FavoriteCard({ item, quote, disabled }: { item: FavoriteItem; quote?: C
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { token } = theme.useToken()
+  const tone = useMarketTone()
   const quotesOpen = useAppAccess().isOpen('builtin:quotes')
   const sortable = useSortable({ id: item.key, disabled })
   const style = {
@@ -59,7 +61,8 @@ function FavoriteCard({ item, quote, disabled }: { item: FavoriteItem; quote?: C
       ? `/apps/quotes?symbol=${encodeURIComponent(`${item.market}:${item.symbol}`)}`
       : undefined // the Quotes app is closed for this reader (ADR 0048): a plain card, no dead link
   const direction = quote ? Math.sign(Math.trunc(quote.change)) : 0
-  const moveColor = direction > 0 ? token.colorError : direction < 0 ? token.colorSuccess : token.colorText
+  // The reader's price colour convention (lib/marketTone), the same as the home cards and the quote strip.
+  const moveColor = tone.of(direction)
 
   return (
     <div ref={sortable.setNodeRef} style={style}>

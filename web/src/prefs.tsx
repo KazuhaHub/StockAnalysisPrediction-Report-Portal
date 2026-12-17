@@ -4,6 +4,9 @@ import type { Locale as AntdLocale } from 'antd/es/locale'
 import i18n, { LOCALE_KEY } from './i18n'
 import base from './locales/bundles/zh-CN'
 import { BASE_LANG, LANGS, findLang, normalizeSaved, detectLang, type LangBundle } from './locales'
+import { MARKET_COLORS_KEY, isMarketColorsPref, type MarketColorsPref } from './lib/marketTone'
+import { ReaderMarketColorsContext } from './lib/useMarketTone'
+import { preferenceGeneration, registerPreferenceApplier, savePreference } from './lib/accountPrefs'
 
 export type ThemeMode = 'light' | 'dark' | 'auto'
 
@@ -22,6 +25,11 @@ interface PrefsCtx {
   langs: LangOption[]
   setMode: (m: ThemeMode) => void
   setLang: (code: string) => void
+  /** Which colour means a rise for this reader: the site default, or one convention (lib/marketTone). */
+  marketColors: MarketColorsPref
+  setMarketColors: (v: MarketColorsPref) => void
+  /** Theme, language and price colours back to their defaults, here and in the account. */
+  resetDisplay: () => void
 }
 
 const Ctx = createContext<PrefsCtx | null>(null)
@@ -40,6 +48,12 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<string>(() => {
     const saved = localStorage.getItem(LOCALE_KEY)
     return saved ? normalizeSaved(saved) : detectLang()
+  })
+  // Kept in this browser like the theme and the language. Never derived from the language: a reader
+  // of any language may follow any market.
+  const [marketColors, setMarketColorsState] = useState<MarketColorsPref>(() => {
+    const s = localStorage.getItem(MARKET_COLORS_KEY)
+    return isMarketColorsPref(s) ? s : 'site'
   })
   const [antd, setAntd] = useState<AntdLocale>(base.antd)
   const [sysDark, setSysDark] = useState(systemDark)
@@ -68,6 +82,15 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const setMode = useCallback((m: ThemeMode) => {
     setModeState(m)
     localStorage.setItem(THEME_KEY, m)
+    savePreference('theme', m)
+  }, [])
+
+  const setMarketColors = useCallback((v: MarketColorsPref) => {
+    if (!isMarketColorsPref(v)) return
+    setMarketColorsState(v)
+    localStorage.setItem(MARKET_COLORS_KEY, v)
+    // 'site' is the default, so the account forgets the key rather than storing it.
+    savePreference('market_colors', v === 'site' ? null : v)
   }, [])
 
   // apply activates a loaded bundle: register its strings once, then switch i18n + dayjs + antd.
@@ -80,11 +103,13 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     void i18n.changeLanguage(code)
   }, [])
 
-  const setLang = useCallback(
-    (code: string) => {
+  // remember=false switches without saving the choice: a reset goes back to following the browser.
+  const switchLang = useCallback(
+    (code: string, remember: boolean) => {
       const meta = findLang(code)
       if (!meta) return
       const req = (reqRef.current += 1)
+      const reader = preferenceGeneration() // the bundle may load after another reader signed in
       // Apply (and only then persist / update state) after the bundle loads, and only if this
       // is still the latest request — so out-of-order lazy loads can't leave the UI on a
       // language the switcher doesn't show, and a failed load never desyncs or persists.
@@ -93,7 +118,9 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
           if (req !== reqRef.current) return
           apply(code, m.default)
           setLangState(code)
+          if (!remember) return
           localStorage.setItem(LOCALE_KEY, code)
+          savePreference('lang', code, reader)
         },
         () => {
           /* bundle failed to load (e.g. a stale chunk after redeploy): keep the current language */
@@ -102,6 +129,21 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     },
     [apply],
   )
+  const setLang = useCallback((code: string) => switchLang(code, true), [switchLang])
+
+  // Defaults are "nothing saved": the theme follows the system, the language the browser and the
+  // price colours the site. null makes the account forget each key, so other devices follow too.
+  const resetDisplay = useCallback(() => {
+    setModeState('auto')
+    localStorage.removeItem(THEME_KEY)
+    savePreference('theme', null)
+    setMarketColorsState('site')
+    localStorage.removeItem(MARKET_COLORS_KEY)
+    savePreference('market_colors', null)
+    localStorage.removeItem(LOCALE_KEY)
+    savePreference('lang', null)
+    switchLang(detectLang(), false)
+  }, [switchLang])
 
   // On mount, activate the saved language. The base language's strings + antd are already
   // bundled (only dayjs needs setting); other languages are lazy-loaded and swapped in.
@@ -129,6 +171,23 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // The account's saved values (lib/accountPrefs) arrive through the ordinary setters. An unknown
+  // value is ignored by each setter's own check, so a newer release's value cannot break this one.
+  useEffect(() => {
+    const off = [
+      registerPreferenceApplier('theme', (v) => {
+        if (v === 'light' || v === 'dark' || v === 'auto') setMode(v)
+      }),
+      // A language this build has no bundle for is left alone: sending the fallback back would
+      // overwrite what a newer release saved.
+      registerPreferenceApplier('lang', (v) => {
+        if (findLang(v)) setLang(v)
+      }),
+      registerPreferenceApplier('market_colors', (v) => setMarketColors(v as MarketColorsPref)),
+    ]
+    return () => off.forEach((f) => f())
+  }, [setMode, setLang, setMarketColors])
+
   // Keep CSS variables and the body background in sync with dark mode (used by markdown borders, etc.)
   useEffect(() => {
     document.documentElement.style.setProperty('--rp-border', dark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.12)')
@@ -136,10 +195,14 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   }, [dark])
 
   const value = useMemo(
-    () => ({ mode, dark, lang, antd, langs: LANG_OPTIONS, setMode, setLang }),
-    [mode, dark, lang, antd, setMode, setLang],
+    () => ({ mode, dark, lang, antd, langs: LANG_OPTIONS, setMode, setLang, marketColors, setMarketColors, resetDisplay }),
+    [mode, dark, lang, antd, setMode, setLang, marketColors, setMarketColors, resetDisplay],
   )
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+  return (
+    <Ctx.Provider value={value}>
+      <ReaderMarketColorsContext.Provider value={marketColors}>{children}</ReaderMarketColorsContext.Provider>
+    </Ctx.Provider>
+  )
 }
 
 export function usePrefs(): PrefsCtx {

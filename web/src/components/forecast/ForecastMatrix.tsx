@@ -15,6 +15,7 @@ import ForecastCoverage from './ForecastCoverage'
 import ForecastLegend from './ForecastLegend'
 import Quiet from './Quiet'
 import ScrollRegion from './ScrollRegion'
+import { useMarketColors } from '../../lib/useMarketTone'
 
 // The verification matrix (plan §8.1).
 //
@@ -40,6 +41,7 @@ interface Props {
 // volume), so every count here is read as possibly absent and an absent one is never drawn as zero.
 export default function ForecastMatrix({ resp, metric, mode, onOpen, auditLink = true }: Props) {
   const { t } = useTranslation()
+  const convention = useMarketColors()
   const { token } = theme.useToken()
   // The gate flag's explanation is drawn once, as text, and each flagged cell points at it.
   const gateHintId = useId()
@@ -78,7 +80,7 @@ export default function ForecastMatrix({ resp, metric, mode, onOpen, auditLink =
       <Quiet style={{ fontSize: 12 }}>
         {t(`forecast.metric.${metric}.help`)}
         {' · '}
-        {t(mode === 'custom' ? 'forecast.legend.custom' : 'forecast.legend.monthly')}
+        {t(mode === 'custom' ? 'forecast.legend.custom' : 'forecast.legend.monthly', { colors: t(`forecast.legend.colors.${convention}`) })}
       </Quiet>
       <ForecastLegend coverage={showCoverage} custom={mode === 'custom'} />
       {showsGate && (

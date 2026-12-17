@@ -228,10 +228,36 @@ editor, `BatchRowsEditor`) follows the same table rules plus these:
   compare character by character before confirming (a trust review's key or fingerprint) stays
   whole and wraps.
 
+## Price direction colours
+
+Which colour means a rise is a market convention, not a design choice: red up, green down in A-share
+style (`red_up`, the default), green up, red down in US style (`green_up`). Painting a move in the
+other convention's colour tells the reader the opposite of what happened.
+
+- Every price direction (a quote's change, a candle, a forecast's positive or negative result, a
+  bear-to-bull scale) takes its colours from `useMarketTone()` (`lib/useMarketTone.ts`): `up`, `down`,
+  `flat`, `of(sign)`, and `tint.up` / `tint.down` for text on a filled chip. Code outside a component
+  uses `marketTone(token, convention)` from `lib/marketTone.ts`, the only place red and green are
+  mapped onto a direction. No component picks `colorError` / `colorSuccess` or a red or green palette
+  step for a direction itself (`marketTone.guard.test.ts`).
+- Red and green that mean something other than a price move (failure and success, agreement,
+  deletion) keep the semantic tokens and do not follow the convention.
+- The convention in force is the reader's choice under Personal settings → Preferences (saved to the account, ADR 0053), else the site default an
+  administrator sets under Site settings → Market display (`meta` key `market_colors`, published on
+  `/api/site`), else `red_up`. It is never derived from the UI language or the browser locale: a
+  reader of any language may follow any market.
+- A test of a price colour covers both conventions. The palette tests (`lib/marketTone.test.tsx`,
+  `lib/forecastPresentation.test.ts`) cover both themes, contrast included.
+- Copy that names a colour ("red is positive") is worded from the convention in force, never fixed
+  in the string (`forecast.legend.colors.*`).
+- Apps in frames do not receive the convention yet: the bridge passes locale, time zone and theme
+  only.
+
 ## Checklist for a UI change
 
 - [ ] Uses the existing template; every other instance of the pattern was checked.
 - [ ] All copy through `t()`, in all three locales.
+- [ ] Price directions use `useMarketTone()`, checked under `red_up` and `green_up`.
 - [ ] Verified at 320 / 375 / 768 / 1280 px, light and dark, reduced motion.
 - [ ] No sideways page scroll on a phone; nothing overlaps or is squeezed to an ellipsis.
 - [ ] Loading, empty, filtered-empty and error states all shown; the view renders once (no id-then-name swap).

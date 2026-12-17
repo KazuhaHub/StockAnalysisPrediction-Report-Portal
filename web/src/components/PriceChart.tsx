@@ -16,6 +16,7 @@ import type { QuoteBar } from '../api/types'
 // uses. A local (fen / 100).toFixed(2) here would print an ungrouped 1234567.89 directly under the
 // strip's 1,234,567.89 — the same money, on the same screen, under two rules.
 import { fenToYuan, groupDigits, signedFenToYuan } from '../lib/money'
+import { useMarketTone } from '../lib/useMarketTone'
 
 // A price chart, drawn by hand into one SVG element: candlesticks for a daily series, a line for an
 // intraday one.
@@ -390,6 +391,7 @@ const SR_ONLY: CSSProperties = {
 export default function PriceChart({ bars, loading, unavailable, height, currency, interval, levels, markers, windowFrom, overlayLegend }: Props) {
   const { t } = useTranslation()
   const { token } = theme.useToken()
+  const tone = useMarketTone()
   const readoutID = useId()
   const [active, setActive] = useState<number | null>(null)
   // The pointer's y INSIDE the svg, or null when the selection came from the keyboard or from a
@@ -456,13 +458,10 @@ export default function PriceChart({ bars, loading, unavailable, height, currenc
   /** The clock time alone, for the axis and the chip. Falls back to the whole stamp, as above. */
   const clock = (d: string): string => splitStamp(d)?.time ?? d
 
-  // A-SHARE COLOUR CONVENTION: 红涨绿跌 — RED is UP and GREEN is DOWN, the OPPOSITE of US and
-  // European markets. Swapping these does not make the chart merely unfamiliar to a Chinese
-  // reader, it makes it say the reverse of what happened. antd's semantic tokens are the right
-  // source for both because they are already tuned for contrast in the light and the dark theme;
-  // it is only the mapping onto direction that is inverted here.
-  const upColour = token.colorError
-  const downColour = token.colorSuccess
+  // The reader's price colour convention (lib/marketTone): red for a rise in A-share style, green in
+  // US style. Painting a bar in the other convention's colour makes the chart say the reverse of what
+  // happened, so the mapping comes from the helper and never from here.
+  const { up: upColour, down: downColour } = tone
 
   const unit = currency && CURRENCY_KEYS.has(currency) ? t(`quote.currency.${currency}`) : ''
 

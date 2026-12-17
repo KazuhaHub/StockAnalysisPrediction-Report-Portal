@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { App, Button, Form, Input, Radio, Select, Space, Switch, Typography, Upload } from 'antd'
+import { App, Button, Form, Input, Radio, Select, Space, Switch, Typography, Upload, theme } from 'antd'
 import { DeleteOutlined, UploadOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { api, errText } from '../../api/client'
 import { useLoadFailure } from '../../lib/useOnReconnect'
 import { settleOnAnswer } from '../../lib/loadFailure'
 import type { SettingsResp, UpdatePromptPolicy, VersionAudience, VersionDisplay } from '../../api/types'
+import { MARKET_COLORS, isMarketColors, marketTone } from '../../lib/marketTone'
 import { useSite } from '../../site'
 import { BrandIcon } from '../../components/icons'
 import LoadGate from '../../components/LoadGate'
@@ -28,6 +29,7 @@ export default function SiteSettingsPage() {
   const { catchLoad, retryKey } = useLoadFailure({ guardDrafts: true })
   const { message } = App.useApp()
   const { refresh } = useSite()
+  const { token } = theme.useToken()
   const [form] = Form.useForm()
   const [loading, setLoading] = useState(true)
   const [loadErr, setLoadErr] = useState('')
@@ -43,6 +45,7 @@ export default function SiteSettingsPage() {
     { key: 'updates', label: t('settings.updatePrompt') },
     { key: 'url', label: t('settings.urlSection') },
     { key: 'time', label: t('settings.timeSection') },
+    { key: 'market', label: t('settings.marketSection') },
     { key: 'geo', label: t('audit.geoTitle') },
   ]
 
@@ -64,6 +67,7 @@ export default function SiteSettingsPage() {
           pwaIconUrl: r.pwaIconUrl || '',
           timezone: r.timezone || '',
           publicUrl: r.publicUrl || '',
+          marketColors: isMarketColors(r.marketColors) ? r.marketColors : 'red_up',
         }
         form.setFieldsValue(values)
         setSavedValues(values)
@@ -103,6 +107,7 @@ export default function SiteSettingsPage() {
         pwaIconUrl: v.pwaIconUrl || '',
         timezone: v.timezone || '',
         publicUrl: v.publicUrl || '',
+        marketColors: isMarketColors(v.marketColors) ? v.marketColors : 'red_up',
       })
       await refresh()
       setSavedValues({ ...v })
@@ -307,6 +312,29 @@ export default function SiteSettingsPage() {
         </Typography.Paragraph>
         {/* The IP database. It describes the DEPLOYMENT — like the public URL above it — rather
             than belonging to the one page that happens to display its output. */}
+        </SettingsPanel>
+        <SettingsPanel section="market">
+        <Form.Item name="marketColors" label={t('settings.marketColors')} style={{ marginBottom: 8 }}>
+          <Radio.Group>
+            <Space orientation="vertical">
+              {MARKET_COLORS.map((convention) => {
+                const tone = marketTone(token, convention)
+                return (
+                  <Radio key={convention} value={convention}>
+                    <span aria-hidden="true" style={{ marginInlineEnd: 6 }}>
+                      <span style={{ color: tone.up }}>▲</span>
+                      <span style={{ color: tone.down }}>▼</span>
+                    </span>
+                    {t(`marketColors.${convention}`)}
+                  </Radio>
+                )
+              })}
+            </Space>
+          </Radio.Group>
+        </Form.Item>
+        <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+          {t('settings.marketColorsHint')}
+        </Typography.Paragraph>
         </SettingsPanel>
         <SettingsPanel section="geo"><GeoSection /></SettingsPanel>
         </SettingsWorkspace>

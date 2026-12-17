@@ -1312,6 +1312,8 @@ func (s *Store) DeleteUser(name string) error {
 		// A favorite is a personal preference. A surviving row would make a later holder of this
 		// reusable username inherit the previous reader's watchlist.
 		{"DELETE FROM user_stock_favorites WHERE username=?", name},
+		// Personal preferences (ADR 0053), for the same reason.
+		{"DELETE FROM user_preferences WHERE username=?", name},
 		// The urgent-run allowance, which is a scarce resource allocated per person (ADR 0005).
 		{"DELETE FROM priority_tickets WHERE username=?", name},
 		// The read path consults report_viewers alone (ADR 0024), so a surviving `u:<name>` row

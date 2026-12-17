@@ -3,6 +3,7 @@ import { theme, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { dayIndex, priceTicks, type ForecastPath, type ForecastPathCheckpoint } from '../lib/forecastPath'
 import { fenToYuan } from '../lib/money'
+import { useMarketTone } from '../lib/useMarketTone'
 
 // The forecast card's "forecast and actual" chart: the reported scenarios as straight reference lines
 // from the starting close to the horizon, the actual closes since the start, and the settled
@@ -22,6 +23,7 @@ const PAD = { left: 52, right: 6, top: 16, bottom: 18 }
 export default function ForecastPathChart({ path, height = 220 }: Props) {
   const { t } = useTranslation()
   const { token } = theme.useToken()
+  const tone = useMarketTone()
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(0)
 
@@ -45,8 +47,8 @@ export default function ForecastPathChart({ path, height = 220 }: Props) {
   const x = (d: string) => round(PAD.left + ((dayIndex(d) - dayIndex(path.from)) / span) * (w - PAD.left - PAD.right))
   const y = (fen: number) => round(PAD.top + ((path.max - fen) / (path.max - path.min)) * (h - PAD.top - PAD.bottom))
 
-  // Bear to bull in the scenario band's own colours: the page reads red as a rise, green as a fall.
-  const scenarioColor = { bear: token.colorSuccess, base: token.colorTextTertiary, bull: token.colorError }
+  // Bear to bull in the scenario band's own colours: a fall to a rise in the reader's convention.
+  const scenarioColor = { bear: tone.down, base: token.colorTextTertiary, bull: tone.up }
   // Each outcome is told apart by fill and ring, and each is seen at 3:1 or better against the card:
   // the warning fill alone is too light on white, so a disagreeing dot carries a dark ring.
   const dotStyle = (direction: ForecastPathCheckpoint['direction']) => {

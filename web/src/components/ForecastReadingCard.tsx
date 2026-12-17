@@ -14,6 +14,7 @@ import { formatReportDateTime, isInstant } from '../lib/datetime'
 import { forecastLinkColor, forecastPalette } from '../lib/forecastPresentation'
 import WarnTag from './forecast/WarnTag'
 import CardTable from './CardTable'
+import { useMarketTone } from '../lib/useMarketTone'
 
 // The report's own prediction panel (plan §8.2). It is part of the READING page, not an admin view:
 // a reader is looking at what this report promised, and whether the market has answered yet.
@@ -111,11 +112,11 @@ export default function ForecastReadingCard({
 }: Props) {
   const { t } = useTranslation()
   const { token } = theme.useToken()
-  // Bear to bull reads as fall to rise, in the page's own colours (QuoteStrip: red for a rise, green
-  // for a fall). The level backgrounds the band used before measured about 1.1:1 against the card in
+  // Bear to bull reads as fall to rise, in the reader's price convention (lib/marketTone). The level backgrounds the band used before measured about 1.1:1 against the card in
   // both themes, which is why it could not be seen; these stops clear 2:1 in both.
-  const bandStops = [token.colorSuccess, token.colorTextTertiary, token.colorError]
-  const palette = forecastPalette(token)
+  const tone = useMarketTone()
+  const bandStops = [tone.down, token.colorTextTertiary, tone.up]
+  const palette = forecastPalette(token, tone.convention)
   const [open, setOpen] = useState(readOpen)
 
   // A test run is listed here too (P36), so a producer's console run is visibly a test rather than

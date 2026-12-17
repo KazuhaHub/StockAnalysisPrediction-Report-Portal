@@ -547,7 +547,7 @@ function AppShell() {
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
                   onClick={() => {
                     setAccountOpen(false)
-                    navigate('/account')
+                    navigate('/account/preferences')
                   }}
                 >
                   {t('nav.account')}

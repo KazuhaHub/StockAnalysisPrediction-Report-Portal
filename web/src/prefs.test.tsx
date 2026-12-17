@@ -1,7 +1,12 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import i18n from './i18n'
 import userEvent from '@testing-library/user-event'
 import { PrefsProvider, usePrefs, type ThemeMode } from './prefs'
+import { syncAccountPreferences } from './lib/accountPrefs'
+
+const apiMock = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn() }))
+vi.mock('./api/client', () => ({ api: apiMock }))
 
 // A controllable system preference: `matches` is what the OS says, and `flip` fires the change event
 // the provider listens for.
@@ -86,5 +91,100 @@ describe('the effective theme drives native colour scheme', () => {
     render(<PrefsProvider><Switch /></PrefsProvider>)
     expect(root().style.colorScheme).toBe('dark')
     expect(root().dataset.theme).toBe('dark')
+  })
+})
+
+function MarketProbe() {
+  const p = usePrefs()
+  return (
+    <div>
+      <span data-testid="market">{p.marketColors}</span>
+      <button onClick={() => p.setMarketColors('green_up')}>green</button>
+      <button onClick={() => p.setMarketColors('site')}>site</button>
+    </div>
+  )
+}
+
+describe('price colour preference', () => {
+  it('follows the site until the reader chooses, and remembers the choice in this browser', async () => {
+    const user = userEvent.setup()
+    const { unmount } = render(<PrefsProvider><MarketProbe /></PrefsProvider>)
+    expect(screen.getByTestId('market').textContent).toBe('site')
+    await user.click(screen.getByRole('button', { name: 'green' }))
+    expect(screen.getByTestId('market').textContent).toBe('green_up')
+    expect(window.localStorage.getItem('rp_market_colors')).toBe('green_up')
+    unmount()
+
+    render(<PrefsProvider><MarketProbe /></PrefsProvider>)
+    expect(screen.getByTestId('market').textContent).toBe('green_up')
+    await user.click(screen.getByRole('button', { name: 'site' }))
+    expect(window.localStorage.getItem('rp_market_colors')).toBe('site')
+  })
+
+  it('ignores a stored value it does not know', () => {
+    window.localStorage.setItem('rp_market_colors', 'purple_up')
+    render(<PrefsProvider><MarketProbe /></PrefsProvider>)
+    expect(screen.getByTestId('market').textContent).toBe('site')
+  })
+})
+
+describe('preferences that follow the account', () => {
+  afterEach(() => syncAccountPreferences(''))
+
+  it('takes the account\'s theme and price colours after sign-in, and sends the reader\'s changes', async () => {
+    const user = userEvent.setup()
+    apiMock.patch.mockReset().mockResolvedValue({ preferences: {} })
+    apiMock.get.mockReset().mockResolvedValue({ preferences: { theme: 'dark', market_colors: 'green_up' } })
+    window.localStorage.clear()
+    render(<PrefsProvider><MarketProbe /><Switch /></PrefsProvider>)
+    expect(screen.getByTestId('market').textContent).toBe('site')
+    await act(async () => { await syncAccountPreferences('alice') })
+    expect(screen.getByTestId('market').textContent).toBe('green_up')
+    expect(root().dataset.theme).toBe('dark')
+    expect(window.localStorage.getItem('rp_theme')).toBe('dark')
+    expect(window.localStorage.getItem('rp_market_colors')).toBe('green_up')
+    expect(apiMock.patch).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'site' }))
+    expect(apiMock.patch).toHaveBeenCalledWith('/api/me/preferences', { market_colors: null })
+  })
+})
+
+describe('a language that settles after the reader changed', () => {
+  afterEach(() => syncAccountPreferences(''))
+
+  it('is not saved into the next account', async () => {
+    apiMock.patch.mockReset().mockResolvedValue({ preferences: {} })
+    apiMock.get.mockReset().mockResolvedValueOnce({ preferences: { lang: 'zh-TW' } }).mockResolvedValue({ preferences: {} })
+    window.localStorage.clear()
+    render(<PrefsProvider><Switch /></PrefsProvider>)
+    await act(async () => { await syncAccountPreferences('alice') })
+    // alice signs out and bob signs in before alice's language bundle has loaded.
+    await act(async () => { await syncAccountPreferences('bob') })
+    await waitFor(() => expect(i18n.language).toBe('zh-TW'), { timeout: 5000 })
+    expect(apiMock.patch).not.toHaveBeenCalled()
+  })
+})
+
+describe('resetting the display preferences', () => {
+  afterEach(() => syncAccountPreferences(''))
+
+  it('makes the account forget them, rather than storing the defaults', async () => {
+    apiMock.patch.mockReset().mockResolvedValue({ preferences: {} })
+    apiMock.get.mockReset().mockResolvedValue({ preferences: { theme: 'dark', market_colors: 'green_up', lang: 'zh-CN' } })
+    window.localStorage.clear()
+    let reset!: () => void
+    function Grab() {
+      reset = usePrefs().resetDisplay
+      return null
+    }
+    render(<PrefsProvider><Grab /></PrefsProvider>)
+    await act(async () => { await syncAccountPreferences('alice') })
+    await act(async () => { reset() })
+    await waitFor(() => {
+      const sent = Object.assign({}, ...apiMock.patch.mock.calls.map((c) => c[1]))
+      expect(sent).toEqual({ theme: null, lang: null, market_colors: null })
+    })
+    expect(root().dataset.theme).toBe('light') // the system is light in these tests
   })
 })

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { registerPreferenceApplier, savePreference } from './lib/accountPrefs'
 
 // Reading preferences for the report view: body font size / weight and a wide
 // layout toggle. Persisted in localStorage and shared across the reading pages
@@ -72,14 +73,17 @@ export function setReaderPrefs(p: Partial<ReaderPrefs>): void {
   if (p.fontSize !== undefined) {
     next.fontSize = clampFontSize(p.fontSize)
     writes.push([FS_KEY, String(next.fontSize)])
+    savePreference('reader.font_size', String(next.fontSize))
   }
   if (p.fontWeight !== undefined) {
     next.fontWeight = normalizeWeight(p.fontWeight)
     writes.push([FW_KEY, String(next.fontWeight)])
+    savePreference('reader.font_weight', String(next.fontWeight))
   }
   if (p.wide !== undefined) {
     next.wide = p.wide
     writes.push([WIDE_KEY, p.wide ? '1' : '0'])
+    savePreference('reader.wide', p.wide ? 'true' : 'false')
   }
   // Commit + notify first, so a blocked or throwing Storage (Safari private mode,
   // quota exhausted) degrades to in-memory-only prefs rather than aborting the
@@ -96,6 +100,26 @@ export function setReaderPrefs(p: Partial<ReaderPrefs>): void {
   }
 }
 
+/**
+ * Back to the defaults: nothing saved in this browser, and the account forgets its values too, so
+ * every device falls back to the defaults rather than to a copy of them.
+ */
+export function resetReaderPrefs(): void {
+  state = { fontSize: FONT_DEFAULT, fontWeight: 400, wide: false }
+  subs.forEach((f) => f())
+  const store = ls()
+  if (store) {
+    try {
+      for (const k of [FS_KEY, FW_KEY, WIDE_KEY]) store.removeItem(k)
+    } catch {
+      /* storage blocked: the in-memory defaults still apply */
+    }
+  }
+  savePreference('reader.font_size', null)
+  savePreference('reader.font_weight', null)
+  savePreference('reader.wide', null)
+}
+
 function subscribe(cb: () => void): () => void {
   subs.add(cb)
   return () => {
@@ -107,3 +131,9 @@ function subscribe(cb: () => void): () => void {
 export function useReaderPrefs(): ReaderPrefs {
   return useSyncExternalStore(subscribe, getReaderPrefs, getReaderPrefs)
 }
+
+// The account's saved reading settings (lib/accountPrefs) arrive through the ordinary setter, which
+// clamps them like any other input.
+registerPreferenceApplier('reader.font_size', (v) => setReaderPrefs({ fontSize: Number(v) }))
+registerPreferenceApplier('reader.font_weight', (v) => setReaderPrefs({ fontWeight: Number(v) }))
+registerPreferenceApplier('reader.wide', (v) => setReaderPrefs({ wide: v === 'true' }))

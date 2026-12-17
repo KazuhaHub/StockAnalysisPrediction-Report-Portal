@@ -3315,6 +3315,12 @@ body {
 .rp-statistics-filters .ant-select, .rp-statistics-filters .ant-picker { width: 100%; }
 .rp-account-page { display: flex; flex-direction: column; gap: 20px; min-width: 0; width: 100%; }
 .rp-account-security { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+/* Personal settings > Preferences: a label column and a control column, stacking on a narrow screen. */
+.rp-preferences { max-width: 48rem; min-width: 0; }
+.rp-pref-row { min-width: 0; }
+.rp-pref-label { flex: 0 0 160px; }
+.rp-pref-control { flex: 1 1 240px; min-width: 0; }
+@media (max-width: 767px) { .rp-pref-label { flex-basis: 100%; } }
 .rp-account-page .rp-settings-panel > .ant-card { border: 0; box-shadow: none; background: transparent; }
 .rp-account-page .rp-settings-panel > .ant-card > .ant-card-head { padding-inline: 0; }
 .rp-account-page .rp-settings-panel > .ant-card > .ant-card-body { padding: 20px 0; }
