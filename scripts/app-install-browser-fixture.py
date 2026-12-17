@@ -97,6 +97,12 @@ createRoot(document.getElementById('host')!).render(<PrefsProvider><AuthProvider
                 if not self.relay():
                     self.send_error(404)
 
+            # The SPA writes with every verb (account preferences are a PATCH), and an unrelayed
+            # one answers 501, which the acceptance run counts as a page error.
+            do_PATCH = do_POST
+            do_PUT = do_POST
+            do_DELETE = do_POST
+
             def do_GET(self):
                 if self.relay():
                     return

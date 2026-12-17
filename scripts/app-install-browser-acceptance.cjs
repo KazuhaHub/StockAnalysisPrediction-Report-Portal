@@ -322,6 +322,24 @@ async function openReview(page, options) {
   return { dialog, trigger };
 }
 
+// Preferences follow the account (ADR 0053): a scenario that switches the language or theme saves
+// that choice for the fixture's one administrator, and the next scenario would open in it. Each
+// scenario therefore starts from an account with no saved preferences. The request runs in the
+// scenario's own context, so it carries the session cookie the fixture hands out on its pages.
+const ACCOUNT_PREFERENCES = ["theme", "lang", "market_colors", "reader.font_size", "reader.font_weight", "reader.wide"];
+
+async function resetAccountPreferences(context, url) {
+  const origin = new URL(url).origin;
+  await context.request.get(`${origin}/apps`);
+  const response = await context.request.patch(`${origin}/api/me/preferences`, {
+    data: Object.fromEntries(ACCOUNT_PREFERENCES.map((key) => [key, null])),
+    headers: { Origin: origin },
+  });
+  if (!response.ok()) {
+    throw new Error(`could not clear the account preferences: ${response.status()} ${await response.text()}`);
+  }
+}
+
 async function seriousViolations(audit) {
   return (await audit).filter(
     (violation) => violation.impact === "critical" || violation.impact === "serious",
@@ -342,6 +360,7 @@ async function scenario(browser, url, options) {
     if (message.type() === "error") errors.push(`${message.text()} ${message.location().url}`);
   });
   try {
+    await resetAccountPreferences(context, url);
     await page.goto(url, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: options.language, exact: true }).click();
     if (options.dark) {
@@ -409,6 +428,7 @@ async function installScenario(browser, url) {
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
   try {
+    await resetAccountPreferences(context, url);
     await page.goto(url, { waitUntil: "networkidle" });
     // The way in is the console's own Install button, which opens the catalogue page.
     await page.getByRole("button", { name: "Install app", exact: true }).click();
@@ -476,6 +496,7 @@ async function boundaryScenario(browser, url, { kind, name, expected }) {
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
   try {
+    await resetAccountPreferences(context, url);
     await page.goto(url, { waitUntil: "networkidle" });
     const { dialog, trigger } = await openReview(page, { kind, name });
     await page.waitForTimeout(400);
@@ -514,6 +535,7 @@ async function progressScenario(browser, url, expected, name, options = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
   try {
+    await resetAccountPreferences(context, url);
     await page.goto(url, { waitUntil: "networkidle" });
     // Progress is the third step of the lifecycle dialog, resumed from ?operation=.
     const dialog = page.getByRole("dialog");
@@ -581,6 +603,7 @@ async function settingsScenario(browser, url, options) {
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
   try {
+    await resetAccountPreferences(context, url);
     await page.goto(url, { waitUntil: "networkidle" });
     // The bare installation URL lands on the Overview; the permissions and credentials sit on their own tab.
     await page.getByRole("tab").first().waitFor();
