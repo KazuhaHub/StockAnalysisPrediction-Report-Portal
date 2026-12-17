@@ -28,6 +28,7 @@ import { CLOSE_TASKS_EVENT } from '../lib/jobDetailStore'
 import { AnnouncementPopup, AnnouncementStrip } from './SiteAnnouncement'
 import { UpdateBanner, UpdateProvider } from './UpdateProvider'
 import VersionLabel from './VersionLabel'
+import MarketColorsPicker from './MarketColorsPicker'
 import UserAvatar from './UserAvatar'
 import LoginActivityNotice from './LoginActivityNotice'
 import NotificationStack from './NotificationStack'
@@ -693,6 +694,7 @@ function AppShell() {
                   getPopupContainer={(trigger) => trigger.parentElement as HTMLElement}
                   options={langs.map((l) => ({ value: l.code, label: l.label }))}
                 />
+                <MarketColorsPicker />
                 {showHeaderVersion && compact && (
                   <div style={{ marginTop: 10 }}>
                     <VersionLabel size={12} />

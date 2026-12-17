@@ -4,6 +4,8 @@ import type { Locale as AntdLocale } from 'antd/es/locale'
 import i18n, { LOCALE_KEY } from './i18n'
 import base from './locales/bundles/zh-CN'
 import { BASE_LANG, LANGS, findLang, normalizeSaved, detectLang, type LangBundle } from './locales'
+import { MARKET_COLORS_KEY, isMarketColorsPref, type MarketColorsPref } from './lib/marketTone'
+import { ReaderMarketColorsContext } from './lib/useMarketTone'
 
 export type ThemeMode = 'light' | 'dark' | 'auto'
 
@@ -22,6 +24,9 @@ interface PrefsCtx {
   langs: LangOption[]
   setMode: (m: ThemeMode) => void
   setLang: (code: string) => void
+  /** Which colour means a rise for this reader: the site default, or one convention (lib/marketTone). */
+  marketColors: MarketColorsPref
+  setMarketColors: (v: MarketColorsPref) => void
 }
 
 const Ctx = createContext<PrefsCtx | null>(null)
@@ -40,6 +45,12 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<string>(() => {
     const saved = localStorage.getItem(LOCALE_KEY)
     return saved ? normalizeSaved(saved) : detectLang()
+  })
+  // Kept in this browser like the theme and the language. Never derived from the language: a reader
+  // of any language may follow any market.
+  const [marketColors, setMarketColorsState] = useState<MarketColorsPref>(() => {
+    const s = localStorage.getItem(MARKET_COLORS_KEY)
+    return isMarketColorsPref(s) ? s : 'site'
   })
   const [antd, setAntd] = useState<AntdLocale>(base.antd)
   const [sysDark, setSysDark] = useState(systemDark)
@@ -68,6 +79,12 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const setMode = useCallback((m: ThemeMode) => {
     setModeState(m)
     localStorage.setItem(THEME_KEY, m)
+  }, [])
+
+  const setMarketColors = useCallback((v: MarketColorsPref) => {
+    if (!isMarketColorsPref(v)) return
+    setMarketColorsState(v)
+    localStorage.setItem(MARKET_COLORS_KEY, v)
   }, [])
 
   // apply activates a loaded bundle: register its strings once, then switch i18n + dayjs + antd.
@@ -136,10 +153,14 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   }, [dark])
 
   const value = useMemo(
-    () => ({ mode, dark, lang, antd, langs: LANG_OPTIONS, setMode, setLang }),
-    [mode, dark, lang, antd, setMode, setLang],
+    () => ({ mode, dark, lang, antd, langs: LANG_OPTIONS, setMode, setLang, marketColors, setMarketColors }),
+    [mode, dark, lang, antd, setMode, setLang, marketColors, setMarketColors],
   )
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+  return (
+    <Ctx.Provider value={value}>
+      <ReaderMarketColorsContext.Provider value={marketColors}>{children}</ReaderMarketColorsContext.Provider>
+    </Ctx.Provider>
+  )
 }
 
 export function usePrefs(): PrefsCtx {

@@ -7,6 +7,7 @@ import type { QuoteResp, QuoteSnapshot } from '../api/types'
 // agree on 33.35 and disagree on every seven-figure 成交额, so both components call one.
 import { fenToYuan, groupDigits, signedFenToYuan } from '../lib/money'
 import { PHASE_LABEL_KEYS } from './QuotePhaseLabel'
+import { useMarketTone } from '../lib/useMarketTone'
 
 // The price strip above a stock report (ADR 0028), and the same strip at the top of the Quotes app.
 //
@@ -132,6 +133,7 @@ function zoneLabel(tz: string): string {
 export default function QuoteStrip({ data, loading, error, onRetry }: Props) {
   const { t } = useTranslation()
   const { token } = theme.useToken()
+  const tone = useMarketTone()
 
   // Padding and a hairline, deliberately no fixed height and no minHeight: whatever this renders,
   // the report below it moves by the difference between two short rows and never by a screenful.
@@ -195,13 +197,11 @@ export default function QuoteStrip({ data, loading, error, onRetry }: Props) {
   const preOpen = data.phase === 'pre_open'
   const suspended = isSuspended(s) && !preOpen
 
-  // A-SHARE COLOUR CONVENTION: 红涨绿跌 — RED is UP and GREEN is DOWN, the reverse of US and
-  // European markets. These are antd's semantic tokens rather than literals so both themes get a
-  // shade already tuned for contrast against their own background; only the mapping onto direction
-  // is inverted. The sign comes from snapshot.change, an integer, because changePct is a vendor
+  // The reader's price colour convention (lib/marketTone): red for a rise in A-share style, green in
+  // US style, from antd's semantic tokens so both themes get a shade tuned for their background. The sign comes from snapshot.change, an integer, because changePct is a vendor
   // string that may carry a leading '-', a '+', or neither.
   const direction = suspended ? 0 : Math.sign(Math.trunc(s.change))
-  const moveColour = direction > 0 ? token.colorError : direction < 0 ? token.colorSuccess : token.colorText
+  const moveColour = tone.of(direction)
 
   // The phase, when the server sent one it can word, is the finer statement ("pre-open" rather than
   // "closed" at 09:16) and uses the same keys as the home cards, so the two surfaces cannot word one

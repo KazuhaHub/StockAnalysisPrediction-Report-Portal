@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import type { QuoteBar } from '../api/types'
 import PriceChart from './PriceChart'
+import { ReaderMarketColorsContext } from '../lib/useMarketTone'
 
 // t() returns the key, so an assertion names the key the contract froze rather than whichever of
 // the three bundles happened to be loaded.
@@ -219,6 +220,15 @@ describe('PriceChart', () => {
     const [dr, dg, db] = channels(down)
     expect(dg).toBeGreaterThan(dr)
     expect(dg).toBeGreaterThan(db)
+  })
+
+  it('paints an up bar green and a down bar red for a reader who chose green_up', () => {
+    renderChart(<ReaderMarketColorsContext.Provider value="green_up"><PriceChart bars={BARS} /></ReaderMarketColorsContext.Provider>)
+    const candles = screen.getAllByTestId('price-candle')
+    const [ur, ug] = channels(bodyFill(candles[UP_INDEX]))
+    const [dr, dg] = channels(bodyFill(candles[DOWN_INDEX]))
+    expect(ug).toBeGreaterThan(ur)
+    expect(dr).toBeGreaterThan(dg)
   })
 
   it('exposes the chart with a role and the frozen accessible name', () => {

@@ -216,3 +216,42 @@ func TestAnnouncementLevelNormalizationIsStored(t *testing.T) {
 		t.Fatalf("empty level should read as notice, got %q", got)
 	}
 }
+
+// The site-wide price colour convention: red for a rise (A-share) unless an administrator chose green
+// (US style). Readers may override it per browser; the server only holds the site default.
+func TestMarketColorsSettingDefaultsToRedUpAndRefusesUnknownValues(t *testing.T) {
+	t.Parallel()
+	s := newV1Server(t)
+
+	if got := publicSiteSettings(t, s)["marketColors"]; got != "red_up" {
+		t.Fatalf("default marketColors = %v, want red_up", got)
+	}
+
+	if rec := postSettingsJSON(t, s, map[string]any{"marketColors": "green_up"}); rec.Code != http.StatusOK {
+		t.Fatalf("save green_up status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := publicSiteSettings(t, s)["marketColors"]; got != "green_up" {
+		t.Fatalf("saved marketColors = %v, want green_up", got)
+	}
+
+	// An unknown value is refused, not coerced: a silent fallback would tell the admin their choice was kept.
+	rec := postSettingsJSON(t, s, map[string]any{"marketColors": "purple_up"})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "bad_market_colors") {
+		t.Fatalf("unknown marketColors status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := publicSiteSettings(t, s)["marketColors"]; got != "green_up" {
+		t.Fatalf("a refused save changed marketColors to %v", got)
+	}
+
+	// A save that omits the field leaves it alone.
+	postSettingsJSON(t, s, map[string]any{"siteTitle": "x"})
+	if got := publicSiteSettings(t, s)["marketColors"]; got != "green_up" {
+		t.Fatalf("an unrelated save changed marketColors to %v", got)
+	}
+
+	// Whatever is stored, the public value is one of the two the client understands.
+	s.st.SetSetting("market_colors", "garbage")
+	if got := publicSiteSettings(t, s)["marketColors"]; got != "red_up" {
+		t.Fatalf("garbage stored value published as %v, want red_up", got)
+	}
+}

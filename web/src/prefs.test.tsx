@@ -88,3 +88,37 @@ describe('the effective theme drives native colour scheme', () => {
     expect(root().dataset.theme).toBe('dark')
   })
 })
+
+function MarketProbe() {
+  const p = usePrefs()
+  return (
+    <div>
+      <span data-testid="market">{p.marketColors}</span>
+      <button onClick={() => p.setMarketColors('green_up')}>green</button>
+      <button onClick={() => p.setMarketColors('site')}>site</button>
+    </div>
+  )
+}
+
+describe('price colour preference', () => {
+  it('follows the site until the reader chooses, and remembers the choice in this browser', async () => {
+    const user = userEvent.setup()
+    const { unmount } = render(<PrefsProvider><MarketProbe /></PrefsProvider>)
+    expect(screen.getByTestId('market').textContent).toBe('site')
+    await user.click(screen.getByRole('button', { name: 'green' }))
+    expect(screen.getByTestId('market').textContent).toBe('green_up')
+    expect(window.localStorage.getItem('rp_market_colors')).toBe('green_up')
+    unmount()
+
+    render(<PrefsProvider><MarketProbe /></PrefsProvider>)
+    expect(screen.getByTestId('market').textContent).toBe('green_up')
+    await user.click(screen.getByRole('button', { name: 'site' }))
+    expect(window.localStorage.getItem('rp_market_colors')).toBe('site')
+  })
+
+  it('ignores a stored value it does not know', () => {
+    window.localStorage.setItem('rp_market_colors', 'purple_up')
+    render(<PrefsProvider><MarketProbe /></PrefsProvider>)
+    expect(screen.getByTestId('market').textContent).toBe('site')
+  })
+})

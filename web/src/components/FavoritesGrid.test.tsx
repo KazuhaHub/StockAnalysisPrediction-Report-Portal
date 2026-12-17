@@ -5,6 +5,8 @@ import { MemoryRouter, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FavoriteItem } from '../api/types'
 import FavoritesGrid, { moveFavoriteItems } from './FavoritesGrid'
+import { theme } from 'antd'
+import { ReaderMarketColorsContext } from '../lib/useMarketTone'
 
 const quoteCalls: string[][] = []
 const quoteMap = vi.hoisted(() => ({ value: new Map<string, unknown>() }))
@@ -59,6 +61,28 @@ describe('FavoritesGrid', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Next Page' }))
     await waitFor(() => expect(quoteCalls.some((call) => call.length === 1 && call[0] === 'sh:600020')).toBe(true))
+  })
+
+  it.each([
+    ['red_up', 'colorError', 'colorSuccess'],
+    ['green_up', 'colorSuccess', 'colorError'],
+  ] as const)('colours a move by the reader\'s convention (%s)', (convention, upKey, downKey) => {
+    const token = theme.getDesignToken({})
+    const quote = (symbol: string, change: number) => ({ symbol, market: 'sh', name: symbol, currency: 'CNY', kind: 'stock', last: 1000, change, changePct: '1.00' })
+    quoteMap.value = new Map([['sh600000', quote('600000', 12)], ['sh600001', quote('600001', -12)]])
+    render(
+      <AntdApp>
+        <MemoryRouter>
+          <ReaderMarketColorsContext.Provider value={convention}>
+            <FavoritesGrid items={[item(0), item(1)]} onReorder={vi.fn()} />
+          </ReaderMarketColorsContext.Provider>
+        </MemoryRouter>
+      </AntdApp>,
+    )
+    const colour = (text: string) => (screen.getByText(text).closest('[style]') as HTMLElement).style.color
+    const hex = (c: string) => { const n = parseInt(c.slice(1), 16); return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})` }
+    expect(colour('+0.12 1.00%')).toBe(hex(token[upKey]))
+    expect(colour('-0.12 1.00%')).toBe(hex(token[downKey]))
   })
 
   it('opens a quote-only favorite in the Quotes app', async () => {

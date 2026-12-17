@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { ForecastCell, ForecastCheckpoint, ForecastMetric, ForecastMode } from '../../api/types'
 import { capExceeded, cellDisplay, notBeforeInfo, pendingReasonParts } from '../../lib/forecast'
 import { forecastPalette, forecastWarningText } from '../../lib/forecastPresentation'
+import { useMarketColors } from '../../lib/useMarketTone'
 
 // One cell of the verification matrix: what a group has to say about one checkpoint.
 //
@@ -36,7 +37,7 @@ interface Props {
 export default function ForecastCellView({ cell: c, cp, metric, mode, gateHintId, generatedAt, onOpen }: Props) {
   const { t } = useTranslation()
   const { token } = theme.useToken()
-  const palette = forecastPalette(token)
+  const palette = forecastPalette(token, useMarketColors())
 
   const box: CSSProperties = {
     borderRadius: token.borderRadiusSM,

@@ -7,6 +7,8 @@ import { BrandIcon } from './components/icons'
 import { clearSWUpdate, trackSWUpdates } from './lib/swUpdate'
 import { pageTitle, routeTitle } from './lib/pageTitle'
 import { startVisiblePoll } from './lib/visiblePoll'
+import { isMarketColors } from './lib/marketTone'
+import { SiteMarketColorsContext } from './lib/useMarketTone'
 
 const DEFAULT_FAVICON = '/favicon.svg'
 const DEFAULT_SETTINGS: SiteSettings = {
@@ -18,6 +20,7 @@ const DEFAULT_SETTINGS: SiteSettings = {
   versionDisplay: 'footer',
   pwaEnabled: true,
   pwaIconUrl: '',
+  marketColors: 'red_up',
 }
 
 interface SiteCtx {
@@ -62,6 +65,7 @@ function normalizeSettings(s?: Partial<SiteSettings> | null): SiteSettings {
     versionDisplay,
     pwaEnabled: s?.pwaEnabled !== false,
     pwaIconUrl: (s?.pwaIconUrl ?? '').trim(),
+    marketColors: isMarketColors(s?.marketColors) ? s.marketColors : 'red_up',
   }
 }
 
@@ -171,7 +175,11 @@ export function SiteProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<SiteCtx>(() => ({ settings, title, logoUrl, refresh }), [settings, title, logoUrl, refresh])
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+  return (
+    <Ctx.Provider value={value}>
+      <SiteMarketColorsContext.Provider value={settings.marketColors}>{children}</SiteMarketColorsContext.Provider>
+    </Ctx.Provider>
+  )
 }
 
 export function useSite(): SiteCtx {

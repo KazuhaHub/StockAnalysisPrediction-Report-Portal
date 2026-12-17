@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import type { ForecastCell, ForecastGroupsResponse } from '../../api/types'
 import ForecastMatrix from './ForecastMatrix'
+import { ReaderMarketColorsContext } from '../../lib/useMarketTone'
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (k: string, o?: Record<string, unknown>) => (o ? `${k}:${JSON.stringify(o)}` : k) }),
@@ -263,6 +264,17 @@ describe('ForecastMatrix scrolling', () => {
     expect(region.getAttribute('tabindex')).toBe('0')
     expect(region.classList.contains('rp-fc-scroll')).toBe(true)
     expect(within(region).getByRole('table')).toBeTruthy()
+  })
+
+  it.each(['red_up', 'green_up'] as const)('words the colour caption in the reader\'s convention (%s)', (convention) => {
+    render(
+      <ReaderMarketColorsContext.Provider value={convention}>
+        <MemoryRouter>
+          <ForecastMatrix resp={resp(empty)} metric="spread" mode="month" onOpen={() => undefined} />
+        </MemoryRouter>
+      </ReaderMarketColorsContext.Provider>,
+    )
+    expect(screen.getByText(/forecast\.legend\.monthly/).textContent).toContain(`forecast.legend.colors.${convention}`)
   })
 
   it('keeps the legend and the hints outside the scrolling region', () => {
