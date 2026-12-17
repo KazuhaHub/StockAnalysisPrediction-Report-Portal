@@ -92,7 +92,8 @@ export function viaTag(t: TFunction, j: BatchJob, opts: { besideSource?: boolean
   const via = jobVia(j)
   if (!via || (opts.besideSource && via === 'schedule' && j.surface === 'recurring')) return null
   return (
-    <Tag className="rp-via-tag" icon={VIA_ICON[via]} title={t('queue.via.label')}>
+    // Outlined: a filled tag is the same light grey as the Tasks drawer's list and all but disappears there.
+    <Tag className="rp-via-tag" variant="outlined" icon={VIA_ICON[via]} title={t('queue.via.label')}>
       {t(`queue.via.${via}`)}
     </Tag>
   )

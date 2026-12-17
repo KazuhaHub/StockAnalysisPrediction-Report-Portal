@@ -131,6 +131,8 @@ describe('who started a run and how', () => {
     expect(within(first).getByText('queue.via.mcp')).toBeTruthy()
     expect(within(second).getByText('nick')).toBeTruthy()
     expect(within(second).getByText('queue.via.web')).toBeTruthy()
+    // A filled tag is the same grey as the drawer's list, so the origin tag is outlined to stay visible.
+    expect(within(first).getByText('queue.via.mcp').closest('.ant-tag')?.classList.contains('ant-tag-outlined')).toBe(true)
   })
 
   it('does not repeat the owner under my own runs', async () => {
