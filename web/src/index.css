@@ -1732,6 +1732,29 @@ body {
   margin-top: 7px;
   border-radius: 50%;
 }
+/* A run row's second line leads with who started it and how: kept whole, the status text after it
+   is what gives way. The origin tag is shrunk to the 12px line so the row stays two lines tall. */
+.rp-task-row__meta {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 70%;
+  min-width: 0;
+}
+.rp-task-row__owner {
+  min-width: 4ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-task-row__meta .rp-via-tag {
+  flex: none;
+  margin: 0;
+  padding-inline: 4px;
+  font-size: 11px;
+  line-height: 16px;
+}
 /* The time and the actions share one cell at the row end, so the time is flush with the right edge
    on every row. The actions wait off to the right, inert; the time gives way when they arrive.
    Hidden actions stay in the tab order on a hover device: focusing one shows the row's actions. */

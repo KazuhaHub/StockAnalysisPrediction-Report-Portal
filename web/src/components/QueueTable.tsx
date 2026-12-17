@@ -518,7 +518,7 @@ export default function QueueTable({ showStats = false }: { showStats?: boolean 
         </LoadGate>
       </Card>
 
-      <JobDetailDrawer jobId={detailId} onClose={() => setDetailId(null)} />
+      <JobDetailDrawer jobId={detailId} rows={jobs.find((j) => j.id === detailId)?.total} onClose={() => setDetailId(null)} />
 
       <Modal
         title={t('queue.reschedule')}

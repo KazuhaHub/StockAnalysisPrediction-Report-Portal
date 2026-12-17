@@ -1,10 +1,11 @@
 import { Tag, Tooltip, Typography } from 'antd'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 
-import { ALL_SURFACES } from '../api/types'
-import type { BatchJob, BatchTarget, Surface } from '../api/types'
+import { ApiOutlined, AppstoreOutlined, GlobalOutlined, LinkOutlined, ScheduleOutlined } from '@ant-design/icons'
+import { ALL_SURFACES, RUN_VIAS } from '../api/types'
+import type { BatchJob, BatchTarget, RunVia, Surface } from '../api/types'
 import StatusTag, { type StatusTone } from '../components/StatusTag'
 
 // Shared presentation for run/queue views. Priority is a Slurm-style number now, not a
@@ -71,12 +72,40 @@ export function priorityTag(t: TFunction, p?: string) {
 }
 
 // Execution mode remains visible after a run leaves the waiting queue.
+const VIA_ICON: Record<RunVia, ReactNode> = {
+  web: <GlobalOutlined />,
+  api: <ApiOutlined />,
+  mcp: <LinkOutlined />,
+  schedule: <ScheduleOutlined />,
+  app: <AppstoreOutlined />,
+}
+
+// The job's recorded origin, or undefined for one recorded before the origin was (or a value this
+// build does not know: shown as nothing rather than as a raw identifier).
+export function jobVia(j: Pick<BatchJob, 'via'>): RunVia | undefined {
+  return j.via && (RUN_VIAS as readonly string[]).includes(j.via) ? j.via : undefined
+}
+
+// A small tag saying how the run was started. Nothing when the origin is unknown. skipWeb leaves out the
+// usual browser origin (a compact row flags only the others); besideSource leaves out a schedule's fire
+// that the scheduled-task source tag drawn beside it already names.
+export function viaTag(t: TFunction, j: BatchJob, opts: { skipWeb?: boolean; besideSource?: boolean } = {}) {
+  const via = jobVia(j)
+  if (!via || (opts.skipWeb && via === 'web') || (opts.besideSource && via === 'schedule' && j.surface === 'recurring')) return null
+  return (
+    <Tag className="rp-via-tag" icon={VIA_ICON[via]} title={t('queue.via.label')}>
+      {t(`queue.via.${via}`)}
+    </Tag>
+  )
+}
+
 export function executionTags(t: TFunction, j: BatchJob) {
   const mode = j.run_mode || (j.run_at ? 'scheduled' : 'now')
   const surface = j.surface || (j.total > 1 ? 'batch' : 'run')
   const sourceColor = surface === 'recurring' ? 'purple' : surface === 'batch' ? 'cyan' : 'blue'
   return <>
     <Tag color={sourceColor}>{t(`queue.source.${surface === 'run' ? 'single' : surface}`)}</Tag>
+    {viaTag(t, j, { besideSource: true })}
     <Tag>{t(`queue.mode.${mode}`)}</Tag>
     <Tag color={isUrgent(j.priority) ? 'red' : undefined}>{t(isUrgent(j.priority) ? 'batch.priority.urgent' : j.priority === 'idle' ? 'queue.idle' : 'queue.normal')}</Tag>
   </>

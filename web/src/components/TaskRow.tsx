@@ -12,6 +12,8 @@ export interface TaskRowProps {
   sub?: ReactNode
   /** Second line: a progress bar and count, a queue position, or a result summary. */
   detail: ReactNode
+  /** Leads the second line and never shrinks: who started the task and how. */
+  meta?: ReactNode
   /** A 0-100 bar before the detail text; only a running task has one. */
   percent?: number
   time?: string
@@ -30,7 +32,7 @@ export interface TaskRowProps {
 // slides the actions in over the time (see .rp-task-row__end); where nothing hovers they stay away, since
 // the row itself opens the task's detail, which has them. An openable row always ends them with an arrow,
 // so the time never gives way to an empty cell. Clicking or tapping the row anywhere opens it.
-export default function TaskRow({ tone, name, sub, detail, percent, time, actions, pinned, label, onOpen }: TaskRowProps) {
+export default function TaskRow({ tone, name, sub, detail, meta, percent, time, actions, pinned, label, onOpen }: TaskRowProps) {
   const { token } = theme.useToken()
   const uid = useId()
   const noHover = useHoverNone()
@@ -94,6 +96,7 @@ export default function TaskRow({ tone, name, sub, detail, percent, time, action
             {sub && <span style={{ flex: '1 1 0', minWidth: 0, overflow: 'hidden', fontSize: 12 }}>{sub}</span>}
           </div>
           <div id={`${uid}-detail`} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2, fontSize: 12, color: token.colorTextSecondary, minWidth: 0 }}>
+            {meta && <span className="rp-task-row__meta">{meta}</span>}
             {percent !== undefined && (
               <Progress percent={percent} size={['100%', 4]} showInfo={false} style={{ flex: 1, maxWidth: 160, margin: 0, lineHeight: 1 }} />
             )}

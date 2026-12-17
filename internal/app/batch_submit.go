@@ -231,7 +231,7 @@ func (s *Server) submitRun(user string, in runSubmitIn, origin runOrigin) (runSu
 	}
 	// Urgent costs a ticket for non-admins; out of tickets → runs at its base priority.
 	priority, downgraded := s.urgentAllowed(user, stored, base)
-	jobID, err := s.st.CreateBatchJob(in.TargetID, conc, maxRetries, user, in.Rows, priority, in.Notify)
+	jobID, err := s.st.CreateBatchJobVia(origin.jobVia(), in.TargetID, conc, maxRetries, user, in.Rows, priority, in.Notify)
 	if err != nil {
 		return runSubmitOut{}, refuse(http.StatusInternalServerError, "", err.Error())
 	}

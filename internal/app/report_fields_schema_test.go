@@ -6,8 +6,8 @@ func TestReportFieldsStepDeclaresExactlyTheColumn(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	steps := st.migrations()
-	if last := steps[len(steps)-1]; last.id != "0032" {
-		t.Fatalf("the report fields step must be appended last, got %s", last.id)
+	if prev := steps[len(steps)-2]; prev.id != "0032" {
+		t.Fatalf("the report fields step must directly precede the run origin step (0033), got %s", prev.id)
 	}
 	m := migration0032()
 	if !m.restore.olderDumpOK || m.restore.needsDataUpgrade || m.restore.upgradeOnRestore {
