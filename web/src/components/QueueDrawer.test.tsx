@@ -122,7 +122,7 @@ const confirmBtn = async (name: string) =>
   })).getByRole('button', { name })
 
 describe('who started a run and how', () => {
-  it("names each run's owner and a non-browser origin under everyone's runs", async () => {
+  it("names each run's owner and its origin under everyone's runs", async () => {
     store.jobs = [job({ id: 1, created_by: 'wfeixu', via: 'mcp' }), job({ id: 2, created_by: 'nick', via: 'web' })]
     mount()
     await waitFor(() => expect(rows('tasks.section.active')).toHaveLength(2))
@@ -130,8 +130,7 @@ describe('who started a run and how', () => {
     expect(within(first).getByText('wfeixu')).toBeTruthy()
     expect(within(first).getByText('queue.via.mcp')).toBeTruthy()
     expect(within(second).getByText('nick')).toBeTruthy()
-    // The browser is the usual origin: a compact row flags only the others.
-    expect(within(second).queryByText('queue.via.web')).toBeNull()
+    expect(within(second).getByText('queue.via.web')).toBeTruthy()
   })
 
   it('does not repeat the owner under my own runs', async () => {

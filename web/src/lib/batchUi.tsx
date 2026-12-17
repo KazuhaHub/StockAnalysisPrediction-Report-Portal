@@ -86,12 +86,11 @@ export function jobVia(j: Pick<BatchJob, 'via'>): RunVia | undefined {
   return j.via && (RUN_VIAS as readonly string[]).includes(j.via) ? j.via : undefined
 }
 
-// A small tag saying how the run was started. Nothing when the origin is unknown. skipWeb leaves out the
-// usual browser origin (a compact row flags only the others); besideSource leaves out a schedule's fire
-// that the scheduled-task source tag drawn beside it already names.
-export function viaTag(t: TFunction, j: BatchJob, opts: { skipWeb?: boolean; besideSource?: boolean } = {}) {
+// A small tag saying how the run was started. Nothing when the origin is unknown. besideSource leaves out
+// a schedule's fire that the scheduled-task source tag drawn beside it already names.
+export function viaTag(t: TFunction, j: BatchJob, opts: { besideSource?: boolean } = {}) {
   const via = jobVia(j)
-  if (!via || (opts.skipWeb && via === 'web') || (opts.besideSource && via === 'schedule' && j.surface === 'recurring')) return null
+  if (!via || (opts.besideSource && via === 'schedule' && j.surface === 'recurring')) return null
   return (
     <Tag className="rp-via-tag" icon={VIA_ICON[via]} title={t('queue.via.label')}>
       {t(`queue.via.${via}`)}

@@ -211,11 +211,11 @@ export default function QueueDrawer({ open, onClose, canRun, canExport, tasks, r
     </section>
   )
 
-  // Who started the run (only under everyone's runs: under mine it is always the reader) and how, when that
-  // is not the usual browser: a compact row flags the exception; the run's detail names every origin.
+  // Who started the run (only under everyone's runs: under mine it is always the reader) and how. A run
+  // recorded before the origin was shows no tag.
   const runMeta = (j: BatchJob) => {
     const owner = scope === 'all' && j.created_by ? j.created_by : null
-    const via = viaTag(t, j, { skipWeb: true })
+    const via = viaTag(t, j)
     return owner || via ? (
       <>
         {owner && <span className="rp-task-row__owner">{owner}</span>}
