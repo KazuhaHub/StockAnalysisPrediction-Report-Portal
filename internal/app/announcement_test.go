@@ -110,6 +110,8 @@ func TestPublicSiteSettingsKeySetIsFrozen(t *testing.T) {
 		"siteTitle": true, "siteLogoUrl": true, "homeMoreStyle": true, "footerText": true,
 		"footerShowInfo": true, "footerShowVersion": true, "versionDisplay": true,
 		"pwaEnabled": true, "pwaIconUrl": true,
+		// A display convention, not a message: an anonymous visitor may know which colour means a rise.
+		"marketColors": true,
 	}
 	got := publicSiteSettings(t, s)
 	for k := range got {

@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next'
 import type { CardFieldValue, FieldTone } from '../api/types'
 import { evalCardItem, type CardItemDisplay, type PreparedCards, type PreparedItem } from '../lib/cardFields'
 import type { CardQuote } from '../lib/useHomeQuotes'
+import type { MarketTone } from '../lib/marketTone'
+import { useMarketTone } from '../lib/useMarketTone'
 
 // The items of a home card (ADR 0052 section 5), as compact one-line "label value" pairs in a grid
 // whose columns follow the width the grid is given, not the viewport: the same component sits in a
@@ -14,11 +16,13 @@ import type { CardQuote } from '../lib/useHomeQuotes'
 // label in the cell's title.
 
 /**
- * A tone's colour. A-share convention, matching the price line above the items: red up, green
- * down. Kept in this one place so the reader's own up/down convention can replace it.
+ * A tone's colour in the reader's up/down convention (lib/marketTone), matching the price line above
+ * the items. A neutral tone keeps the body text colour, not the muted "no move" grey.
  */
-export function toneColour(tone: FieldTone, token: GlobalToken): string {
-  return tone === 'up' ? token.colorError : tone === 'down' ? token.colorSuccess : token.colorText
+export function toneColour(tone: FieldTone, market: MarketTone, token: GlobalToken): string {
+  if (tone === 'up') return market.up
+  if (tone === 'down') return market.down
+  return token.colorText
 }
 
 export interface EvaluatedItem {
@@ -56,6 +60,7 @@ export function evaluateItems(
 function ItemCell({ e }: { e: EvaluatedItem }) {
   const { t } = useTranslation()
   const { token } = theme.useToken()
+  const market = useMarketTone()
   const { d, p, wide } = e
   const label = p.item.label ?? ''
   return (
@@ -67,7 +72,7 @@ function ItemCell({ e }: { e: EvaluatedItem }) {
       <span className="rp-card-kv__label">{label}</span>
       <span
         className="rp-card-kv__value"
-        style={{ color: d.state === 'shown' ? toneColour(d.tone, token) : token.colorTextQuaternary }}
+        style={{ color: d.state === 'shown' ? toneColour(d.tone, market, token) : token.colorTextQuaternary }}
       >
         {/* A live figure waiting for its quote keeps its place without text that will change. */}
         {d.state === 'shown' ? d.text : d.state === 'pending' ? ' ' : '—'}

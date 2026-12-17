@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CardItem, CardsPayload, Group } from '../api/types'
 import { prepareCards } from '../lib/cardFields'
 import type { CardQuote } from '../lib/useHomeQuotes'
+import { ReaderMarketColorsContext } from '../lib/useMarketTone'
 import ReportCard from './ReportCard'
 import { labelUnits } from './CardItems'
 
@@ -211,13 +212,15 @@ describe('ReportCard items (ADR 0052)', () => {
   const cardsOf = (items: CardItem[], extra: Partial<CardsPayload> = {}) =>
     prepareCards({ items, keys, maxVisible: 4, phoneMax: 2, today: '2026-09-10', ...extra })
 
-  function mountWith(g: Group, opts: { items: CardItem[]; quote?: CardQuote; answered: boolean; extra?: Partial<CardsPayload>; phone?: boolean }) {
+  function mountWith(g: Group, opts: { items: CardItem[]; quote?: CardQuote; answered: boolean; extra?: Partial<CardsPayload>; phone?: boolean; greenUp?: boolean }) {
     return render(
-      <App>
-        <MemoryRouter>
-          <ReportCard g={g} quote={opts.quote} cards={cardsOf(opts.items, opts.extra)} quotesAnswered={opts.answered} phone={opts.phone} />
-        </MemoryRouter>
-      </App>,
+      <ReaderMarketColorsContext.Provider value={opts.greenUp ? 'green_up' : undefined}>
+        <App>
+          <MemoryRouter>
+            <ReportCard g={g} quote={opts.quote} cards={cardsOf(opts.items, opts.extra)} quotesAnswered={opts.answered} phone={opts.phone} />
+          </MemoryRouter>
+        </App>
+      </ReaderMarketColorsContext.Provider>,
     )
   }
 
@@ -265,6 +268,12 @@ describe('ReportCard items (ADR 0052)', () => {
     expect(value.style.color).toBe(hexToRgb(theme.getDesignToken().colorError))
     expect(screen.getByTestId('card-item-catalyst').classList).toContain('rp-card-kv--wide')
     expect(screen.getByTestId('card-item-rating').classList).not.toContain('rp-card-kv--wide')
+  })
+
+  it('follows the reader\'s up/down convention, like the price line', () => {
+    mountWith(withValues, { items: [rating], answered: true, greenUp: true })
+    const value = screen.getByTestId('card-item-rating').querySelector('.rp-card-kv__value') as HTMLElement
+    expect(value.style.color).toBe(hexToRgb(theme.getDesignToken().colorSuccess))
   })
 
   it('drops the price line when the layout hides it, and can put it below the items', () => {

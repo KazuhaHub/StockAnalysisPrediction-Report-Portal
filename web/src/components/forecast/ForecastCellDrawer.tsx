@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { api, errText, qs } from '../../api/client'
 import { useLoadFailure } from '../../lib/useOnReconnect'
-import { forecastLinkColor, forecastPalette, formatSigned } from '../../lib/forecastPresentation'
+import { forecastAgreePalette, forecastLinkColor, formatSigned } from '../../lib/forecastPresentation'
 import { MetricsTable, SlicesTable } from './ForecastDrawerMetrics'
 import ScrollRegion from './ScrollRegion'
 import type {
@@ -224,7 +224,7 @@ export default function ForecastCellDrawer({ open, onClose, mode, from, to, grou
         if (d === undefined) return '—'
         if (d === 'agree') {
           // antd's green preset measures 3.4:1 on white; the palette's green is checked at AA.
-          const agree = forecastPalette(token).negative
+          const agree = forecastAgreePalette(token)
           return <Tag style={{ color: agree.foreground, background: agree.background, borderColor: token.colorSuccessBorder }}>{t('forecast.direction.agree')}</Tag>
         }
         return <Tag color={d === 'disagree' ? 'red' : 'default'}>{t(`forecast.direction.${d}`)}</Tag>

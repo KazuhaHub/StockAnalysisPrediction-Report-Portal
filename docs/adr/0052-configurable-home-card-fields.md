@@ -114,7 +114,7 @@ same fields as an ingested one.
   second table to keep in step. The cost is that the column cannot be indexed per key; nothing here
   filters or sorts by a field, and that would be a decision of its own.
 
-  The column is added by migration step `0031`, guarded, nullable and with no back-fill, so an older
+  The column is added by migration step `0032`, guarded, nullable and with no back-fill, so an older
   dump restores as is (`olderDumpOK`), as step 0030 does. No other table is added. Nullable rather
   than `NOT NULL DEFAULT ''` for that reason: NULL is what a restored older row is.
 
@@ -234,7 +234,7 @@ owner when this is scheduled.
 
 ## Consequences
 
-- One schema change, step 0031 (`reports.fields`), agreed with the owner. Everything else is a site
+- One schema change, step 0032 (`reports.fields`), agreed with the owner. Everything else is a site
   setting.
 - The prediction ledger runs in dry mode in production; before a card item referencing a system
   field is enabled there, confirm that dry mode still writes the sets this reads.

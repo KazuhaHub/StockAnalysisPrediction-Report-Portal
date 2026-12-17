@@ -102,6 +102,8 @@ describe('SiteSettingsPage', () => {
       // An absent stored policy reads as the default, so a first save writes the default rather
       // than dropping the field (which would leave it unknowable to a later reader).
       updatePromptPolicy: 'dismissible',
+      // Absent from the stored settings reads as the A-share default, rise in red.
+      marketColors: 'red_up',
     })
     expect(Object.keys(apiMock.post.mock.calls[0][1])).not.toContain('announcementTitle')
     expect(Object.keys(apiMock.post.mock.calls[0][1])).not.toContain('announcementContent')
@@ -128,6 +130,26 @@ describe('SiteSettingsPage', () => {
 
     await waitFor(() => expect(apiMock.post).toHaveBeenCalledTimes(1))
     expect(apiMock.post.mock.calls[0][1].updatePromptPolicy).toBe('automatic')
+  })
+
+  // The site-wide price colour convention. Readers may override it in their own preferences.
+  it('shows the stored price colour convention and saves a change to it', async () => {
+    const user = userEvent.setup()
+    apiMock.get.mockImplementation((url: string) =>
+      url.includes('/geoip') ? Promise.resolve({}) : Promise.resolve({ ...loadedSettings, marketColors: 'red_up' }),
+    )
+    renderPage()
+
+    await screen.findByPlaceholderText('brand')
+    await user.click(screen.getByRole('tab', { name: 'settings.marketSection' }))
+    const redUp = await screen.findByRole('radio', { name: /marketColors\.red_up/ })
+    expect((redUp as HTMLInputElement).checked).toBe(true)
+
+    await user.click(screen.getByRole('radio', { name: /marketColors\.green_up/ }))
+    await user.click(screen.getByRole('button', { name: /common\.save/ }))
+
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledTimes(1))
+    expect(apiMock.post.mock.calls[0][1].marketColors).toBe('green_up')
   })
 
   it('preserves edits when moving between settings sections', async () => {

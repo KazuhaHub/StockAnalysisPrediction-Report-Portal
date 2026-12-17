@@ -15,6 +15,7 @@ import { fenToYuan, signedFenToYuan } from '../lib/money'
 import { CardItemGrid, evaluateItems, itemSources } from './CardItems'
 import { FavoriteButton } from './FavoriteButton'
 import { QuotePhaseLabel } from './QuotePhaseLabel'
+import { useMarketTone } from '../lib/useMarketTone'
 
 // How tall the price line is, in CSS pixels, whether or not there is a price in it.
 //
@@ -55,6 +56,7 @@ export default function ReportCard({
 }) {
   const { t } = useTranslation()
   const { token } = theme.useToken()
+  const tone = useMarketTone()
   const navigate = useNavigate()
   const isNew = g.src === 'new'
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -103,13 +105,13 @@ export default function ReportCard({
     }, delay)
   }
 
-  // A-SHARE COLOUR CONVENTION: 红涨绿跌 — RED is up, GREEN is down, the reverse of every US and
-  // European chart. Identical to QuoteStrip's, deliberately, because the same reader crosses from
+  // The reader's price colour convention (lib/marketTone): red for a rise in A-share style, green in
+  // US style. The same helper as QuoteStrip's, deliberately, because the same reader crosses from
   // this grid to that strip in one click and a colour that changed meaning on the way would be read
   // as a price that changed direction. The sign comes from `change`, an integer, and never from
   // changePct: that is a vendor string which may carry a '+', a '-', a full-width sign or none.
   const direction = quote ? Math.sign(Math.trunc(quote.change)) : 0
-  const moveColour = direction > 0 ? token.colorError : direction < 0 ? token.colorSuccess : token.colorText
+  const moveColour = tone.of(direction)
 
   const open = () => {
     if (isNew && g.symbol) navigate(`/stock/${encodeURIComponent(g.symbol)}?date=${encodeURIComponent(g.date)}`)

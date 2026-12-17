@@ -6,10 +6,10 @@ func TestReportFieldsStepDeclaresExactlyTheColumn(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	steps := st.migrations()
-	if last := steps[len(steps)-1]; last.id != "0031" {
+	if last := steps[len(steps)-1]; last.id != "0032" {
 		t.Fatalf("the report fields step must be appended last, got %s", last.id)
 	}
-	m := migration0031()
+	m := migration0032()
 	if !m.restore.olderDumpOK || m.restore.needsDataUpgrade || m.restore.upgradeOnRestore {
 		t.Fatalf("step = %+v: a step that writes no data must accept an older dump and nothing more", m.restore)
 	}

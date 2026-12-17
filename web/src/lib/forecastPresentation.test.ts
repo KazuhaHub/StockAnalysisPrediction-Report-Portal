@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { theme } from 'antd'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { coveragePalette, forecastLinkColor, forecastPalette, forecastPressedPalette, forecastWarningText, formatProbability, formatSigned } from './forecastPresentation'
+import { coveragePalette, forecastAgreePalette, forecastLinkColor, forecastPalette, forecastPressedPalette, forecastWarningText, formatProbability, formatSigned } from './forecastPresentation'
 
 function luminance(hex: string) {
   const channels = hex.replace('#', '').match(/../g)!.map((v) => parseInt(v, 16) / 255)
@@ -42,14 +42,36 @@ describe('forecast presentation', () => {
     expect(contrast(over(token.colorTextTertiary, token.colorBgElevated), over(token.colorBgElevated, token.colorBgElevated))).toBeLessThan(4.5)
   })
 
-  it.each([theme.defaultAlgorithm, theme.darkAlgorithm])('keeps significant text above AA contrast on its actual tint', (algorithm) => {
+  it.each([
+    [theme.defaultAlgorithm, 'red_up'],
+    [theme.darkAlgorithm, 'red_up'],
+    [theme.defaultAlgorithm, 'green_up'],
+    [theme.darkAlgorithm, 'green_up'],
+  ] as const)('keeps significant text above AA contrast on its actual tint (%#: %s)', (algorithm, convention) => {
     const token = theme.getDesignToken({ algorithm, token: { colorPrimary: '#1677ff' } })
-    const palette = forecastPalette(token)
-    for (const tone of [palette.positive, palette.negative]) {
+    const palette = forecastPalette(token, convention)
+    for (const tone of [palette.positive, palette.negative, forecastAgreePalette(token)]) {
       const a = luminance(tone.foreground)
       const b = luminance(tone.background)
       expect((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toBeGreaterThanOrEqual(4.5)
     }
+  })
+
+  it.each([theme.defaultAlgorithm, theme.darkAlgorithm])('draws a positive result as a rise in the reader\'s convention', (algorithm) => {
+    const token = theme.getDesignToken({ algorithm })
+    const red = forecastPalette(token, 'red_up')
+    const green = forecastPalette(token, 'green_up')
+    expect(red.positive.background).toBe(token.colorErrorBg)
+    expect(red.negative.background).toBe(token.colorSuccessBg)
+    expect(green.positive).toEqual(red.negative)
+    expect(green.negative).toEqual(red.positive)
+    expect(forecastPalette(token)).toEqual(red)
+  })
+
+  it('keeps the agreement tag green whatever the price convention', () => {
+    // Agreement is good news, not a price rise: it must not turn red for a green_up reader.
+    const token = theme.getDesignToken({})
+    expect(forecastAgreePalette(token).background).toBe(token.colorSuccessBg)
   })
 
   it.each([

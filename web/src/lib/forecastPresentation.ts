@@ -1,13 +1,23 @@
 import type { GlobalToken } from 'antd'
+import { marketTone, type MarketColors } from './marketTone'
 
-// Palette steps are checked on the actual algorithm's tint, including custom seeds.
-export function forecastPalette(token: GlobalToken) {
-  const dark = token.colorBgBase !== '#fff' && token.colorBgBase !== '#ffffff'
+// A significant positive result reads as a rise and a negative one as a fall, in the reader's price
+// convention (lib/marketTone). Palette steps are checked on the actual algorithm's tint, including
+// custom seeds.
+export function forecastPalette(token: GlobalToken, convention?: MarketColors) {
+  const { tint } = marketTone(token, convention)
   return {
-    positive: { foreground: token[dark ? 'red8' : 'red7'], background: token.colorErrorBg },
-    negative: { foreground: token[dark ? 'green6' : 'green8'], background: token.colorSuccessBg },
+    positive: tint.up,
+    negative: tint.down,
     neutral: { foreground: token.colorText, background: token.colorFillQuaternary },
   }
+}
+
+// Agreement between forecast and outcome is good news, not a price move: it stays green whatever the
+// price convention, so a green_up reader does not see "agree" painted as a fall.
+export function forecastAgreePalette(token: GlobalToken) {
+  const dark = token.colorBgBase !== '#fff' && token.colorBgBase !== '#ffffff'
+  return { foreground: token[dark ? 'green6' : 'green8'], background: token.colorSuccessBg }
 }
 
 // The coverage bar's segments. In the default theme antd's info colour is the primary colour, so a

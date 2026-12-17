@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router'
 import type { PredictionMark, PredictionSet } from '../api/types'
 import en from '../locales/en-US.json'
 import ForecastReadingCard from './ForecastReadingCard'
+import { ReaderMarketColorsContext } from '../lib/useMarketTone'
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -357,6 +358,19 @@ describe('ForecastReadingCard', () => {
       expect(stops).toEqual([t.colorSuccess, t.colorTextTertiary, t.colorError])
       const bg = over(parse(t.colorBgContainer), [0, 0, 0])
       for (const stop of stops) expect(contrast(over(parse(stop), bg), bg)).toBeGreaterThanOrEqual(2)
+    })
+
+    it('paints the band rising in green for a green_up reader', () => {
+      const t = theme.getDesignToken({})
+      render(
+        <ReaderMarketColorsContext.Provider value="green_up">
+          <MemoryRouter>
+            <ForecastReadingCard sets={[accepted]} otherSets={[]} symbol="600519" />
+          </MemoryRouter>
+        </ReaderMarketColorsContext.Provider>,
+      )
+      const stops: string[] = JSON.parse(screen.getByTestId('forecast-scenario-band').getAttribute('data-stops') || '[]')
+      expect(stops).toEqual([t.colorError, t.colorTextTertiary, t.colorSuccess])
     })
 
     describe('the latest-close marker', () => {

@@ -233,6 +233,27 @@ func (s *Server) versionDisplay() string {
 	return versionDisplayFooter
 }
 
+// Which colour means a rise. A-share convention is red for a rise and green for a fall; US and
+// European markets read the other way. This is the site default only: each reader may override it in
+// their own preferences, and the UI language never decides it (a zh-TW or en reader may follow any
+// market).
+const (
+	marketColorsRedUp   = "red_up"
+	marketColorsGreenUp = "green_up"
+)
+
+func validMarketColors(v string) bool {
+	v = strings.TrimSpace(strings.ToLower(v))
+	return v == marketColorsRedUp || v == marketColorsGreenUp
+}
+
+func normalizeMarketColors(v string) string {
+	if strings.TrimSpace(strings.ToLower(v)) == marketColorsGreenUp {
+		return marketColorsGreenUp
+	}
+	return marketColorsRedUp
+}
+
 // siteSettingsJSON is the PUBLIC brand payload: /api/site serves it with no auth so the login page
 // can paint the right title and logo, and apiAdminSettings merges it into the admin payload.
 //
@@ -254,6 +275,9 @@ func (s *Server) siteSettingsJSON() map[string]any {
 		"versionDisplay":    versionDisplay,
 		"pwaEnabled":        settingBool(s.st.GetSetting("pwa_enabled", ""), true),
 		"pwaIconUrl":        s.st.GetSetting("pwa_icon_url", ""),
+		// Published deliberately: a display convention, which the login page and every reader need
+		// before any per-account call, and which tells an anonymous visitor nothing about anyone.
+		"marketColors": normalizeMarketColors(s.st.GetSetting("market_colors", "")),
 	}
 }
 
@@ -1411,7 +1435,9 @@ func (s *Server) apiSettingsSave(w http.ResponseWriter, r *http.Request, user st
 		PublicUrl                                                                                *string
 		AnnouncementLevel, AnnouncementTitle, AnnouncementContent, HomeMoreStyle, VersionDisplay *string
 		VersionAudience                                                                          *string
-		FooterShowInfo, FooterShowVersion, PwaEnabled, AnnouncementEnabled, AnnouncementPopup    *bool
+		// The site's price colour convention: red_up (A-share, the default) or green_up (US style).
+		MarketColors                                                                          *string
+		FooterShowInfo, FooterShowVersion, PwaEnabled, AnnouncementEnabled, AnnouncementPopup *bool
 		// How hard the update prompt insists (dismissible / persistent / required / automatic). One enum, not a
 		// pair of switches: see update_api.go.
 		UpdatePromptPolicy *string
@@ -1484,6 +1510,11 @@ func (s *Server) apiSettingsSave(w http.ResponseWriter, r *http.Request, user st
 			"版本号可见范围必须是 admins 或 everyone")
 		return
 	}
+	if in.MarketColors != nil && !validMarketColors(*in.MarketColors) {
+		jsonErrorCode(w, http.StatusBadRequest, "bad_market_colors",
+			"涨跌颜色必须是 red_up 或 green_up 之一")
+		return
+	}
 	if in.OldBase != nil {
 		s.st.SetSetting("old_base", strings.TrimSpace(*in.OldBase))
 	}
@@ -1528,6 +1559,9 @@ func (s *Server) apiSettingsSave(w http.ResponseWriter, r *http.Request, user st
 		placement := normalizeVersionDisplay(*in.VersionDisplay)
 		s.st.SetSetting("version_display", placement)
 		s.st.SetSetting("footer_show_version", strconv.FormatBool(placement != versionDisplayHidden))
+	}
+	if in.MarketColors != nil {
+		s.st.SetSetting("market_colors", normalizeMarketColors(*in.MarketColors))
 	}
 	if in.VersionAudience != nil {
 		s.st.SetSetting("version_audience", strings.TrimSpace(strings.ToLower(*in.VersionAudience)))

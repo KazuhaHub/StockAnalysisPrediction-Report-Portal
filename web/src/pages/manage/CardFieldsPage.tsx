@@ -26,6 +26,7 @@ import { settleOnAnswer, type LoadOpts } from '../../lib/loadFailure'
 import { notifyError } from '../../lib/notify'
 import { useHomeQuoteBatch } from '../../lib/useHomeQuotes'
 import type { Translate } from '../../lib/translate'
+import { useMarketTone } from '../../lib/useMarketTone'
 import { useNarrow } from '../../lib/useNarrow'
 import { useLoadFailure } from '../../lib/useOnReconnect'
 import { DragHandle, SortableItem, SortableWrapper } from './dnd'
@@ -89,6 +90,7 @@ export default function CardFieldsPage() {
   const { t } = useTranslation()
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const market = useMarketTone()
   const narrow = useNarrow()
   const { catchLoad, retryKey } = useLoadFailure({ guardDrafts: true })
   const draft = useSettingsDraft<Layout>({ maxVisible: 4, phoneMax: 2, items: [] })
@@ -346,7 +348,7 @@ export default function CardFieldsPage() {
         <div data-testid="formula-result">
           {t('cardFields.check.result')}{' '}
           {d?.state === 'shown' ? (
-            <Typography.Text strong style={{ color: toneColour(d.tone, token) }}>{d.text}</Typography.Text>
+            <Typography.Text strong style={{ color: toneColour(d.tone, market, token) }}>{d.text}</Typography.Text>
           ) : d?.state === 'pending' ? (
             <Typography.Text type="secondary">…</Typography.Text>
           ) : d?.state === 'none' ? (

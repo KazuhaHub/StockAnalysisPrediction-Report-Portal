@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { ConfigProvider, theme } from 'antd'
 import { dayIndex, type ForecastPath } from '../lib/forecastPath'
 import ForecastPathChart from './ForecastPathChart'
+import { ReaderMarketColorsContext } from '../lib/useMarketTone'
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -251,5 +252,20 @@ describe('ForecastPathChart', () => {
     expect(stroke('base')).toBe(t.colorTextTertiary)
     expect(stroke('bull')).toBe(t.colorError)
     expect(screen.getByTestId('forecast-path-actual').getAttribute('stroke')).toBe(t.colorText)
+  })
+
+  it.each([
+    ['light', theme.defaultAlgorithm],
+    ['dark', theme.darkAlgorithm],
+  ] as const)('draws bull green and bear red for a green_up reader, in the %s theme', (_, algorithm) => {
+    const t = theme.getDesignToken({ algorithm })
+    render(
+      <ConfigProvider theme={{ algorithm }}>
+        <ReaderMarketColorsContext.Provider value="green_up"><ForecastPathChart path={path} /></ReaderMarketColorsContext.Provider>
+      </ConfigProvider>,
+    )
+    const stroke = (label: string) => screen.getAllByTestId('forecast-path-scenario').find((l) => l.getAttribute('data-label') === label)?.getAttribute('stroke')
+    expect(stroke('bear')).toBe(t.colorError)
+    expect(stroke('bull')).toBe(t.colorSuccess)
   })
 })

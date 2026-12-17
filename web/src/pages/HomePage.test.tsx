@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import type { ReactNode } from 'react'
 import HomePage from './HomePage'
+import { ReaderMarketColorsContext } from '../lib/useMarketTone'
 import type { Group, HomeResp } from '../api/types'
 
 // The browse feed's version filter (ADR 0024) is how the reports people wrote by hand become a set
@@ -360,6 +361,18 @@ describe('the live price on a card', () => {
     const fell = rgb(down.style.color)
     expect(rose.r).toBeGreaterThan(rose.g)
     expect(fell.g).toBeGreaterThan(fell.r)
+  })
+
+  it('colours a rise green and a fall red for a reader who chose green_up', async () => {
+    state.resp = { ...base, groups: [group('a', '600519'), group('b', '000001')], totalRuns: 2 }
+    render(<MemoryRouter><ReaderMarketColorsContext.Provider value="green_up"><HomePage /></ReaderMarketColorsContext.Provider></MemoryRouter>)
+    await waitFor(() => expect(state.quotes).toHaveLength(1))
+    await settle(state.quotes[0], quoteBody({ '600519': [3335, 12, '0.12'], '000001': [1180, -25, '-2.07'] }))
+    const [up, down] = await screen.findAllByTestId('card-quote')
+    const rose = rgb(up.style.color)
+    const fell = rgb(down.style.color)
+    expect(rose.g).toBeGreaterThan(rose.r)
+    expect(fell.r).toBeGreaterThan(fell.g)
   })
 
   it('leaves the cards exactly as they are when the batch fails, and says nothing about it', async () => {

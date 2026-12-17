@@ -279,6 +279,9 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	// Personal stock favorites (ADR 0033). Ownership comes only from the signed session; the path
 	// carries the canonical market identity and never a username.
 	s.session(mux, "GET /api/favorites", s.apiFavorites)
+	// Personal preferences that follow the account (ADR 0053).
+	s.session(mux, "GET /api/me/preferences", s.apiMyPreferences)
+	s.session(mux, "PATCH /api/me/preferences", s.apiMyPreferencesUpdate)
 	s.session(mux, "PUT /api/favorites/order", s.apiFavoriteReorder)
 	s.session(mux, "PUT /api/favorites/{market}/{symbol}", s.apiFavoriteAdd)
 	s.session(mux, "DELETE /api/favorites/{market}/{symbol}", s.apiFavoriteDelete)

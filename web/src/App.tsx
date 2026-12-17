@@ -152,6 +152,7 @@ function AppRoutes() {
         <Route path="/account" element={<AccountPage />} />
         <Route path="/oauth/consent" element={<OAuthConsentPage />} />
         <Route path="/account/security" element={<AccountPage />} />
+        <Route path="/account/preferences" element={<AccountPage />} />
         <Route path="/account/login-activity" element={<AccountPage />} />
         {/* Connect an AI assistant (ADR 0050). Where MCP is unavailable to the account the route behaves like an
             unknown one and leads home; the gate reads the same server flag as every other MCP surface. */}

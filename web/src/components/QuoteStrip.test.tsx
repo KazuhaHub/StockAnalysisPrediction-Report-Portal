@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { ApiError } from '../api/client'
 import type { QuoteResp, QuoteSnapshot } from '../api/types'
 import QuoteStrip from './QuoteStrip'
+import { ReaderMarketColorsContext } from '../lib/useMarketTone'
 
 // t() returns the key, so every assertion names the key the contract froze rather than whichever
 // of the three bundles happened to be loaded when the test ran.
@@ -146,6 +147,16 @@ describe('QuoteStrip', () => {
     render(<QuoteStrip data={withSnapshot(SH, { change: -371, changePct: '-10.00' })} loading={false} />)
     const [downR, downG] = channels(screen.getByTestId('quote-change').style.color)
     expect(downG).toBeGreaterThan(downR)
+  })
+
+  it('renders a rise green and a fall red for a reader who chose green_up', () => {
+    const { unmount } = render(<ReaderMarketColorsContext.Provider value="green_up"><QuoteStrip data={SH} loading={false} /></ReaderMarketColorsContext.Provider>)
+    const [upR, upG] = channels(screen.getByTestId('quote-change').style.color)
+    expect(upG).toBeGreaterThan(upR)
+    unmount()
+    render(<ReaderMarketColorsContext.Provider value="green_up"><QuoteStrip data={withSnapshot(SH, { change: -371, changePct: '-10.00' })} loading={false} /></ReaderMarketColorsContext.Provider>)
+    const [downR, downG] = channels(screen.getByTestId('quote-change').style.color)
+    expect(downR).toBeGreaterThan(downG)
   })
 
   it('takes the direction from the integer 分 even when the vendor percentage contradicts it', () => {

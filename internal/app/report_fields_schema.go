@@ -6,13 +6,13 @@ import "fmt"
 // (ADR 0052 section 2). NULL means the report carries none.
 const reportFieldsColumn = "fields"
 
-// migration0031 adds reports.fields, nullable and with no back-fill: NULL is what every existing
+// migration0032 adds reports.fields, nullable and with no back-fill: NULL is what every existing
 // report means ("no fields"), so applying the step changes no reader's view and an older dump
 // restores as is. The statement is guarded, so a re-run after a crash between the DDL and the
 // ledger row is a no-op.
-func migration0031() migration {
+func migration0032() migration {
 	m := migration{
-		id:      "0031",
+		id:      "0032",
 		restore: restoreRule{olderDumpOK: true},
 		verify:  verifyReportFieldsColumn,
 	}
