@@ -1,9 +1,10 @@
-import { Card, Flex, Radio, Segmented, Select, Slider, Switch, Typography, theme } from 'antd'
+import { Button, Card, Flex, Radio, Segmented, Select, Slider, Switch, Typography, theme } from 'antd'
 import { BgColorsOutlined, FontSizeOutlined, GlobalOutlined, RiseOutlined } from '@ant-design/icons'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { usePrefs, type ThemeMode } from '../prefs'
-import { FONT_MAX, FONT_MIN, setReaderPrefs, useReaderPrefs } from '../reader'
+import { AutoIcon, MoonIcon, SunIcon } from './icons'
+import { FONT_MAX, FONT_MIN, resetReaderPrefs, setReaderPrefs, useReaderPrefs } from '../reader'
 import { useSiteMarketColors } from '../lib/useMarketTone'
 import { MARKET_COLORS_PREFS, marketTone, resolveMarketColors, type MarketColorsPref } from '../lib/marketTone'
 
@@ -27,7 +28,7 @@ function Row({ label, icon, children }: { label: string; icon?: ReactNode; child
 export default function PreferencesPanel() {
   const { t } = useTranslation()
   const { token } = theme.useToken()
-  const { mode, setMode, lang, setLang, langs, marketColors, setMarketColors } = usePrefs()
+  const { mode, setMode, lang, setLang, langs, marketColors, setMarketColors, resetDisplay } = usePrefs()
   const reader = useReaderPrefs()
   const site = useSiteMarketColors()
 
@@ -45,16 +46,19 @@ export default function PreferencesPanel() {
     <Flex vertical gap={16} className="rp-preferences">
       <Typography.Text type="secondary">{t('prefs.followsAccount')}</Typography.Text>
 
-      <Card title={t('prefs.displayTitle')}>
+      <Card
+        title={t('prefs.displayTitle')}
+        extra={<Button type="link" size="small" onClick={resetDisplay}>{t('prefs.resetDisplay')}</Button>}
+      >
         <Flex vertical gap={20}>
           <Row label={t('nav.theme')} icon={<BgColorsOutlined />}>
             <Segmented<ThemeMode>
               value={mode}
               onChange={setMode}
               options={[
-                { value: 'light', label: t('theme.light') },
-                { value: 'dark', label: t('theme.dark') },
-                { value: 'auto', label: t('theme.auto') },
+                { value: 'light', label: t('theme.light'), icon: <SunIcon /> },
+                { value: 'dark', label: t('theme.dark'), icon: <MoonIcon /> },
+                { value: 'auto', label: t('theme.auto'), icon: <AutoIcon /> },
               ]}
             />
           </Row>
@@ -86,7 +90,10 @@ export default function PreferencesPanel() {
         </Flex>
       </Card>
 
-      <Card title={t('reader.title')}>
+      <Card
+        title={t('reader.title')}
+        extra={<Button type="link" size="small" onClick={resetReaderPrefs}>{t('reader.reset')}</Button>}
+      >
         <Flex vertical gap={20}>
           <Row label={t('reader.fontSize')} icon={<FontSizeOutlined />}>
             <Flex align="center" gap={12} style={{ minWidth: 240 }}>

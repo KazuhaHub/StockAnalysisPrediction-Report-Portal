@@ -3,7 +3,7 @@ import { Button, Grid, Popover, Segmented, Slider, Space, Switch, Typography } f
 import type { TooltipRef } from 'antd/es/tooltip'
 import { FontSizeOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
-import { FONT_DEFAULT, FONT_MAX, FONT_MIN, setReaderPrefs, useReaderPrefs } from '../reader'
+import { FONT_MAX, FONT_MIN, resetReaderPrefs, setReaderPrefs, useReaderPrefs } from '../reader'
 import { followTrigger } from '../lib/followAlign'
 import ActionTrigger from './ActionTrigger'
 
@@ -83,7 +83,7 @@ export default function ReaderControls() {
           type="link"
           size="small"
           style={{ padding: 0, height: 'auto' }}
-          onClick={() => setReaderPrefs({ fontSize: FONT_DEFAULT, fontWeight: 400, wide: false })}
+          onClick={resetReaderPrefs}
         >
           {t('reader.reset')}
         </Button>

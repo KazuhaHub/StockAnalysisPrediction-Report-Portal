@@ -1445,6 +1445,7 @@
   "nav.home": "Home",
   "nav.language": "Language",
   "prefs.followsAccount": "Saved to your account, so they follow you to every device you sign in on.",
+  "prefs.resetDisplay": "Reset to default",
   "prefs.displayTitle": "Display",
   "marketColors.title": "Price colours",
   "marketColors.site": "Site default ({{site}})",

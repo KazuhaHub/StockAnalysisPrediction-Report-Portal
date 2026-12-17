@@ -1445,6 +1445,7 @@
   "nav.home": "首页",
   "nav.language": "语言",
   "prefs.followsAccount": "保存在你的账号中，在任何设备登录都会沿用。",
+  "prefs.resetDisplay": "恢复默认",
   "prefs.displayTitle": "显示",
   "marketColors.title": "涨跌颜色",
   "marketColors.site": "跟随站点（{{site}}）",

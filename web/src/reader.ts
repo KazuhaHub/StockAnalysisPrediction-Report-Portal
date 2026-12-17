@@ -100,6 +100,26 @@ export function setReaderPrefs(p: Partial<ReaderPrefs>): void {
   }
 }
 
+/**
+ * Back to the defaults: nothing saved in this browser, and the account forgets its values too, so
+ * every device falls back to the defaults rather than to a copy of them.
+ */
+export function resetReaderPrefs(): void {
+  state = { fontSize: FONT_DEFAULT, fontWeight: 400, wide: false }
+  subs.forEach((f) => f())
+  const store = ls()
+  if (store) {
+    try {
+      for (const k of [FS_KEY, FW_KEY, WIDE_KEY]) store.removeItem(k)
+    } catch {
+      /* storage blocked: the in-memory defaults still apply */
+    }
+  }
+  savePreference('reader.font_size', null)
+  savePreference('reader.font_weight', null)
+  savePreference('reader.wide', null)
+}
+
 function subscribe(cb: () => void): () => void {
   subs.add(cb)
   return () => {

@@ -48,3 +48,43 @@ describe('PreferencesPanel', () => {
     expect(getReaderPrefs().wide).toBe(true)
   })
 })
+
+describe('PreferencesPanel icons and reset', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setReaderPrefs({ fontSize: FONT_DEFAULT, fontWeight: 400, wide: false })
+  })
+
+  it('shows an icon on each theme choice, like the account panel', () => {
+    renderPanel()
+    for (const label of ['theme.light', 'theme.dark', 'theme.auto']) {
+      const option = screen.getByText(label).closest('.ant-segmented-item') as HTMLElement
+      expect(option.querySelector('svg')).toBeTruthy()
+    }
+  })
+
+  it('puts the display settings back to their defaults', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(screen.getByText('theme.dark'))
+    await user.click(screen.getByText('marketColors.green_up'))
+    expect(localStorage.getItem('rp_theme')).toBe('dark')
+
+    await user.click(screen.getByRole('button', { name: 'prefs.resetDisplay' }))
+    // Defaults are "nothing saved": the theme follows the system and the colours follow the site.
+    expect(localStorage.getItem('rp_theme')).toBeNull()
+    expect(localStorage.getItem('rp_market_colors')).toBeNull()
+    expect(screen.getByRole('radio', { name: /marketColors.site/ })).toHaveProperty('checked', true)
+    const auto = screen.getByText('theme.auto').closest('.ant-segmented-item') as HTMLElement
+    expect(auto.className).toContain('ant-segmented-item-selected')
+  })
+
+  it('puts the reading settings back to their defaults', async () => {
+    const user = userEvent.setup()
+    setReaderPrefs({ fontSize: 21, fontWeight: 600, wide: true })
+    renderPanel()
+    await user.click(screen.getByRole('button', { name: 'reader.reset' }))
+    expect(getReaderPrefs()).toEqual({ fontSize: FONT_DEFAULT, fontWeight: 400, wide: false })
+    expect(localStorage.getItem('rp_read_fs')).toBeNull()
+  })
+})

@@ -165,3 +165,26 @@ describe('a language that settles after the reader changed', () => {
     expect(apiMock.patch).not.toHaveBeenCalled()
   })
 })
+
+describe('resetting the display preferences', () => {
+  afterEach(() => syncAccountPreferences(''))
+
+  it('makes the account forget them, rather than storing the defaults', async () => {
+    apiMock.patch.mockReset().mockResolvedValue({ preferences: {} })
+    apiMock.get.mockReset().mockResolvedValue({ preferences: { theme: 'dark', market_colors: 'green_up', lang: 'zh-CN' } })
+    window.localStorage.clear()
+    let reset!: () => void
+    function Grab() {
+      reset = usePrefs().resetDisplay
+      return null
+    }
+    render(<PrefsProvider><Grab /></PrefsProvider>)
+    await act(async () => { await syncAccountPreferences('alice') })
+    await act(async () => { reset() })
+    await waitFor(() => {
+      const sent = Object.assign({}, ...apiMock.patch.mock.calls.map((c) => c[1]))
+      expect(sent).toEqual({ theme: null, lang: null, market_colors: null })
+    })
+    expect(root().dataset.theme).toBe('light') // the system is light in these tests
+  })
+})

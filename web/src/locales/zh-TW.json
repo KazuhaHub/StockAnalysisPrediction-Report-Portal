@@ -1445,6 +1445,7 @@
   "nav.home": "首頁",
   "nav.language": "語言",
   "prefs.followsAccount": "儲存在你的帳號中，在任何裝置登入都會沿用。",
+  "prefs.resetDisplay": "恢復預設",
   "prefs.displayTitle": "顯示",
   "marketColors.title": "漲跌顏色",
   "marketColors.site": "跟隨網站（{{site}}）",

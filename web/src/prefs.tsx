@@ -28,6 +28,8 @@ interface PrefsCtx {
   /** Which colour means a rise for this reader: the site default, or one convention (lib/marketTone). */
   marketColors: MarketColorsPref
   setMarketColors: (v: MarketColorsPref) => void
+  /** Theme, language and price colours back to their defaults, here and in the account. */
+  resetDisplay: () => void
 }
 
 const Ctx = createContext<PrefsCtx | null>(null)
@@ -101,8 +103,9 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     void i18n.changeLanguage(code)
   }, [])
 
-  const setLang = useCallback(
-    (code: string) => {
+  // remember=false switches without saving the choice: a reset goes back to following the browser.
+  const switchLang = useCallback(
+    (code: string, remember: boolean) => {
       const meta = findLang(code)
       if (!meta) return
       const req = (reqRef.current += 1)
@@ -115,6 +118,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
           if (req !== reqRef.current) return
           apply(code, m.default)
           setLangState(code)
+          if (!remember) return
           localStorage.setItem(LOCALE_KEY, code)
           savePreference('lang', code, reader)
         },
@@ -125,6 +129,21 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     },
     [apply],
   )
+  const setLang = useCallback((code: string) => switchLang(code, true), [switchLang])
+
+  // Defaults are "nothing saved": the theme follows the system, the language the browser and the
+  // price colours the site. null makes the account forget each key, so other devices follow too.
+  const resetDisplay = useCallback(() => {
+    setModeState('auto')
+    localStorage.removeItem(THEME_KEY)
+    savePreference('theme', null)
+    setMarketColorsState('site')
+    localStorage.removeItem(MARKET_COLORS_KEY)
+    savePreference('market_colors', null)
+    localStorage.removeItem(LOCALE_KEY)
+    savePreference('lang', null)
+    switchLang(detectLang(), false)
+  }, [switchLang])
 
   // On mount, activate the saved language. The base language's strings + antd are already
   // bundled (only dayjs needs setting); other languages are lazy-loaded and swapped in.
@@ -176,8 +195,8 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   }, [dark])
 
   const value = useMemo(
-    () => ({ mode, dark, lang, antd, langs: LANG_OPTIONS, setMode, setLang, marketColors, setMarketColors }),
-    [mode, dark, lang, antd, setMode, setLang, marketColors, setMarketColors],
+    () => ({ mode, dark, lang, antd, langs: LANG_OPTIONS, setMode, setLang, marketColors, setMarketColors, resetDisplay }),
+    [mode, dark, lang, antd, setMode, setLang, marketColors, setMarketColors, resetDisplay],
   )
   return (
     <Ctx.Provider value={value}>
