@@ -55,6 +55,9 @@ type Rep struct {
 	// only by the by-id read — the list queries do not select it, because no list shows it and a
 	// column read by nobody is width on every row of the widest table in the schema.
 	Author string
+	// Fields is the report's structured field values as stored (ADR 0052): a JSON object, or "" for
+	// none. Written by UpsertReport; the list queries do not select it, see reportFieldsRaw.
+	Fields string
 }
 
 // Link is an entry button.
@@ -2227,15 +2230,17 @@ func (s *Store) GetNew(rowid int64, sc *ownerScope) (*Rep, error) {
 
 // getNewFrom is GetNew on a given executor, so a caller can run it inside a read transaction.
 func (s *Store) getNewFrom(e migExec, rowid int64, sc *ownerScope) (*Rep, error) {
-	var title, sym, name, rt, rd, kind, runID, src, sent, md, html, version, author sql.NullString
-	q := "SELECT title,symbol,name,rtype,rdate,kind,run_id,source,sent_at,body_md,body_html,version,COALESCE(author,'') FROM reports WHERE id=?"
+	var title, sym, name, rt, rd, kind, runID, src, sent, md, html, version, author, fields sql.NullString
+	// fields rides along (ADR 0052): the report page shows them, and a second read for them
+	// would be one more connection per page.
+	q := "SELECT title,symbol,name,rtype,rdate,kind,run_id,source,sent_at,body_md,body_html,version,COALESCE(author,''),COALESCE(fields,'') FROM reports WHERE id=?"
 	args := []any{rowid}
 	if frag, fargs := sc.where(""); frag != "" {
 		q += " AND " + frag
 		args = append(args, fargs...)
 	}
 	err := e.queryRow(q, args...).
-		Scan(&title, &sym, &name, &rt, &rd, &kind, &runID, &src, &sent, &md, &html, &version, &author)
+		Scan(&title, &sym, &name, &rt, &rd, &kind, &runID, &src, &sent, &md, &html, &version, &author, &fields)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -2246,7 +2251,7 @@ func (s *Store) getNewFrom(e migExec, rowid int64, sc *ownerScope) (*Rep, error)
 		ID: rowid, Title: title.String, Symbol: sym.String, Name: name.String,
 		RType: rt.String, Date: rd.String, Kind: kind.String, RunID: runID.String,
 		Source: src.String, Time: sent.String, MD: md.String, HTML: html.String,
-		Version: version.String, Author: author.String,
+		Version: version.String, Author: author.String, Fields: fields.String,
 	}, nil
 }
 
@@ -2274,14 +2279,15 @@ func (s *Store) UpsertReport(r Rep) (int64, bool, error) {
 	// RETURNING id yields the written row on both the insert and the update branch, on
 	// SQLite and Postgres alike, so one statement serves both drivers.
 	if err := s.queryRow(`
-		INSERT INTO reports(title,symbol,name,rtype,rdate,kind,run_id,source,sent_at,body_md,body_html,version)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+		INSERT INTO reports(title,symbol,name,rtype,rdate,kind,run_id,source,sent_at,body_md,body_html,version,fields)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(`+reportIdentExpr+`) DO UPDATE SET title=excluded.title,symbol=excluded.symbol,name=excluded.name,
 		  rtype=excluded.rtype,rdate=excluded.rdate,kind=excluded.kind,run_id=excluded.run_id,
-		  source=excluded.source,sent_at=excluded.sent_at,body_md=excluded.body_md,body_html=excluded.body_html
+		  source=excluded.source,sent_at=excluded.sent_at,body_md=excluded.body_md,body_html=excluded.body_html,
+		  fields=excluded.fields
 		RETURNING id`,
 		r.Title, r.Symbol, r.Name, r.RType, r.Date, r.Kind, r.RunID, r.Source, r.Time, r.MD, r.HTML,
-		version).Scan(&id); err != nil {
+		version, nullIfEmpty(r.Fields)).Scan(&id); err != nil {
 		return 0, false, err
 	}
 	return id, prevID == 0, nil

@@ -137,6 +137,7 @@ func (s *Server) apiStockReference(w http.ResponseWriter, r *http.Request, user 
 	if prediction := s.forecastReadingSummary(r, user, rep); prediction != nil {
 		out["prediction"] = prediction
 	}
+	s.attachKeyData(out, r, user, rep, s.viewerScopeFor(r.Context(), user))
 	writeJSON(w, out)
 }
 

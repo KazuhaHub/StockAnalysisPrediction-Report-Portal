@@ -2,9 +2,11 @@ import { App, theme } from 'antd'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Group } from '../api/types'
+import type { CardItem, CardsPayload, Group } from '../api/types'
+import { prepareCards } from '../lib/cardFields'
 import type { CardQuote } from '../lib/useHomeQuotes'
 import ReportCard from './ReportCard'
+import { labelUnits } from './CardItems'
 
 const favoriteState = vi.hoisted(() => ({ active: false, toggle: vi.fn().mockResolvedValue(undefined) }))
 
@@ -179,3 +181,124 @@ function hexToRgb(hex: string) {
   const n = parseInt(hex.slice(1), 16)
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`
 }
+
+describe('ReportCard items (ADR 0052)', () => {
+  const keys = {
+    expected_price: { type: 'price' as const, source: 'system' as const },
+    report_price: { type: 'price' as const, source: 'system' as const },
+    rating: { type: 'enum' as const, label: 'Rating', source: 'extract' as const, enumValues: [{ v: 'Buy', tone: 'up' as const }] },
+    catalyst: { type: 'text' as const, label: 'Catalyst', source: 'ingest' as const },
+    pe_ttm: { type: 'number' as const, label: 'PE', source: 'ingest' as const },
+  }
+  const quoteItem = { id: 'quote', builtin: 'quote' as const, hide: {} }
+  const upside = { id: 'upside', label: 'Upside', formula: 'expected_price / live - 1', format: 'percent' as const, color: 'sign' as const, hide: {} }
+  const rating = { id: 'rating', label: 'Rating', formula: 'rating', format: 'text' as const, color: 'enum' as const, hide: {} }
+  const catalyst = { id: 'catalyst', label: 'Catalyst', formula: 'catalyst', format: 'text' as const, color: 'none' as const, hide: {} }
+  const pe = { id: 'pe', label: 'PE', formula: 'pe_ttm', format: 'number' as const, color: 'none' as const, hide: {} }
+  const withValues: Group = {
+    ...report,
+    fields: {
+      expected_price: { v: '9.95', r: 1, d: '2026-09-08' },
+      report_price: { v: '8.52', r: 1, d: '2026-09-08' },
+      rating: { v: 'Buy', r: 1, d: '2026-09-08' },
+      pe_ttm: { v: '23.4', r: 2, d: '2026-09-07' },
+    },
+  }
+  // 8.15 yuan, as quotes carry it: integer fen.
+  const price: CardQuote = {
+    symbol: '603075', market: 'sh', name: 'x', currency: 'CNY', kind: 'stock', last: 815, change: 1, changePct: '0.12', phase: 'trading',
+  }
+  const cardsOf = (items: CardItem[], extra: Partial<CardsPayload> = {}) =>
+    prepareCards({ items, keys, maxVisible: 4, phoneMax: 2, today: '2026-09-10', ...extra })
+
+  function mountWith(g: Group, opts: { items: CardItem[]; quote?: CardQuote; answered: boolean; extra?: Partial<CardsPayload>; phone?: boolean }) {
+    return render(
+      <App>
+        <MemoryRouter>
+          <ReportCard g={g} quote={opts.quote} cards={cardsOf(opts.items, opts.extra)} quotesAnswered={opts.answered} phone={opts.phone} />
+        </MemoryRouter>
+      </App>,
+    )
+  }
+
+  it('computes a formula against the live price', () => {
+    mountWith(withValues, { items: [quoteItem, upside], quote: price, answered: true })
+    const cell = screen.getByTestId('card-item-upside')
+    expect(cell.textContent).toContain('Upside')
+    expect(cell.textContent).toContain('+22.1%')
+    expect(cell.textContent).not.toContain('card.asOfReportShort')
+  })
+
+  it('keeps the cell but prints no number until the quote batch answers', () => {
+    mountWith(withValues, { items: [quoteItem, upside], answered: false })
+    const cell = screen.getByTestId('card-item-upside')
+    expect(cell.textContent).not.toContain('%')
+    expect(cell.textContent).not.toContain('—')
+  })
+
+  it('falls back to the report-date price, marked, when no price came', () => {
+    mountWith(withValues, { items: [quoteItem, upside], answered: true })
+    const cell = screen.getByTestId('card-item-upside')
+    expect(cell.textContent).toContain('+16.8%')
+    expect(cell.textContent).toContain('card.asOfReportShort')
+  })
+
+  it('shows a dash rather than dropping the cell when a value is missing, so cards line up', () => {
+    mountWith(report, { items: [quoteItem, upside, rating], quote: price, answered: true })
+    expect(screen.getByTestId('card-item-upside').textContent).toContain('—')
+    expect(screen.getByTestId('card-item-rating').textContent).toContain('—')
+  })
+
+  it('gives a long label a whole row, whatever the value, so cards line up', () => {
+    const long = { ...upside, id: 'long', label: 'Expected return now' }
+    mountWith(withValues, { items: [long, rating], quote: price, answered: true })
+    expect(screen.getByTestId('card-item-long').classList).toContain('rp-card-kv--wide')
+    expect(labelUnits('现价期望收益率')).toBe(14)
+    expect(labelUnits('评级')).toBe(4)
+  })
+
+  it('colours an enum by its tone and gives free text a whole row', () => {
+    mountWith({ ...withValues, fields: { ...withValues.fields, catalyst: { v: 'New scooters', r: 1, d: '2026-09-08' } } }, {
+      items: [rating, catalyst], answered: true,
+    })
+    const value = screen.getByTestId('card-item-rating').querySelector('.rp-card-kv__value') as HTMLElement
+    expect(value.style.color).toBe(hexToRgb(theme.getDesignToken().colorError))
+    expect(screen.getByTestId('card-item-catalyst').classList).toContain('rp-card-kv--wide')
+    expect(screen.getByTestId('card-item-rating').classList).not.toContain('rp-card-kv--wide')
+  })
+
+  it('drops the price line when the layout hides it, and can put it below the items', () => {
+    const { unmount } = mountWith(withValues, { items: [upside], quote: price, answered: true })
+    expect(screen.queryByTestId('card-quote-line')).toBeNull()
+    unmount()
+    mountWith(withValues, { items: [upside, quoteItem], quote: price, answered: true })
+    const items = screen.getByTestId('card-items')
+    const line = screen.getByTestId('card-quote-line')
+    expect(items.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('folds what does not fit into +N, and opens the rest in place with their sources on hover', async () => {
+    mountWith(withValues, { items: [upside, rating, pe], quote: price, answered: true, extra: { maxVisible: 2 } })
+    expect(screen.queryByTestId('card-item-pe')).toBeNull()
+    expect(screen.getByTestId('card-items-more').textContent).toBe('+1')
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Test stock' }))
+    const preview = await screen.findByTestId('report-card-preview', {}, { timeout: 2000 })
+    // Opened in place: every item in the card's own grid, and no "+N" left behind.
+    expect(screen.getByTestId('card-item-pe').textContent).toContain('23.4')
+    expect(screen.queryByTestId('card-items-more')).toBeNull()
+    // Newest report first; each named by its date and type.
+    expect(within(preview).getByTestId('card-items-sources').textContent).toBe('card.itemsSource')
+  })
+
+  it('shows fewer items on a phone and says where the rest are', () => {
+    mountWith(withValues, { items: [upside, rating, pe], quote: price, answered: true, phone: true, extra: { phoneMax: 1 } })
+    expect(screen.getAllByTestId(/^card-item-(upside|rating|pe)$/)).toHaveLength(1)
+    expect(screen.getByTestId('card-items-more').textContent).toBe('card.moreItemsPhone')
+  })
+
+  it('shows no items on a card without a symbol', () => {
+    mountWith({ ...withValues, symbol: '', market: undefined }, { items: [upside, rating], quote: price, answered: true })
+    expect(screen.queryByTestId('card-items')).toBeNull()
+  })
+})

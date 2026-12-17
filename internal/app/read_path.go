@@ -3,6 +3,9 @@ package app
 import (
 	"sync"
 	"time"
+
+	"github.com/KazuhaHub/StockAnalysisPrediction-Report-Portal/internal/homecard"
+	"github.com/KazuhaHub/StockAnalysisPrediction-Report-Portal/internal/reportfield"
 )
 
 // Read-path costs (doc 171). A page load is its statements times the database's round trip, and a write on the
@@ -86,6 +89,8 @@ type homeConfigSnapshot struct {
 	links  []Link
 	groups []LinkGroup
 	colors map[string]string
+	cards  homecard.Config
+	fields reportfield.Config
 	at     time.Time
 }
 
@@ -97,6 +102,11 @@ type homeConfigSnapshot struct {
 // configuration, returns what it read but does not store it. Writers drop after their write, so a reader that
 // sees the generation a drop left reads that write.
 func (s *Store) HomeConfig() ([]Link, []LinkGroup, map[string]string) {
+	snap := s.homeConfigSnap()
+	return snap.links, snap.groups, snap.colors
+}
+
+func (s *Store) homeConfigSnap() *homeConfigSnapshot {
 	now := time.Now
 	if s.homeConfigNow != nil {
 		now = s.homeConfigNow
@@ -105,9 +115,9 @@ func (s *Store) HomeConfig() ([]Link, []LinkGroup, map[string]string) {
 	cached, gen := s.homeConfigVal, s.homeConfigGen
 	s.homeConfigMu.Unlock()
 	if cached != nil && now().Sub(cached.at) < homeConfigTTL {
-		return cached.links, cached.groups, cached.colors
+		return cached
 	}
-	fresh := &homeConfigSnapshot{links: s.Links(), groups: s.LinkGroups(), colors: s.KindColors(), at: now()}
+	fresh := &homeConfigSnapshot{links: s.Links(), groups: s.LinkGroups(), colors: s.KindColors(), cards: s.readCardLayout(), fields: s.readReportFields(), at: now()}
 	if s.homeFillHook != nil {
 		s.homeFillHook()
 	}
@@ -116,7 +126,7 @@ func (s *Store) HomeConfig() ([]Link, []LinkGroup, map[string]string) {
 		s.homeConfigVal = fresh
 	}
 	s.homeConfigMu.Unlock()
-	return fresh.links, fresh.groups, fresh.colors
+	return fresh
 }
 
 // dropHomeConfig is called by every writer of links, link groups and kind colours, after its write.

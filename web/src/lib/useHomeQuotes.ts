@@ -147,8 +147,25 @@ function homeQuoteKey(symbols: readonly string[]): string {
  * request is keyed by the symbols themselves rather than by the array's identity.
  */
 export function useHomeQuotes(symbols: readonly string[]): ReadonlyMap<string, CardQuote> {
-  const key = useMemo(() => homeQuoteKey(symbols), [symbols])
+  return useHomeQuoteBatch(symbols).quotes
+}
+
+/**
+ * useHomeQuotes with two additions the configurable card fields need (ADR 0052).
+ *
+ * `enabled: false` makes no request at all: a site that hid the price line and computes nothing
+ * against it should not call a vendor from the home page. `answered` says whether the batch for the
+ * symbols now on screen has come back, with prices or without. It is not an error signal — success
+ * and failure both answer — but it lets a field that is computed against the price tell "not yet"
+ * from "not coming", so it can wait for the first and fall back on the second.
+ */
+export function useHomeQuoteBatch(
+  symbols: readonly string[],
+  enabled = true,
+): { quotes: ReadonlyMap<string, CardQuote>; answered: boolean } {
+  const key = useMemo(() => (enabled ? homeQuoteKey(symbols) : ''), [symbols, enabled])
   const [quotes, setQuotes] = useState<ReadonlyMap<string, CardQuote>>(NO_QUOTES)
+  const [answeredKey, setAnsweredKey] = useState<string | null>(null)
 
   useEffect(() => {
     // No symbols on screen (an empty feed, or a page of thematic reports that name no code) means
@@ -167,12 +184,14 @@ export function useHomeQuotes(symbols: readonly string[]): ReadonlyMap<string, C
         const body = await api.get(`/api/quotes${qs({ symbols: key })}`)
         if (cancelled) return
         setQuotes(readHomeQuotes(body))
+        setAnsweredKey(key)
         schedule(body)
       } catch {
         // Deliberately no page-level error. The feed still clears a value it cannot prove current,
         // then retries conservatively so one transport failure does not disable the feature.
         if (cancelled) return
         setQuotes(NO_QUOTES)
+        setAnsweredKey(key)
         schedule(null, true)
       }
     }
@@ -190,5 +209,6 @@ export function useHomeQuotes(symbols: readonly string[]): ReadonlyMap<string, C
     }
   }, [key])
 
-  return quotes
+  // With nothing to ask about, there is nothing to wait for.
+  return { quotes, answered: !key || answeredKey === key }
 }

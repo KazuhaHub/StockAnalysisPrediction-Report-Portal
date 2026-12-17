@@ -1567,6 +1567,74 @@ body {
   padding-top: 12px;
   border-top: 1px solid var(--ant-color-border-secondary);
 }
+.rp-report-card-preview__sources {
+  display: block;
+  font-size: 12px;
+  margin: 6px 0 10px;
+}
+
+/* Card items (ADR 0052): one-line "label value" pairs. The columns follow the width the grid is
+   given, so a narrow card gets two and the report page gets as many as fit; every cell is one
+   line tall whatever it holds, which is what keeps the cards of a row the same height. */
+.rp-card-kvs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(112px, 100%), 1fr));
+  gap: 2px 12px;
+  width: 100%;
+}
+.rp-card-kv {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  height: 22px;
+  line-height: 22px;
+  overflow: hidden;
+}
+.rp-card-kv--wide {
+  grid-column: 1 / -1;
+}
+.rp-card-kv__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--ant-color-text-secondary);
+}
+.rp-card-kv__value {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Free text may be long: it gives way to the row rather than pushing out of it. */
+.rp-card-kv--wide .rp-card-kv__value {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.rp-card-kv__note {
+  flex-shrink: 0;
+  font-size: 11px;
+}
+.rp-report-keydata {
+  margin: 0 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+.rp-report-keydata .rp-card-kvs {
+  grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr));
+}
+.rp-report-keydata .ant-collapse-header {
+  padding-inline: 0 !important;
+}
+.rp-card-kv--more .rp-card-kv__label {
+  color: var(--ant-color-text-tertiary);
+}
 @media (prefers-reduced-motion: reduce) {
   .rp-report-card--expanded.ant-card {
     animation: none;

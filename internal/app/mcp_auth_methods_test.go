@@ -24,8 +24,8 @@ func TestMCPAuthMethodsStepDeclaresExactlyTheColumn(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	steps := st.migrations()
-	if last := steps[len(steps)-1]; last.id != "0030" {
-		t.Fatalf("the sign-in methods step must be appended last, got %s", last.id)
+	if prev := steps[len(steps)-2]; prev.id != "0030" {
+		t.Fatalf("the sign-in methods step must stay where it was appended, got %s", prev.id)
 	}
 	m := migration0030()
 	if m.id != "0030" || !m.restore.olderDumpOK || m.restore.needsDataUpgrade || m.restore.upgradeOnRestore {

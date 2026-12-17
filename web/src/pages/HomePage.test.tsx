@@ -776,3 +776,37 @@ describe('the entry buttons', () => {
     expect(omniboxEvents.seen).toEqual([])
   })
 })
+
+describe('configurable card items (ADR 0052)', () => {
+  const keys = {
+    expected_price: { type: 'price' as const, source: 'system' as const },
+    report_price: { type: 'price' as const, source: 'system' as const },
+  }
+  const live = { id: 'exp', label: 'Expected', formula: 'expected_price / live - 1', format: 'percent' as const, color: 'sign' as const, hide: {} }
+  const atReport = { ...live, formula: 'expected_price / report_price - 1' }
+  const cards = (items: (typeof live)[]) => ({ items, keys, maxVisible: 4, phoneMax: 2, today: '2026-10-17' })
+  const values = {
+    expected_price: { v: '9.95', r: 1, d: '2026-10-16' },
+    report_price: { v: '8.52', r: 1, d: '2026-10-16' },
+  }
+
+  it('asks the vendor for nothing when the price line is off and nothing reads the live price', async () => {
+    state.resp = { ...base, groups: [{ ...group('a', '600519'), fields: values }], totalRuns: 1, cards: cards([atReport]) }
+    renderHome()
+    expect(await screen.findByText('N600519')).toBeTruthy()
+    expect((await screen.findByTestId('card-item-exp')).textContent).toContain('+16.8%')
+    expect(screen.queryByTestId('card-quote-line')).toBeNull()
+    expect(quoteUrls()).toHaveLength(0)
+  })
+
+  it('still asks for prices when a formula reads the live one, and fills it from them', async () => {
+    state.resp = { ...base, groups: [{ ...group('a', '600519'), fields: values }], totalRuns: 1, cards: cards([live]) }
+    renderHome()
+    await waitFor(() => expect(state.quotes).toHaveLength(1))
+    expect(screen.queryByTestId('card-quote-line')).toBeNull()
+    expect((await screen.findByTestId('card-item-exp')).textContent).not.toContain('%')
+
+    await settle(state.quotes[0], quoteBody({ sh600519: [815, 12, '0.12'] }))
+    await waitFor(() => expect(screen.getByTestId('card-item-exp').textContent).toContain('+22.1%'))
+  })
+})

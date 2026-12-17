@@ -159,6 +159,7 @@ func (s *Server) apiReportRevisionRestore(w http.ResponseWriter, r *http.Request
 		next.Kind = runKind([]string{next.RType})
 	}
 	s.st.RegisterType(next.RType, next.Kind)
+	next.Fields = s.extractedFields(next.RType, next.MD)
 	written, changed, err := s.st.UpdateManualReport(rep.ID, next, in.UpdatedAt, s.reportRevisionsKeep())
 	if err != nil {
 		var exists ErrReportExists

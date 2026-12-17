@@ -296,6 +296,194 @@ export interface Group {
   src: string // "new" | "old"
   n: number
   members: GroupMember[]
+  /** Field values this card's items read (ADR 0052), keyed by field key. Absent when there are none. */
+  fields?: Record<string, CardFieldValue>
+}
+
+// ---------- Report fields and home cards (ADR 0052) ----------
+
+export type FieldType = 'price' | 'ratio' | 'number' | 'text' | 'enum' | 'date'
+export type FieldSource = 'system' | 'ingest' | 'extract'
+/** What a value means. Its colour is the reader's up/down convention, never stored. */
+export type FieldTone = 'up' | 'down' | 'neutral'
+
+export interface EnumValue {
+  v: string
+  tone: FieldTone
+}
+
+/** One field value on a card: the value as stored, the report it came from, that report's date and,
+ * when the ledger has one, its investment horizon. Decimals are strings, never floats. */
+export interface CardFieldValue {
+  v: string
+  r: number
+  d: string
+  h?: string
+}
+
+export type CardFormat = 'percent' | 'price' | 'number' | 'text'
+export type CardColor = 'sign' | 'enum' | 'none'
+
+export interface CardHide {
+  afterHorizon?: boolean
+  maxAgeDays?: number
+}
+
+/** An item as a reader's page renders it. */
+export interface CardItem {
+  id: string
+  builtin?: 'quote'
+  label?: string
+  formula?: string
+  refs?: string[]
+  text?: boolean
+  format?: CardFormat
+  digits?: number
+  color?: CardColor
+  hide: CardHide
+}
+
+/** What the page needs to know about a key a formula reads. A system field has no label until an
+ * administrator names it; the page shows its translated name meanwhile. */
+export interface CardKey {
+  type: FieldType
+  label?: string
+  source: FieldSource
+  enumValues?: EnumValue[]
+}
+
+export interface CardsPayload {
+  items: CardItem[]
+  keys: Record<string, CardKey>
+  maxVisible: number
+  phoneMax: number
+  /** The panel timezone's date, for the hide rules. */
+  today: string
+}
+
+/** One of a report's own field values on its page, with where it came from. */
+export interface ReportFieldValue {
+  v: string
+  src: 'system' | 'ingest' | 'rule'
+  /** For an extracted value: "<section>:<line>", the 1-based body line it was read from. */
+  at?: string
+  /** For an extracted value: the line itself. */
+  q?: string
+  /** Empty for a system field nobody renamed: show its translated name. */
+  label?: string
+  type: FieldType
+}
+
+export interface ExtractRule {
+  kind: 'label' | 'regex'
+  section?: string
+  contains?: string
+  pattern?: string
+}
+
+export interface ReportField {
+  key: string
+  label: string
+  type: FieldType
+  rtypes: string[]
+  source: FieldSource
+  enumValues?: EnumValue[]
+  rule?: ExtractRule
+  internalOnly: boolean
+  desc?: string
+}
+
+export interface ReextractStatus {
+  running: boolean
+  done: number
+  hits: number
+  error?: string
+  started: string
+}
+
+export interface ReportFieldsAdminResp {
+  revision: number
+  fields: ReportField[]
+  rtypes: string[]
+  coverage: Record<string, { hits: number; total: number }>
+  usedBy: Record<string, string[]>
+  reextract: Record<string, ReextractStatus>
+}
+
+export type ExtractMiss = 'no_section' | 'no_line' | 'no_value' | 'invalid_value'
+
+export interface DryRunRow {
+  id: number
+  symbol: string
+  name: string
+  title: string
+  date: string
+  ok: boolean
+  value?: string
+  at?: string
+  line?: string
+  miss?: ExtractMiss
+}
+
+export interface DryRunResp {
+  rows: DryRunRow[]
+  hits: number
+  total: number
+}
+
+/** An item as stored and edited on the console. */
+export interface CardLayoutItem {
+  id: string
+  builtin?: 'quote'
+  enabled: boolean
+  label?: string
+  formula?: string
+  format?: CardFormat
+  digits?: number
+  color?: CardColor
+  hide: CardHide
+}
+
+export interface CardLayout {
+  revision: number
+  maxVisible: number
+  phoneMax: number
+  items: CardLayoutItem[]
+}
+
+export interface AdminFieldKey {
+  key: string
+  label: string
+  type: FieldType
+  source: FieldSource
+  rtypes: string[]
+  enumValues?: EnumValue[]
+  internalOnly: boolean
+}
+
+export interface CardItemError {
+  item: string
+  code: string
+  error: string
+  formula?: { code: string; pos: number }
+}
+
+export interface CardFieldsAdminResp {
+  layout: CardLayout
+  keys: AdminFieldKey[]
+  broken: Record<string, CardItemError>
+  /** The panel date, for the preview's hide rules. */
+  today: string
+  limits: { items: number; label: number; formula: number; maxAgeDays: number }
+}
+
+export interface CardSampleResp {
+  symbol: string
+  /** The quote vendor's market prefix, absent for a symbol without a card. */
+  market?: QuoteResp['market']
+  name?: string
+  date?: string
+  values: Record<string, CardFieldValue>
 }
 
 export interface FavoriteReport {
@@ -334,6 +522,8 @@ export interface HomeResp {
   links: LinkItem[]
   linkGroups: LinkGroup[] // named, foldable groups of entry buttons
   kindColors: Record<string, string> // 大类 → antd Tag preset color, admin-configured
+  /** The card items this reader sees (ADR 0052). Absent from an older server: the price line alone. */
+  cards?: CardsPayload
 }
 
 export interface TimelineNode {
@@ -362,6 +552,10 @@ export interface StockResp {
   subtabs: SubTab[]
   rep: Rep | null
   prediction?: ForecastReadingSummary
+  /** The report's key data (ADR 0052): the card items, evaluated on this report's own fields. */
+  cards?: CardsPayload
+  fields?: Record<string, ReportFieldValue>
+  horizon?: string
 }
 
 export interface RunResp {
@@ -373,6 +567,10 @@ export interface RunResp {
   tabs: SubTab[]
   rep: Rep | null
   prediction?: ForecastReadingSummary
+  /** The report's key data (ADR 0052): the card items, evaluated on this report's own fields. */
+  cards?: CardsPayload
+  fields?: Record<string, ReportFieldValue>
+  horizon?: string
 }
 
 export type ForecastReadingSummary = {
