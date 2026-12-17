@@ -111,7 +111,8 @@ func TestUserPrefsStepAppliesOnAFreshStore(t *testing.T) {
 func TestUserPrefsBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
-	dump := withoutSections(t, dumpOf(t, src), []string{"user_preferences"}, []string{"0031"})
+	// The dump also predates 0032 (report fields), which follows this step in the ledger.
+	dump := withoutSections(t, dumpOf(t, src), []string{"user_preferences"}, []string{"0031", "0032"})
 	if bytes.Contains(dump, []byte(`"user_preferences"`)) || bytes.Contains(dump, []byte(`"0031"`)) {
 		t.Fatal("fixture still describes step 0031")
 	}
