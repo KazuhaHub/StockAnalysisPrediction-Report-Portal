@@ -58,12 +58,6 @@ func Extract(f Field, md string) Hit {
 	return Hit{Miss: MissNoLine}
 }
 
-// section tracks the heading each line sits under.
-type section struct {
-	title string
-	level int
-}
-
 func headingOf(line string) (string, int, bool) {
 	m := headingRe.FindStringSubmatch(line)
 	if m == nil {
