@@ -6,6 +6,7 @@ import { resetNotifications } from './lib/notify'
 import type { Me } from './api/types'
 import type { CaptchaValue } from './components/CaptchaField'
 import { getCredential } from './lib/webauthn'
+import { syncAccountPreferences } from './lib/accountPrefs'
 
 interface AuthCtx {
   user: string | null
@@ -94,6 +95,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Pop-ups belong to the person who raised them; another reader must not inherit a security card.
     resetNotifications()
     closeJobDetail()
+    // Personal preferences follow the account: take its saved values, and send changes from now on.
+    void syncAccountPreferences(identity)
   }, [identity])
 
   const value = useMemo<AuthCtx>(

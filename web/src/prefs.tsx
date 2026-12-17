@@ -6,6 +6,7 @@ import base from './locales/bundles/zh-CN'
 import { BASE_LANG, LANGS, findLang, normalizeSaved, detectLang, type LangBundle } from './locales'
 import { MARKET_COLORS_KEY, isMarketColorsPref, type MarketColorsPref } from './lib/marketTone'
 import { ReaderMarketColorsContext } from './lib/useMarketTone'
+import { preferenceGeneration, registerPreferenceApplier, savePreference } from './lib/accountPrefs'
 
 export type ThemeMode = 'light' | 'dark' | 'auto'
 
@@ -79,12 +80,15 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const setMode = useCallback((m: ThemeMode) => {
     setModeState(m)
     localStorage.setItem(THEME_KEY, m)
+    savePreference('theme', m)
   }, [])
 
   const setMarketColors = useCallback((v: MarketColorsPref) => {
     if (!isMarketColorsPref(v)) return
     setMarketColorsState(v)
     localStorage.setItem(MARKET_COLORS_KEY, v)
+    // 'site' is the default, so the account forgets the key rather than storing it.
+    savePreference('market_colors', v === 'site' ? null : v)
   }, [])
 
   // apply activates a loaded bundle: register its strings once, then switch i18n + dayjs + antd.
@@ -102,6 +106,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       const meta = findLang(code)
       if (!meta) return
       const req = (reqRef.current += 1)
+      const reader = preferenceGeneration() // the bundle may load after another reader signed in
       // Apply (and only then persist / update state) after the bundle loads, and only if this
       // is still the latest request — so out-of-order lazy loads can't leave the UI on a
       // language the switcher doesn't show, and a failed load never desyncs or persists.
@@ -111,6 +116,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
           apply(code, m.default)
           setLangState(code)
           localStorage.setItem(LOCALE_KEY, code)
+          savePreference('lang', code, reader)
         },
         () => {
           /* bundle failed to load (e.g. a stale chunk after redeploy): keep the current language */
@@ -145,6 +151,23 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     // run once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // The account's saved values (lib/accountPrefs) arrive through the ordinary setters. An unknown
+  // value is ignored by each setter's own check, so a newer release's value cannot break this one.
+  useEffect(() => {
+    const off = [
+      registerPreferenceApplier('theme', (v) => {
+        if (v === 'light' || v === 'dark' || v === 'auto') setMode(v)
+      }),
+      // A language this build has no bundle for is left alone: sending the fallback back would
+      // overwrite what a newer release saved.
+      registerPreferenceApplier('lang', (v) => {
+        if (findLang(v)) setLang(v)
+      }),
+      registerPreferenceApplier('market_colors', (v) => setMarketColors(v as MarketColorsPref)),
+    ]
+    return () => off.forEach((f) => f())
+  }, [setMode, setLang, setMarketColors])
 
   // Keep CSS variables and the body background in sync with dark mode (used by markdown borders, etc.)
   useEffect(() => {

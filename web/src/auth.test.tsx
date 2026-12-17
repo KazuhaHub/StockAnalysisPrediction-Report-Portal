@@ -56,6 +56,8 @@ describe('AuthProvider and a session that ends underneath it', () => {
       if (url === '/api/me' && calls.filter((c) => c === '/api/me').length === 1) {
         return Promise.resolve(ok({ user: 'alice', admin: false, perms: {} }))
       }
+      // The account's preferences are read once the identity is known (lib/accountPrefs).
+      if (url === '/api/me/preferences') return Promise.resolve(ok({ preferences: {} }))
       return Promise.resolve(afterMe())
     })
     render(
@@ -110,6 +112,12 @@ describe('AuthProvider and a session that ends underneath it', () => {
     // The reset runs in a passive effect keyed on the identity, which React may flush after the
     // commit the waitFor above observed (it did on a loaded CI runner), so wait for it as well.
     await waitFor(() => expect(getNotifications()).toHaveLength(0))
+  })
+
+  it('reads the account\'s preferences once someone is signed in', async () => {
+    mount(() => unauthorized('session_expired'))
+    await waitFor(() => expect(show()).toBe('user=alice expired=false'))
+    await waitFor(() => expect(calls).toContain('/api/me/preferences'))
   })
 
   it('closes an open run detail when the identity changes', async () => {

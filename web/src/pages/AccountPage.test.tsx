@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { MemoryRouter } from 'react-router'
 import AccountPage from './AccountPage'
@@ -25,6 +25,7 @@ const { apiMock, authMock, webauthnMock } = vi.hoisted(() => ({
 vi.mock('../api/client', () => ({ api: apiMock, ApiError: class extends Error {} }))
 vi.mock('../auth', () => ({ useAuth: () => authMock }))
 vi.mock('../lib/webauthn', () => webauthnMock)
+vi.mock('../components/PreferencesPanel', () => ({ default: () => <div>preferences-panel</div> }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (k: string, o?: Record<string, unknown>) => (o ? `${k}:${JSON.stringify(o)}` : k) }),
 }))
@@ -56,6 +57,21 @@ describe('AccountPage', () => {
     authMock.totpAllowed = true
     authMock.passkeyAllowed = true
     authMock.mustEnroll = false
+  })
+
+  it('opens personal preferences on their own addressable tab, ahead of security', () => {
+    renderPage('/account/preferences')
+    const tabs = within(screen.getAllByRole('tablist')[0]).getAllByRole('tab').map((el) => el.textContent)
+    expect(tabs).toEqual(['account.preferencesTab', 'account.securityTab', 'account.loginActivityTab'])
+    expect(screen.getByRole('tab', { name: 'account.preferencesTab' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText('preferences-panel')).toBeTruthy()
+  })
+
+  it('keeps an account that must enrol on security even when it asks for preferences', () => {
+    authMock.mustEnroll = true
+    renderPage('/account/preferences')
+    expect(screen.getByRole('tab', { name: 'account.securityTab' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.queryByText('preferences-panel')).toBeNull()
   })
 
   it('uses addressable tabs for security settings and login activity', async () => {

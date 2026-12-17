@@ -242,7 +242,7 @@ other convention's colour tells the reader the opposite of what happened.
   step for a direction itself (`marketTone.guard.test.ts`).
 - Red and green that mean something other than a price move (failure and success, agreement,
   deletion) keep the semantic tokens and do not follow the convention.
-- The convention in force is the reader's choice in the account panel, else the site default an
+- The convention in force is the reader's choice under Personal settings → Preferences (saved to the account, ADR 0053), else the site default an
   administrator sets under Site settings → Market display (`meta` key `market_colors`, published on
   `/api/site`), else `red_up`. It is never derived from the UI language or the browser locale: a
   reader of any language may follow any market.

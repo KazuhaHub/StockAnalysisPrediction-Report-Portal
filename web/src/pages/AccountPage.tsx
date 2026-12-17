@@ -26,7 +26,12 @@ import LoginActivityPanel from '../components/LoginActivityPanel'
 import AccountSessionsPanel from '../components/AccountSessionsPanel'
 import { notifyError } from '../lib/notify'
 import StatusTag from '../components/StatusTag'
+import PreferencesPanel from '../components/PreferencesPanel'
 
+// Personal settings: display preferences that follow the account (ADR 0053), then self-service
+// security (ADR 0023) and login activity. The bare /account stays on security, where the enrolment
+// requirement and the server's redirect send a reader; the account menu opens /account/preferences.
+//
 // Self-service account security (ADR 0023). The 2FA, recovery-code and passkey endpoints existed
 // with no way for a user to reach them: enrolment was an admin errand. Security settings remain one
 // tab of this account centre; successful login history is the other.
@@ -60,7 +65,12 @@ export default function AccountPage() {
   }, { replace: true })
   const [activitySection, setActivitySection] = useState('sessions')
   const [passkeys, setPasskeys] = useState<Passkey[]>([])
-  const activeTab = location.pathname.endsWith('/login-activity') ? 'login-activity' : 'security'
+  // An account that must enrol a second factor sees only the security tab's reason and remedy.
+  const activeTab = location.pathname.endsWith('/login-activity')
+    ? 'login-activity'
+    : location.pathname.endsWith('/preferences') && !mustEnroll
+      ? 'preferences'
+      : 'security'
 
   const loadPasskeys = useCallback(() => {
     api
@@ -86,12 +96,15 @@ export default function AccountPage() {
         activeKey={activeTab}
         onChange={(key) => navigate(`/account/${key}`)}
         items={[
+          { key: 'preferences', label: t('account.preferencesTab') },
           { key: 'security', label: t('account.securityTab') },
           { key: 'login-activity', label: t('account.loginActivityTab') },
         ]}
       />
 
-      {activeTab === 'login-activity' ? (
+      {activeTab === 'preferences' ? (
+        <PreferencesPanel />
+      ) : activeTab === 'login-activity' ? (
         <SettingsWorkspace active={activitySection} onChange={setActivitySection} sections={[
           {key:'sessions',label:t('account.sessionsTab')},{key:'activity',label:t('account.loginHistoryTab')},
         ]}>
