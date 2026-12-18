@@ -392,3 +392,22 @@ func grantBeyond(g, max scopeGrant) []string {
 func legacyTokenScope(scope string) (scopeGrant, bool) {
 	return legacyMachineGrant(strings.TrimSpace(scope))
 }
+
+// legacyIngestScope is the stored api_tokens.scope of a token made before the grants as an ingest token.
+const legacyIngestScope = "ingest"
+
+// isLegacyWriteOnlyScope reports whether a stored api_tokens.scope is the legacy `ingest`: a credential that
+// predates "write includes read". It is never widened silently; re-granting it through the grid stores
+// scope = custom and gives it the normal semantics (ADR 0054).
+func isLegacyWriteOnlyScope(scope string) bool { return scope == legacyIngestScope }
+
+// onlyWrites reports whether every scope of the grant is held at the write level, which is all a legacy
+// write-only credential can satisfy.
+func (g scopeGrant) onlyWrites() bool {
+	for _, level := range g {
+		if level != levelNone && level < levelWrite {
+			return false
+		}
+	}
+	return true
+}

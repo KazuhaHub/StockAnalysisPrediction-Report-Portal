@@ -5488,6 +5488,8 @@
   "scopes.preset.everything": "Everything",
   "scopes.pickOne": "Grant at least one permission.",
   "scopes.noGrant": "Nothing granted",
+  "scopes.legacyWriteOnly": "Write only",
+  "scopes.legacyWriteOnlyHint": "Made before grants existed as an ingest token, so it writes and reads nothing, as it always did. A token granted again through the grid below has the normal rule, where write includes read. Create a new token with the grid to lift this.",
   "scopes.loadFailed": "The permission list could not be loaded.",
   "scopes.machineHint": "Write includes read. Permissions that need an account, such as runs and scheduled tasks, cannot be given to an API token.",
   "scopes.personalLabel": "Permissions",

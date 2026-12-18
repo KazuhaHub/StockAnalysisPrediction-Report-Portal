@@ -1397,6 +1397,8 @@ export interface TokenRow {
   scope: string
   /** The grant, canonical resource:level strings (ADR 0054); null for a token that names none. */
   scopes?: string[] | null
+  /** A token still carrying the legacy `ingest` scope: it writes and reads nothing until it is granted again (ADR 0054). */
+  legacy_write_only?: boolean
   created: string
   expires: string
   lastUsed: string

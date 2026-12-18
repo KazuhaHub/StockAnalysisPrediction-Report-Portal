@@ -19,7 +19,8 @@ func seedDedupServer(t *testing.T) *Server {
 	t.Helper()
 	st := newTestStore(t)
 	st.CreateToken("tok-query", "dify-query", "query", "")
-	st.CreateToken("tok-ingest", "dify-ingest", "ingest", "")
+	// A token as an installation holds it from before the grants: scope ingest, never re-granted (ADR 0054).
+	legacyMachineRow(t, st, "tok-ingest", "ingest")
 	seed := []struct{ date, subtype string }{
 		{"2026-07-02", "汇总"},
 		{"2026-07-02", "财务分析"},
@@ -102,8 +103,8 @@ func TestV1DedupProbeRTypeAlias(t *testing.T) {
 	}
 }
 
-// Reads accept a query-scoped token, and (ADR 0054: write includes read) an ingest-scoped one too; the
-// query node should still carry a read-only token so it holds no write it does not use. No token is 401.
+// Reads accept a query-scoped token and reject a legacy ingest-scoped one (ADR 0054: a token never re-granted
+// keeps its write-only behaviour) - the query node has to use a read-only token, never the ingest token.
 func TestV1DedupProbeScopeEnforced(t *testing.T) {
 	t.Parallel()
 	s := seedDedupServer(t)
@@ -112,8 +113,8 @@ func TestV1DedupProbeScopeEnforced(t *testing.T) {
 	if rec, _ := listReports(t, s, base, "tok-query"); rec.Code != http.StatusOK {
 		t.Errorf("query token: status=%d, want 200", rec.Code)
 	}
-	if rec, m := listReports(t, s, base, "tok-ingest"); rec.Code != http.StatusOK || m["ok"] != true {
-		t.Errorf("ingest token on read: status=%d ok=%v, want 200/true (write includes read)", rec.Code, m["ok"])
+	if rec, m := listReports(t, s, base, "tok-ingest"); rec.Code != http.StatusForbidden || m["ok"] != false {
+		t.Errorf("ingest token on read: status=%d ok=%v, want 403/false", rec.Code, m["ok"])
 	}
 	if rec, _ := listReports(t, s, base, ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("no token: status=%d, want 401", rec.Code)

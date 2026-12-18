@@ -35,6 +35,9 @@ type principal struct {
 	grant scopeGrant
 	// level is an account credential's effective unit level, read when it was resolved.
 	level string
+	// writeOnly marks a legacy ingest machine token: it holds its write scopes and none of the reads that
+	// "write includes read" would otherwise give it (ADR 0054, never silently widen a credential).
+	writeOnly bool
 
 	s     *Server
 	runOK func() bool
@@ -47,6 +50,9 @@ func (p *principal) can(scope string) bool {
 	if !ok || p.grant[res.Name] < level {
 		return false
 	}
+	if p.writeOnly && level < levelWrite {
+		return false
+	}
 	if p.kind != credAccount {
 		return true
 	}
@@ -55,6 +61,16 @@ func (p *principal) can(scope string) bool {
 	}
 	if res.NeedsRecurring && !p.sched() {
 		return false
+	}
+	return true
+}
+
+// canAll reports whether the principal holds every scope of the grant right now.
+func (p *principal) canAll(want scopeGrant) bool {
+	for _, sc := range want.Expanded() {
+		if !p.can(sc) {
+			return false
+		}
 	}
 	return true
 }
@@ -100,7 +116,7 @@ func (s *Server) scheduleAvailableFor(user string) bool {
 // machinePrincipal is an api_tokens row: the organization, with the grant an administrator chose, never
 // more than a machine token may hold.
 func (s *Server) machinePrincipal(t *MachineToken) *principal {
-	return s.newPrincipal(&principal{kind: credMachine, tokenID: t.ID, grant: t.Grant.intersect(grantableTo(credMachine))})
+	return s.newPrincipal(&principal{kind: credMachine, tokenID: t.ID, grant: t.Grant.intersect(grantableTo(credMachine)), writeOnly: t.LegacyWriteOnly})
 }
 
 // accountMaxGrant is the most an account credential may hold under its unit's level: what the kind may hold,
@@ -308,12 +324,11 @@ func (s *Server) tokenOK(r *http.Request, need string) bool {
 	}
 	if s.appTok != nil {
 		if e, ok := s.appTok.live(raw, time.Now()); ok {
-			p := s.appPrincipal(r, e)
-			return p.grant.covers(want)
+			return s.appPrincipal(r, e).canAll(want)
 		}
 	}
 	mt, ok := s.st.MachineTokenFor(raw)
-	return ok && s.machinePrincipal(mt).grant.covers(want)
+	return ok && s.machinePrincipal(mt).canAll(want)
 }
 
 // v1ServiceError maps an error a shared service function returned onto the machine API's answer.

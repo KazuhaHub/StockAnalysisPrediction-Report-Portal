@@ -54,6 +54,22 @@ describe('Token directory', () => {
     expect(screen.getByText('scopes.resource.predictions·scopes.levelShort.read')).toBeTruthy()
     expect(screen.queryByText('custom')).toBeNull()
   })
+  it('tags a token that still has the legacy write-only limit, with a tooltip saying how it is lifted', async () => {
+    const answer = api.get.getMockImplementation()!
+    api.get.mockImplementation((url: string) => (url === '/api/admin/tokens'
+      ? Promise.resolve({ tokens: [
+        { id: 1, name: 'Warehouse', prefix: 'abc', scope: 'custom', scopes: ['reports:write', 'tracking:write'], expires: '', lastUsed: '' },
+        { id: 3, name: 'Old ingest', prefix: 'ghi', scope: 'ingest', scopes: ['reports:write', 'tracking:write'], legacy_write_only: true, expires: '', lastUsed: '' },
+      ] })
+      : answer(url)))
+    render(<App><TokensPage /></App>)
+    await screen.findByText('Old ingest')
+    // One tag, on the legacy token only.
+    const tags = screen.getAllByText('scopes.legacyWriteOnly')
+    expect(tags).toHaveLength(1)
+    fireEvent.mouseEnter(tags[0])
+    expect(await screen.findByText('scopes.legacyWriteOnlyHint')).toBeTruthy()
+  })
 })
 
 describe('Creating a token', () => {

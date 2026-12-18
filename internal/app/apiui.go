@@ -1644,7 +1644,7 @@ func (s *Server) apiAdminTokens(w http.ResponseWriter, r *http.Request, user str
 	out := make([]map[string]any, 0, len(ts))
 	for _, t := range ts {
 		out = append(out, map[string]any{"id": t.ID, "prefix": t.Prefix, "name": t.Name,
-			"scope": t.Scope, "scopes": t.Scopes, "created": t.Created, "expires": t.Expires, "lastUsed": t.LastUsed})
+			"scope": t.Scope, "scopes": t.Scopes, "legacy_write_only": t.LegacyWriteOnly, "created": t.Created, "expires": t.Expires, "lastUsed": t.LastUsed})
 	}
 	writeJSON(w, map[string]any{"tokens": out})
 }

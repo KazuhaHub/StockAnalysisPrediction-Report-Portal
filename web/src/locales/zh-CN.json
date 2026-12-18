@@ -5488,6 +5488,8 @@
   "scopes.preset.everything": "全部",
   "scopes.pickOne": "至少授予一项权限。",
   "scopes.noGrant": "未授予任何权限",
+  "scopes.legacyWriteOnly": "仅写入",
+  "scopes.legacyWriteOnlyHint": "这是授权功能出现之前创建的写入令牌，所以只能写入、不能读取，与此前一致。通过下方权限表重新授权的令牌适用常规规则，即写入包含读取。用权限表新建令牌即可解除这一限制。",
   "scopes.loadFailed": "无法加载权限列表。",
   "scopes.machineHint": "写入包含读取。运行、定时任务等需要账号的权限不能授予 API 令牌。",
   "scopes.personalLabel": "权限",

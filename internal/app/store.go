@@ -1727,6 +1727,8 @@ type ApiToken struct {
 	ID                                              int64
 	Prefix, Name, Scope, Created, Expires, LastUsed string
 	Scopes                                          []string
+	// LegacyWriteOnly marks a token that still carries the legacy `ingest` scope (see MachineToken).
+	LegacyWriteOnly bool
 }
 
 func tokenDigest(token string) string {
@@ -1788,6 +1790,7 @@ func (s *Store) ListTokens() []ApiToken {
 			stored = &scopes.String
 		}
 		t.Scopes = machineGrantOf(scope.String, stored).List()
+		t.LegacyWriteOnly = isLegacyWriteOnlyScope(scope.String)
 		out = append(out, t)
 	}
 	return out
@@ -1805,6 +1808,10 @@ type MachineToken struct {
 	ID    int64
 	Name  string
 	Grant scopeGrant
+	// LegacyWriteOnly is a token whose stored scope is still the legacy `ingest`, never re-granted through
+	// the grid. Write includes read for every grant made under the grid, but this credential predates that
+	// rule and keeps what it always had (ADR 0054): it writes, and it reads nothing.
+	LegacyWriteOnly bool
 }
 
 // MachineTokenFor resolves a presented machine token: it exists and has not expired. Successful requests
@@ -1835,7 +1842,7 @@ func (s *Store) MachineTokenFor(token string) (*MachineToken, bool) {
 	if scopes.Valid {
 		stored = &scopes.String
 	}
-	return &MachineToken{ID: id, Name: name.String, Grant: machineGrantOf(scope.String, stored)}, true
+	return &MachineToken{ID: id, Name: name.String, Grant: machineGrantOf(scope.String, stored), LegacyWriteOnly: isLegacyWriteOnlyScope(scope.String)}, true
 }
 
 // TokenValid validates a machine token: it exists, has not expired, and its grant covers need. need is a
@@ -1850,7 +1857,10 @@ func (s *Store) TokenValid(token, need string) bool {
 		return true
 	}
 	want, known := needGrant(need)
-	return known && t.Grant.covers(want)
+	if !known || !t.Grant.covers(want) {
+		return false
+	}
+	return !t.LegacyWriteOnly || want.onlyWrites()
 }
 
 // Manifest builds a "what reports exist" listing for a given symbol (so Dify can probe before fetching): total count, each date (with categories), and all categories/subtypes.

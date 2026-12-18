@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, App, Button, DatePicker, Form, Input, Modal, Segmented, Space, Tag, Typography } from 'antd'
+import { Alert, App, Button, DatePicker, Form, Input, Modal, Segmented, Space, Tag, Tooltip, Typography } from 'antd'
 import { CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import Confirm from '../../components/Confirm'
@@ -201,7 +201,16 @@ export default function TokensPage() {
             render: (_: string, r: TokenRow) => {
               const tags = grantTags(r)
               if (tags.length === 0) return <Typography.Text type="secondary">{t('scopes.noGrant')}</Typography.Text>
-              return <Space size={[4, 4]} wrap>{tags.map((x) => <Tag key={x.key} color={scopeRank(x.level) > 1 ? 'blue' : 'default'} style={{ marginInlineEnd: 0 }}>{x.text}</Tag>)}</Space>
+              return (
+                <Space size={[4, 4]} wrap>
+                  {tags.map((x) => <Tag key={x.key} color={scopeRank(x.level) > 1 ? 'blue' : 'default'} style={{ marginInlineEnd: 0 }}>{x.text}</Tag>)}
+                  {r.legacy_write_only && (
+                    <Tooltip title={t('scopes.legacyWriteOnlyHint')}>
+                      <Tag color="gold" style={{ marginInlineEnd: 0 }}>{t('scopes.legacyWriteOnly')}</Tag>
+                    </Tooltip>
+                  )}
+                </Space>
+              )
             },
           },
           { title: t('settings.tokenExpires'), dataIndex: 'expires', render: (e: string) => e || t('settings.tokenNeverExpires') },

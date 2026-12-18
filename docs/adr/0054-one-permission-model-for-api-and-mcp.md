@@ -128,6 +128,16 @@ A run started this way records `via = api` (the column added for the run queue i
 The old `all` covered every machine operation, so mapping it to every machine-grantable scope changes
 nothing. Machine tokens could never start runs, and still cannot.
 
+**Write includes read, but an existing credential is never silently widened.** Mapping the old `ingest` to
+`reports:write tracking:write` would, under that rule, let every existing ingest token read reports, tracking
+and the clock on `/api/v1`, and list tools on `/mcp`. It could not do either before, and nobody chose to give
+it that. So a machine token whose stored `scope` is still `ingest`, never granted again through the grid, keeps
+its old behaviour: it ingests, deletes and updates tracking, reads nothing on `/api/v1`, and has no MCP tool.
+This is decided in the one authorization entry point (the principal's scope check), not per route, so a new
+route or tool cannot forget it. A token granted through the grid stores `scope = 'custom'` and has the normal
+rule. The admin token list marks the limit (`legacy_write_only`) so an administrator can see which tokens
+still carry it, and lift it by creating a replacement with the grid.
+
 ## Data model (approved by the owner 2026-12-18)
 
 Migration step **0034**, shaped like 0027 and 0033: nullable columns only, `restoreRule{olderDumpOK: true}`.
