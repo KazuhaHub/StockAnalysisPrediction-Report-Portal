@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { App, Button, Dropdown, Form, Input, Modal, Radio, Tabs, Tag, Tooltip, Typography, type MenuProps } from 'antd'
 import { EllipsisOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
@@ -53,12 +53,20 @@ export default function HomeViewTabs({ tabs, current, dirty, admin, siteDefault,
   // Readers may change a shared view on screen and keep the change only under a new name.
   const canWrite = (v: ViewTab) => !builtin(v) && (v.scope === 'mine' || admin)
 
+  // One dialog, one action: the form is a real <form>, so Enter submits it, and a second submit
+  // (a double click on OK, Enter while the first is validating) must not repeat the action.
+  const submitted = useRef(false)
   const openDialog = (d: NonNullable<Dialog>) => {
+    submitted.current = false
     form.setFieldsValue(d.kind === 'rename' ? { name: d.tab.name } : { name: t('homeView.views.copyName', { name: cur.name }).slice(0, VIEW_NAME_MAX), scope: 'mine' })
     setDialog(d)
   }
   const submit = async () => {
-    const { name, scope } = await form.validateFields()
+    // A refused name stays in the dialog with its message; nothing else to do.
+    const values = await form.validateFields().catch(() => null)
+    if (!values || submitted.current) return
+    const { name, scope } = values
+    submitted.current = true
     if (dialog?.kind === 'rename') onAction({ kind: 'rename', id: dialog.tab.id, name: name.trim() })
     else onAction({ kind: 'saveAs', name: name.trim(), scope: admin ? scope : 'mine' })
     setDialog(null)
@@ -198,7 +206,7 @@ export default function HomeViewTabs({ tabs, current, dirty, admin, siteDefault,
             label={t('homeView.views.nameLabel')}
             rules={[{ required: true, whitespace: true, message: t('homeView.views.nameLabel') }, { max: VIEW_NAME_MAX }]}
           >
-            <Input maxLength={VIEW_NAME_MAX} autoFocus onPressEnter={() => form.submit()} />
+            <Input maxLength={VIEW_NAME_MAX} autoFocus />
           </Form.Item>
           {dialog?.kind === 'saveAs' &&
             (admin ? (

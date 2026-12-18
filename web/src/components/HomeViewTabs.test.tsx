@@ -1,0 +1,172 @@
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { App as AntApp } from 'antd'
+import HomeViewTabs, { type ViewAction, type ViewTab } from './HomeViewTabs'
+import { DEFAULT_VIEW } from '../lib/homeView'
+import { BUILTIN_VIEW_ID } from '../lib/homeViews'
+
+// What each reader may do with a saved view (ADR 0055 steps 2 and 3). The site's views belong to
+// administrators: a reader can open one, change it on screen and keep the change only under a new
+// name in "my views". The site default can never be deleted, and the built-in view never changed.
+
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => k }) }))
+
+afterEach(cleanup)
+
+const tab = (id: string, scope: ViewTab['scope'], name = id): ViewTab => ({ id, name, scope, view: DEFAULT_VIEW })
+const TABS = [tab(BUILTIN_VIEW_ID, 'shared', 'All'), tab('s1', 'shared', 'Site'), tab('m1', 'mine', 'Mine')]
+
+function show(current: string, opts: { admin?: boolean; dirty?: boolean; siteDefault?: string; myDefault?: string | null } = {}) {
+  const onAction = vi.fn<(a: ViewAction) => void>()
+  render(
+    <AntApp>
+      <HomeViewTabs
+        tabs={TABS}
+        current={current}
+        dirty={opts.dirty ?? false}
+        admin={opts.admin ?? false}
+        siteDefault={opts.siteDefault ?? 's1'}
+        myDefault={opts.myDefault ?? null}
+        liveDays={90}
+        onAction={onAction}
+      />
+    </AntApp>,
+  )
+  return onAction
+}
+
+async function openMenu(name: string) {
+  await userEvent.click(screen.getByRole('button', { name: `homeView.views.more: ${name}` }))
+  return screen.findByRole('menu')
+}
+const item = (menu: HTMLElement, key: string) => within(menu).getByText(key).closest('li') as HTMLElement
+async function pressEnter(input: HTMLElement) {
+  const form = input.closest('form') as HTMLFormElement
+  fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 })
+  await new Promise((r) => setTimeout(r, 20))
+  fireEvent.submit(form)
+}
+const disabled = (li: HTMLElement) => li.getAttribute('aria-disabled') === 'true'
+
+describe('HomeViewTabs', () => {
+  it('lets a reader rename, copy, delete and default their own view', async () => {
+    const onAction = show('m1')
+    const menu = await openMenu('Mine')
+    for (const k of ['homeView.views.rename', 'homeView.views.copy', 'homeView.views.setMyDefault', 'homeView.views.delete']) {
+      expect(disabled(item(menu, k))).toBe(false)
+    }
+    expect(within(menu).queryByText('homeView.views.adminGroup')).toBeNull()
+    await userEvent.click(within(menu).getByText('homeView.views.setMyDefault'))
+    expect(onAction).toHaveBeenCalledWith({ kind: 'myDefault', id: 'm1' })
+  })
+
+  it('lets a reader only copy or default a shared view, never change it', async () => {
+    show('s1', { siteDefault: '' })
+    const menu = await openMenu('Site')
+    expect(disabled(item(menu, 'homeView.views.rename'))).toBe(true)
+    expect(disabled(item(menu, 'homeView.views.delete'))).toBe(true)
+    expect(disabled(item(menu, 'homeView.views.copy'))).toBe(false)
+    expect(disabled(item(menu, 'homeView.views.setMyDefault'))).toBe(false)
+  })
+
+  it('keeps a reader to "save as" into their own views when a shared view changed', async () => {
+    const onAction = show('s1', { dirty: true })
+    expect(screen.getByRole('button', { name: 'homeView.views.save' }).hasAttribute('disabled')).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: 'homeView.views.saveAs' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).queryByText('homeView.views.scopeShared')).toBeNull()
+    expect(within(dialog).getByText('homeView.views.mineHint')).toBeTruthy()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'homeView.views.save' }))
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith({ kind: 'saveAs', name: 'homeView.views.copyName', scope: 'mine' }))
+  })
+
+  it('lets an administrator save a shared view in place, share their own and set the site default', async () => {
+    const onAction = show('m1', { admin: true })
+    let menu = await openMenu('Mine')
+    await userEvent.click(within(menu).getByText('homeView.views.share'))
+    expect(onAction).toHaveBeenCalledWith({ kind: 'share', id: 'm1' })
+    cleanup()
+    const onShared = show('s1', { admin: true, siteDefault: BUILTIN_VIEW_ID, dirty: true })
+    await userEvent.click(screen.getByRole('button', { name: 'homeView.views.save' }))
+    expect(onShared).toHaveBeenCalledWith({ kind: 'save' })
+    menu = await openMenu('Site')
+    expect(disabled(item(menu, 'homeView.views.rename'))).toBe(false)
+    await userEvent.click(within(menu).getByText('homeView.views.setSiteDefault'))
+    expect(onShared).toHaveBeenCalledWith({ kind: 'siteDefault', id: 's1' })
+  })
+
+  it('offers the administrator the choice of my views or the shared ones when saving as new', async () => {
+    const onAction = show('m1', { admin: true, dirty: true })
+    await userEvent.click(screen.getByRole('button', { name: 'homeView.views.saveAs' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByText('homeView.views.scopeShared'))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'homeView.views.save' }))
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ kind: 'saveAs', scope: 'shared' })))
+  })
+
+  it('never deletes or unshares the site default, even for an administrator', async () => {
+    show('s1', { admin: true, siteDefault: 's1' })
+    const menu = await openMenu('Site')
+    expect(disabled(item(menu, 'homeView.views.delete'))).toBe(true)
+    expect(disabled(item(menu, 'homeView.views.unshare'))).toBe(true)
+    expect(disabled(item(menu, 'homeView.views.isSiteDefault'))).toBe(true)
+  })
+
+  it('never renames or deletes the built-in view', async () => {
+    show(BUILTIN_VIEW_ID, { admin: true, siteDefault: 's1', dirty: true })
+    const menu = await openMenu('All')
+    expect(disabled(item(menu, 'homeView.views.rename'))).toBe(true)
+    expect(disabled(item(menu, 'homeView.views.delete'))).toBe(true)
+    expect(screen.getByRole('button', { name: 'homeView.views.save' }).hasAttribute('disabled')).toBe(true)
+  })
+
+  // Enter in the name field submitted the form natively AND through onPressEnter: the view was
+  // renamed (or saved as new) twice. jsdom does not submit a form on Enter, so the browser's two
+  // events are sent by hand: the key press, then the form's own submit.
+  it('renames once when Enter is pressed in the name field', async () => {
+    const onAction = show('m1')
+    const menu = await openMenu('Mine')
+    await userEvent.click(within(menu).getByText('homeView.views.rename'))
+    const input = within(await screen.findByRole('dialog')).getByRole('textbox')
+    await userEvent.clear(input)
+    await userEvent.type(input, 'New')
+    await pressEnter(input)
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith({ kind: 'rename', id: 'm1', name: 'New' }))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(onAction.mock.calls.filter(([a]) => a.kind === 'rename')).toHaveLength(1)
+  })
+
+  it('saves as new once when Enter is pressed in the name field', async () => {
+    const onAction = show('m1', { dirty: true })
+    await userEvent.click(screen.getByRole('button', { name: 'homeView.views.saveAs' }))
+    const input = within(await screen.findByRole('dialog')).getByRole('textbox')
+    await pressEnter(input)
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ kind: 'saveAs' })))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(onAction.mock.calls.filter(([a]) => a.kind === 'saveAs')).toHaveLength(1)
+  })
+
+  it('acts once when OK is pressed twice in a row', async () => {
+    const onAction = show('m1', { dirty: true })
+    await userEvent.click(screen.getByRole('button', { name: 'homeView.views.saveAs' }))
+    const ok = within(await screen.findByRole('dialog')).getByRole('button', { name: 'homeView.views.save' })
+    fireEvent.click(ok)
+    await new Promise((r) => setTimeout(r, 20))
+    fireEvent.click(ok)
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ kind: 'saveAs' })))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(onAction.mock.calls.filter(([a]) => a.kind === 'saveAs')).toHaveLength(1)
+  })
+
+  it('keeps the dialog open and does nothing when the name is empty', async () => {
+    const onAction = show('m1', { dirty: true })
+    await userEvent.click(screen.getByRole('button', { name: 'homeView.views.saveAs' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.clear(within(dialog).getByRole('textbox'))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'homeView.views.save' }))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(onAction).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+})
