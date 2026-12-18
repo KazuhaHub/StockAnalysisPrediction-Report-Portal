@@ -143,6 +143,9 @@ func (s *Store) withGrantExpiryRows(rows []AccountTokenRow) {
 	}
 }
 
+// errOAuthSurface is CreateOAuthGrant's refusal of a grant that names a surface other than mcp.
+var errOAuthSurface = errors.New("oauth: a grant is for MCP only")
+
 // errOAuthGrantEnded is returned when the grant was revoked between a check and the write that rotates it.
 var errOAuthGrantEnded = errors.New("oauth: the grant has ended")
 
@@ -155,6 +158,12 @@ func (s *Store) CreateOAuthGrant(t AccountToken, accessHash, refreshHash, refres
 		return 0, nil, errors.New("oauth grant: the hashes must be hex SHA-256")
 	}
 	t.Kind = mcpKindOAuth
+	// An OAuth grant is an MCP client's: the surfaces column stays NULL (mcp only), and a request for anything
+	// else is refused rather than quietly narrowed.
+	if t.Surfaces != "" && t.Surfaces != surfaceMCP {
+		return 0, nil, errOAuthSurface
+	}
+	t.Surfaces = ""
 	var id int64
 	var replaced []int64
 	err := s.withOUMutation(func(e migExec) error {
@@ -190,7 +199,7 @@ func (s *Store) CreateOAuthGrant(t AccountToken, accessHash, refreshHash, refres
 		if n >= max {
 			return errMCPTokenCap
 		}
-		args := []any{t.Username, t.Name, t.Kind, accessHash, t.Prefix, t.Level, t.ClientID, t.CreatedAt, t.ExpiresAt, scopesColumn(t.Scopes)}
+		args := []any{t.Username, t.Name, t.Kind, accessHash, t.Prefix, t.Level, t.ClientID, t.CreatedAt, t.ExpiresAt, scopesColumn(t.Scopes), scopesColumn(t.Surfaces)}
 		if s.driver == "postgres" {
 			if err := e.queryRow(insertAccountTokenSQL+" RETURNING id", args...).Scan(&id); err != nil {
 				return err

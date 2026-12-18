@@ -7,8 +7,12 @@ import (
 
 // Migration 0034 (ADR 0054): the credential grants of the one permission model.
 //
-// Two nullable TEXT columns and nothing else. api_tokens.scopes holds the canonical grant of a machine
-// token; account_tokens.scopes holds the grant a personal token or an OAuth consent chose. NULL on an
+// Four nullable TEXT columns and nothing else. api_tokens.scopes holds the canonical grant of a machine
+// token; account_tokens.scopes holds the grant a personal token or an OAuth consent chose;
+// account_tokens.surfaces holds where an account token may be used (mcp, api or mcp,api; NULL is mcp only,
+// which is what every existing token was); user_groups.api_access is an OU's level for account tokens on
+// /api/v1, beside mcp_access for /mcp (NULL inherits, the root default is off). Neither new column is
+// back-filled: NULL is the intended meaning. NULL on an
 // account credential means "no narrowing", which is what every existing one has, so nothing is back-filled
 // there. For api_tokens the step does back-fill from `scope` with the table of ADR 0054 section 5, inside
 // its own transaction.
@@ -24,6 +28,9 @@ import (
 
 const (
 	tokenScopesColumn = "scopes"
+	// tokenSurfacesColumn is account_tokens.surfaces; apiAccessColumn is user_groups.api_access.
+	tokenSurfacesColumn = "surfaces"
+	apiAccessColumn     = "api_access"
 	// scopeCustom is what api_tokens.scope holds for a token created under the grant model.
 	scopeCustom = "custom"
 )
@@ -32,16 +39,16 @@ func migration0034() migration {
 	m := migration{
 		id:      "0034",
 		restore: restoreRule{olderDumpOK: true},
-		verify:  verifyTokenScopesColumns,
+		verify:  verifyGrantColumns,
 	}
-	m.columns = append(m.columns, colRef{"api_tokens", tokenScopesColumn}, colRef{"account_tokens", tokenScopesColumn})
+	m.columns = append(m.columns, grantColumns...)
 	m.up = func(e migExec) error {
-		for _, table := range []string{"api_tokens", "account_tokens"} {
-			if e.columnExists(table, tokenScopesColumn) {
+		for _, c := range grantColumns {
+			if e.columnExists(c.table, c.name) {
 				continue
 			}
-			if _, err := e.exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + tokenScopesColumn + ` TEXT`); err != nil {
-				return fmt.Errorf("add %s.%s: %w", table, tokenScopesColumn, err)
+			if _, err := e.exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.name + ` TEXT`); err != nil {
+				return fmt.Errorf("add %s.%s: %w", c.table, c.name, err)
 			}
 		}
 		// The three values the column ever held. Only rows not yet carrying a grant are touched, so a re-run
@@ -65,10 +72,17 @@ func migration0034() migration {
 	return m
 }
 
-// verifyTokenScopesColumns checks what the declared names cannot say: both columns are TEXT and nullable.
-// A NOT NULL column would refuse every credential written by a path that names no grant.
-func verifyTokenScopesColumns(e migExec) error {
-	for _, table := range []string{"api_tokens", "account_tokens"} {
+// grantColumns is every column step 0034 adds. All are nullable TEXT.
+var grantColumns = []colRef{
+	{"api_tokens", tokenScopesColumn}, {"account_tokens", tokenScopesColumn},
+	{"account_tokens", tokenSurfacesColumn}, {"user_groups", apiAccessColumn},
+}
+
+// verifyGrantColumns checks what the declared names cannot say: every column is TEXT and nullable. A NOT
+// NULL column would refuse every credential or OU written by a path that names no value.
+func verifyGrantColumns(e migExec) error {
+	for _, c := range grantColumns {
+		table, column := c.table, c.name
 		query := `SELECT UPPER(type),"notnull" FROM pragma_table_info('` + table + `') WHERE name=?`
 		if e.s.driver == "postgres" {
 			query = `SELECT UPPER(data_type),CASE WHEN is_nullable='NO' THEN 1 ELSE 0 END FROM information_schema.columns
@@ -76,14 +90,14 @@ func verifyTokenScopesColumns(e migExec) error {
 		}
 		var typ string
 		var required int
-		if err := e.queryRow(query, tokenScopesColumn).Scan(&typ, &required); err != nil {
-			return fmt.Errorf("%s.%s is missing: %w", table, tokenScopesColumn, err)
+		if err := e.queryRow(query, column).Scan(&typ, &required); err != nil {
+			return fmt.Errorf("%s.%s is missing: %w", table, column, err)
 		}
 		if typ != "TEXT" {
-			return fmt.Errorf("%s.%s is %s, want TEXT", table, tokenScopesColumn, typ)
+			return fmt.Errorf("%s.%s is %s, want TEXT", table, column, typ)
 		}
 		if required != 0 {
-			return fmt.Errorf("%s.%s must be nullable: NULL means no grant is stored", table, tokenScopesColumn)
+			return fmt.Errorf("%s.%s must be nullable: NULL is a meaning of its own", table, column)
 		}
 	}
 	return nil

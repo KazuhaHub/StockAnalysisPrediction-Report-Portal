@@ -48,7 +48,7 @@ func (e *mcpEnv) machineToken(scopes ...string) string {
 // mintScoped creates a personal token holding exactly the given scopes.
 func (e *mcpEnv) mintScoped(user string, scopes ...string) (string, *httptest.ResponseRecorder) {
 	e.t.Helper()
-	body, _ := json.Marshal(map[string]any{"name": "scoped", "days": 5, "scopes": scopes})
+	body, _ := json.Marshal(map[string]any{"name": "scoped", "days": 5, "scopes": scopes, "surfaces": []string{"mcp", "api"}})
 	w := e.create(user, string(body))
 	if w.Code != http.StatusOK {
 		return "", w
@@ -493,7 +493,7 @@ func TestTokenGrantsStepShapeAndFailClosedForOlderCode(t *testing.T) {
 	if !m.restore.olderDumpOK || m.restore.needsDataUpgrade || m.restore.upgradeOnRestore {
 		t.Fatalf("step = %+v: an older dump must restore, and nothing more", m.restore)
 	}
-	want := []colRef{{"api_tokens", "scopes"}, {"account_tokens", "scopes"}}
+	want := []colRef{{"api_tokens", "scopes"}, {"account_tokens", "scopes"}, {"account_tokens", "surfaces"}, {"user_groups", "api_access"}}
 	if !slices.Equal(m.columns, want) || len(m.tables) != 0 || len(m.indices) != 0 {
 		t.Fatalf("declared = %+v %v %v", m.columns, m.tables, m.indices)
 	}
@@ -543,6 +543,8 @@ func TestTokenGrantsBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	dump := withoutSections(t, dumpOf(t, src), nil, []string{"0034"})
 	dump = withoutColumn(t, dump, "api_tokens", "scopes")
 	dump = withoutColumn(t, dump, "account_tokens", "scopes")
+	dump = withoutColumn(t, dump, "account_tokens", "surfaces")
+	dump = withoutColumn(t, dump, "user_groups", "api_access")
 	if bytes.Contains(dump, []byte(`"0034"`)) {
 		t.Fatal("fixture still describes step 0034")
 	}
@@ -550,7 +552,8 @@ func TestTokenGrantsBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	if _, err := dst.restoreFrom(bytes.NewReader(dump), true); err != nil {
 		t.Fatalf("an older dump must restore: %v", err)
 	}
-	if !recorded(dst, "0034") || !dst.columnExists("api_tokens", "scopes") || !dst.columnExists("account_tokens", "scopes") {
+	if !recorded(dst, "0034") || !dst.columnExists("api_tokens", "scopes") || !dst.columnExists("account_tokens", "scopes") ||
+		!dst.columnExists("account_tokens", "surfaces") || !dst.columnExists("user_groups", "api_access") {
 		t.Fatal("the restored database lost the step's product")
 	}
 	// The rows the dump had carry no grant, and are read through the legacy table: the same answer the
