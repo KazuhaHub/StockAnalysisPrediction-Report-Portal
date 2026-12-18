@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -34,7 +33,7 @@ func (s *Server) notificationPublisher(r *http.Request) (string, bool) {
 		if entry, ok := s.appTok.publisher(token, time.Now()); ok {
 			app, installed := s.st.GetApp(entry.appID)
 			user := s.st.GetUser(entry.username)
-			if !installed || !slices.Contains(app.Scopes, "notify") || user == nil || !user.Active || !user.IsAdmin() || s.accountExpired(user) || user.SessionRev != entry.sessionRev || user.CreatedAt != entry.accountCreated {
+			if !installed || !grantOfNames(app.Scopes).Has(scopeNotificationsPub) || user == nil || !user.Active || !user.IsAdmin() || s.accountExpired(user) || user.SessionRev != entry.sessionRev || user.CreatedAt != entry.accountCreated {
 				return "", false
 			}
 			return "app." + app.ID, true
@@ -45,7 +44,7 @@ func (s *Server) notificationPublisher(r *http.Request) (string, bool) {
 		return "", false
 	}
 	name, ok := notificationServiceScope(scope)
-	if !ok || !s.st.TokenValid(token, scope) {
+	if !ok || !s.st.TokenValid(token, "") {
 		return "", false
 	}
 	return "service." + name, true
@@ -59,7 +58,7 @@ func (s *Server) notificationEvents() []string {
 		}
 	}
 	for _, app := range s.st.ListApps() {
-		if slices.Contains(app.Scopes, "notify") {
+		if grantOfNames(app.Scopes).Has(scopeNotificationsPub) {
 			events = append(events, "extension.app."+app.ID+".notice")
 		}
 	}

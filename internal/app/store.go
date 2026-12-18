@@ -1720,9 +1720,13 @@ func scanNewRow(rows *sql.Rows) Rep {
 }
 
 // ApiToken is a single API token (multiple coexist, with note/scope/validity period).
+//
+// Scope is the legacy single-name column (all, ingest, query, notify:<service>, or "custom" for a token
+// created under the grant model); Scopes is the grant itself (ADR 0054), the canonical resource:level list.
 type ApiToken struct {
 	ID                                              int64
 	Prefix, Name, Scope, Created, Expires, LastUsed string
+	Scopes                                          []string
 }
 
 func tokenDigest(token string) string {
@@ -1737,17 +1741,37 @@ func tokenPrefix(token string) string {
 	return token[:8]
 }
 
+// CreateToken stores a machine token under one of the legacy single names (all, ingest, query) or a
+// notification service scope (notify:<service>). It is the compatibility form of CreateMachineToken: the
+// name is mapped to a grant by the table of ADR 0054 section 5.
 func (s *Store) CreateToken(token, name, scope, expires string) error {
 	if scope == "" {
 		scope = "all"
 	}
-	_, err := s.exec(`INSERT INTO api_tokens(token_hash,token_prefix,name,scope,created_at,expires_at) VALUES(?,?,?,?,?,?)`,
-		tokenDigest(token), tokenPrefix(token), name, scope, nowStr(), expires)
+	if strings.HasPrefix(scope, "notify:") {
+		// A publisher identity, not a grant of the machine API: its name is read from scope.
+		_, err := s.exec(`INSERT INTO api_tokens(token_hash,token_prefix,name,scope,scopes,created_at,expires_at) VALUES(?,?,?,?,?,?,?)`,
+			tokenDigest(token), tokenPrefix(token), name, scope, "", nowStr(), expires)
+		return err
+	}
+	g, ok := legacyMachineGrant(scope)
+	if !ok {
+		return fmt.Errorf("unknown token scope %q", scope)
+	}
+	return s.CreateMachineToken(token, name, g, expires)
+}
+
+// CreateMachineToken stores a machine token with the grant an administrator chose. scope is written as
+// "custom" (scopeCustom): an older binary restored over this database does not map that value to anything,
+// so it refuses the token instead of guessing what it may do.
+func (s *Store) CreateMachineToken(token, name string, grant scopeGrant, expires string) error {
+	_, err := s.exec(`INSERT INTO api_tokens(token_hash,token_prefix,name,scope,scopes,created_at,expires_at) VALUES(?,?,?,?,?,?,?)`,
+		tokenDigest(token), tokenPrefix(token), name, scopeCustom, grant.String(), nowStr(), expires)
 	return err
 }
 
 func (s *Store) ListTokens() []ApiToken {
-	rows, err := s.query(`SELECT id,COALESCE(NULLIF(token_prefix,''),SUBSTR(COALESCE(token,''),1,8)),name,scope,created_at,expires_at,last_used_at FROM api_tokens ORDER BY id DESC`)
+	rows, err := s.query(`SELECT id,COALESCE(NULLIF(token_prefix,''),SUBSTR(COALESCE(token,''),1,8)),name,scope,scopes,created_at,expires_at,last_used_at FROM api_tokens ORDER BY id DESC`)
 	if err != nil {
 		return nil
 	}
@@ -1755,10 +1779,15 @@ func (s *Store) ListTokens() []ApiToken {
 	var out []ApiToken
 	for rows.Next() {
 		var t ApiToken
-		var name, scope, created, expires, last sql.NullString
+		var name, scope, scopes, created, expires, last sql.NullString
 		var prefix sql.NullString
-		rows.Scan(&t.ID, &prefix, &name, &scope, &created, &expires, &last)
+		rows.Scan(&t.ID, &prefix, &name, &scope, &scopes, &created, &expires, &last)
 		t.Prefix, t.Name, t.Scope, t.Created, t.Expires, t.LastUsed = prefix.String, name.String, scope.String, created.String, expires.String, last.String
+		var stored *string
+		if scopes.Valid {
+			stored = &scopes.String
+		}
+		t.Scopes = machineGrantOf(scope.String, stored).List()
 		out = append(out, t)
 	}
 	return out
@@ -1771,32 +1800,57 @@ func (s *Store) DeleteToken(id int64) error {
 
 const tokenLastUsedWriteInterval = time.Minute
 
-// TokenValid validates a token: exists, not expired, scope matches (all or equal to need).
-// Successful requests refresh last_used_at at most once per minute. This preserves useful
-// activity data without turning every authenticated read into a database write.
-func (s *Store) TokenValid(token, need string) bool {
+// MachineToken is a live machine token as the request path sees it.
+type MachineToken struct {
+	ID    int64
+	Name  string
+	Grant scopeGrant
+}
+
+// MachineTokenFor resolves a presented machine token: it exists and has not expired. Successful requests
+// refresh last_used_at at most once per minute, which keeps useful activity data without turning every
+// authenticated read into a database write.
+func (s *Store) MachineTokenFor(token string) (*MachineToken, bool) {
 	if token == "" {
-		return false
+		return nil, false
 	}
-	var scope, expires, lastUsed sql.NullString
+	var id int64
+	var name, scope, scopes, expires, lastUsed sql.NullString
 	digest := tokenDigest(token)
-	err := s.queryRow("SELECT scope,expires_at,last_used_at FROM api_tokens WHERE token_hash=? OR token=?", digest, token).Scan(&scope, &expires, &lastUsed)
+	err := s.queryRow("SELECT id,name,scope,scopes,expires_at,last_used_at FROM api_tokens WHERE token_hash=? OR token=?", digest, token).
+		Scan(&id, &name, &scope, &scopes, &expires, &lastUsed)
 	if err != nil {
-		return false
+		return nil, false
 	}
 	now := time.Now()
 	nowText := now.Format("2006-01-02 15:04:05")
 	if expires.String != "" && expires.String < nowText {
-		return false // expired
-	}
-	if need != "" && scope.String != "all" && scope.String != need {
-		return false // scope does not cover this operation
+		return nil, false // expired
 	}
 	last, parseErr := time.ParseInLocation("2006-01-02 15:04:05", lastUsed.String, time.Local)
 	if !lastUsed.Valid || lastUsed.String == "" || parseErr != nil || now.Sub(last) >= tokenLastUsedWriteInterval {
 		_, _ = s.exec("UPDATE api_tokens SET last_used_at=? WHERE token_hash=? OR token=?", nowText, digest, token)
 	}
-	return true
+	var stored *string
+	if scopes.Valid {
+		stored = &scopes.String
+	}
+	return &MachineToken{ID: id, Name: name.String, Grant: machineGrantOf(scope.String, stored)}, true
+}
+
+// TokenValid validates a machine token: it exists, has not expired, and its grant covers need. need is a
+// registered scope, one of the older names (query, ingest, all) which stand for a set, or empty to ask only
+// whether the token is live. A need the registry does not know is never covered.
+func (s *Store) TokenValid(token, need string) bool {
+	t, ok := s.MachineTokenFor(token)
+	if !ok {
+		return false
+	}
+	if need == "" {
+		return true
+	}
+	want, known := needGrant(need)
+	return known && t.Grant.covers(want)
 }
 
 // Manifest builds a "what reports exist" listing for a given symbol (so Dify can probe before fetching): total count, each date (with categories), and all categories/subtypes.

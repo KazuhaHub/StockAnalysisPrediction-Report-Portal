@@ -5,13 +5,19 @@ import (
 	"time"
 )
 
-// appTokenScopes is the set of API scopes the iframe bridge may grant an app.
-// Phase 2 (docs/adr/0003-downloadable-apps.md) adds the write scope `ingest`
-// alongside read-only `query`; notification publication adds the bound `notify`
-// capability. An admin approves the app's declared scopes at
-// install (the install-time permission prompt). The catch-all `all` scope is
-// deliberately absent — no app receives a catch-all permission.
-var appTokenScopes = map[string]bool{"query": true, "ingest": true, "notify": true, "extension.read": true, "extension.manage": true}
+// appTokenScope reports whether the name is one the iframe bridge may grant an app: a scope the registry
+// lets an app hold (ADR 0054) or one of the names manifests used before it, which stand for a set
+// (scopeAliases). Phase 2 (docs/adr/0003-downloadable-apps.md) added the write scope `ingest` alongside
+// read-only `query`; notification publication added the bound `notify` capability. An admin approves the
+// app's declared scopes at install (the install-time permission prompt). The catch-all `all` scope is
+// deliberately absent: no app receives a catch-all permission.
+func appTokenScope(name string) bool {
+	if _, ok := scopeAliases[name]; ok {
+		return true
+	}
+	res, level, ok := splitScope(name)
+	return ok && res.Max[credApp] >= level
+}
 
 // grantableScopes filters an app's requested scopes down to the ones this phase
 // permits (deduplicated). An app that declares only unsupported scopes gets none.
@@ -19,7 +25,7 @@ func grantableScopes(req []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, s := range req {
-		if appTokenScopes[s] && !seen[s] {
+		if appTokenScope(s) && !seen[s] {
 			seen[s] = true
 			out = append(out, s)
 		}
@@ -28,11 +34,17 @@ func grantableScopes(req []string) []string {
 }
 
 // dropScope returns scopes with drop removed (order preserved), used to downgrade a minted app
-// token to read-only when the caller lacks the privilege for a write scope.
+// token to read-only when the caller lacks the privilege for a write scope. drop may be an old name: the
+// scopes that name stands for go with it, so an app that declared them under the new names is held to the
+// same rule.
 func dropScope(scopes []string, drop string) []string {
+	gone := map[string]bool{drop: true}
+	for _, s := range scopeAliases[drop] {
+		gone[s] = true
+	}
 	out := scopes[:0:0]
 	for _, s := range scopes {
-		if s != drop {
+		if !gone[s] {
 			out = append(out, s)
 		}
 	}
@@ -51,7 +63,7 @@ type appTokens struct {
 }
 
 type appTokenEntry struct {
-	scopes                 map[string]bool
+	grant                  scopeGrant
 	expires                time.Time
 	appID                  string
 	username               string
@@ -81,7 +93,7 @@ func (a *appTokens) publisher(token string, now time.Time) (appTokenEntry, bool)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	entry, ok := a.m[token]
-	return entry, ok && now.Before(entry.expires) && entry.scopes["notify"] && entry.appID != "" && entry.username != ""
+	return entry, ok && now.Before(entry.expires) && entry.grant.Has(scopeNotificationsPub) && entry.appID != "" && entry.username != ""
 }
 
 func newAppTokens(ttl time.Duration) *appTokens {
@@ -92,21 +104,18 @@ func newAppTokens(ttl time.Duration) *appTokens {
 // injected so tests are deterministic; callers pass time.Now().
 func (a *appTokens) mint(scopes []string, now time.Time) string {
 	tok := randToken()
-	set := make(map[string]bool, len(scopes))
-	for _, s := range scopes {
-		set[s] = true
-	}
+	grant := grantOfNames(scopes)
 	a.mu.Lock()
 	a.pruneLocked(now)
-	a.m[tok] = appTokenEntry{scopes: set, expires: now.Add(a.ttl)}
+	a.m[tok] = appTokenEntry{grant: grant, expires: now.Add(a.ttl)}
 	a.mu.Unlock()
 	return tok
 }
 
-// valid reports whether tok is live and covers the needed scope at time now.
-func (a *appTokens) valid(tok, need string, now time.Time) bool {
+// live returns the entry of a token that exists and has not expired; an expired one is dropped.
+func (a *appTokens) live(tok string, now time.Time) (appTokenEntry, bool) {
 	if tok == "" {
-		return false
+		return appTokenEntry{}, false
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -115,9 +124,23 @@ func (a *appTokens) valid(tok, need string, now time.Time) bool {
 		if ok {
 			delete(a.m, tok)
 		}
+		return appTokenEntry{}, false
+	}
+	return e, true
+}
+
+// valid reports whether tok is live and covers the needed scope at time now. need is a registered scope or
+// one of the names manifests used before the registry; an unknown one is never covered.
+func (a *appTokens) valid(tok, need string, now time.Time) bool {
+	e, ok := a.live(tok, now)
+	if !ok {
 		return false
 	}
-	return need == "" || e.scopes[need]
+	if need == "" {
+		return true
+	}
+	want, known := needGrant(need)
+	return known && e.grant.covers(want)
 }
 
 func (a *appTokens) pruneLocked(now time.Time) {

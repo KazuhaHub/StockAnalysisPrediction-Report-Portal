@@ -190,7 +190,7 @@ func (s *Store) CreateOAuthGrant(t AccountToken, accessHash, refreshHash, refres
 		if n >= max {
 			return errMCPTokenCap
 		}
-		args := []any{t.Username, t.Name, t.Kind, accessHash, t.Prefix, t.Level, t.ClientID, t.CreatedAt, t.ExpiresAt}
+		args := []any{t.Username, t.Name, t.Kind, accessHash, t.Prefix, t.Level, t.ClientID, t.CreatedAt, t.ExpiresAt, scopesColumn(t.Scopes)}
 		if s.driver == "postgres" {
 			if err := e.queryRow(insertAccountTokenSQL+" RETURNING id", args...).Scan(&id); err != nil {
 				return err
@@ -234,10 +234,10 @@ func (s *Store) OAuthRefreshByHash(hash string) (*OAuthRefresh, error) {
 	g := &r.Grant
 	err := s.queryRow(`SELECT r.id,r.account_token_id,r.expires_at,COALESCE(r.rotated_at,''),
 		a.id,a.username,a.name,a.kind,a.token_prefix,a.level,COALESCE(a.client_id,''),a.created_at,a.expires_at,
-		COALESCE(a.last_used_at,''),COALESCE(a.last_used_ip,''),COALESCE(a.revoked_at,''),COALESCE(a.revoked_by,'')
+		COALESCE(a.last_used_at,''),COALESCE(a.last_used_ip,''),COALESCE(a.revoked_at,''),COALESCE(a.revoked_by,''),COALESCE(a.scopes,'')
 		FROM oauth_refresh_tokens r JOIN account_tokens a ON a.id=r.account_token_id WHERE r.token_hash=?`, hash).
 		Scan(&r.ID, &r.GrantID, &r.ExpiresAt, &r.RotatedAt, &g.ID, &g.Username, &g.Name, &g.Kind, &g.Prefix, &g.Level, &g.ClientID,
-			&g.CreatedAt, &g.ExpiresAt, &g.LastUsedAt, &g.LastUsedIP, &g.RevokedAt, &g.RevokedBy)
+			&g.CreatedAt, &g.ExpiresAt, &g.LastUsedAt, &g.LastUsedIP, &g.RevokedAt, &g.RevokedBy, &g.Scopes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

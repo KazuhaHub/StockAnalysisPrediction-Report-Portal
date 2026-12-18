@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"path"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 )
@@ -192,7 +191,7 @@ func (s *Server) apiAppToken(w http.ResponseWriter, r *http.Request, user string
 		scopes = dropScope(scopes, "query")
 	}
 	token := s.appTok.mintForApp(scopes, time.Now(), app.ID, s.st.GetUser(user))
-	if slices.Contains(scopes, "extension.read") || slices.Contains(scopes, "extension.manage") {
+	if grantOfNames(scopes).Has(scopeExtensionsRead) {
 		generation, err := notificationAccountGeneration(s.st.poolExec(), user)
 		if err != nil {
 			jsonError(w, 503, "extension identity unavailable")

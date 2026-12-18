@@ -15,7 +15,7 @@ func TestMCPStepDeclaresExactlyTheApprovedShape(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	steps := st.migrations()
-	if prev := steps[len(steps)-7]; prev.id != "0027" {
+	if prev := steps[len(steps)-8]; prev.id != "0027" {
 		t.Fatalf("the MCP step must precede the share passcode step in the list, got %s", prev.id)
 	}
 	m := migration0027()
@@ -85,6 +85,9 @@ func windBackBeforeMCPStep(t *testing.T, st *Store) {
 		`ALTER TABLE user_groups DROP COLUMN mcp_access`,
 		`ALTER TABLE user_groups DROP COLUMN mcp_token_max_days`,
 		`DELETE FROM meta WHERE k='` + migrationLedgerKey("0027") + `'`,
+		// Step 0034 adds a column to the table that was just dropped, so a database from before 0027 cannot
+		// have it recorded either.
+		`DELETE FROM meta WHERE k='` + migrationLedgerKey("0034") + `'`,
 	} {
 		mustExec(t, st, q)
 	}
@@ -170,7 +173,7 @@ func TestMCPStepAppliesOnAFreshStore(t *testing.T) {
 func TestMCPBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
-	dump := withoutSections(t, dumpOf(t, src), []string{"account_tokens", "user_preferences"}, []string{"0027", "0028", "0029", "0030", "0031", "0032", "0033"})
+	dump := withoutSections(t, dumpOf(t, src), []string{"account_tokens", "user_preferences"}, []string{"0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034"})
 	dump = withoutColumn(t, dump, "shares", "passcode_sealed")
 	dump = withoutColumn(t, dump, "user_groups", "mcp_access")
 	dump = withoutColumn(t, dump, "user_groups", "mcp_token_max_days")
@@ -286,6 +289,9 @@ func TestPostgresMCPStepAppliesAndKeepsPolicyUntouched(t *testing.T) {
 		`ALTER TABLE user_groups DROP COLUMN IF EXISTS mcp_access`,
 		`ALTER TABLE user_groups DROP COLUMN IF EXISTS mcp_token_max_days`,
 		`DELETE FROM meta WHERE k='` + migrationLedgerKey("0027") + `'`,
+		// Step 0034 adds a column to the table that was just dropped, so a database from before 0027 cannot
+		// have it recorded either.
+		`DELETE FROM meta WHERE k='` + migrationLedgerKey("0034") + `'`,
 	} {
 		mustExec(t, st, q)
 	}
