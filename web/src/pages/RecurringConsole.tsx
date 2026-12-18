@@ -10,7 +10,9 @@ import type { BatchTarget, RecurringDetail, RecurringRun, RecurringTask, Recurri
 import LoadGate from '../components/LoadGate'
 import { useLoadFailure } from '../lib/useOnReconnect'
 import { settleOnAnswer } from '../lib/loadFailure'
+import type { ColumnsType } from 'antd/es/table'
 import CardTable from '../components/CardTable'
+import { useTableView } from '../components/TableView'
 import { notifyError } from '../lib/notify'
 
 // Recurring-tasks console (计划任务; docs/adr/0018-recurring-tasks.md). A first-party app card
@@ -119,10 +121,13 @@ export default function RecurringConsole() {
     return task.freq
   }
 
-  const columns = [
+  const columns: ColumnsType<RecurringTask> = [
     {
+      key: 'name',
       title: t('recurring.colName'),
       dataIndex: 'name',
+      width: 240,
+      minWidth: 160,
       render: (name: string, task: RecurringTask) => (
         <Space orientation="vertical" size={0}>
           <Typography.Text strong>{name}</Typography.Text>
@@ -132,10 +137,13 @@ export default function RecurringConsole() {
         </Space>
       ),
     },
-    { title: t('recurring.colCadence'), key: 'cadence', render: (_: unknown, task: RecurringTask) => cadenceLabel(task) },
+    { title: t('recurring.colCadence'), key: 'cadence', width: 180, minWidth: 120, render: (_: unknown, task: RecurringTask) => cadenceLabel(task) },
     {
+      key: 'priority',
       title: t('recurring.colPriority'),
       dataIndex: 'priority',
+      width: 110,
+      minWidth: 90,
       render: (p: string) => {
         if (p === 'idle') return <Tag>{t('recurring.priorityIdle')}</Tag>
         if (p === 'urgent') return <Tag color="red">{t('recurring.priorityUrgent')}</Tag>
@@ -144,19 +152,29 @@ export default function RecurringConsole() {
       },
     },
     {
+      key: 'next_run',
       title: t('recurring.colNext'),
       dataIndex: 'next_run',
+      width: 160,
+      minWidth: 130,
       render: (v: string, task: RecurringTask) => (task.enabled ? v || '—' : <Typography.Text type="secondary">{t('recurring.paused')}</Typography.Text>),
     },
-    { title: t('recurring.colLastFired'), dataIndex: 'last_fired', render: (v: string) => v || <Typography.Text type="secondary">{t('recurring.never')}</Typography.Text> },
+    { key: 'last_fired', title: t('recurring.colLastFired'), dataIndex: 'last_fired', width: 160, minWidth: 130, render: (v: string) => v || <Typography.Text type="secondary">{t('recurring.never')}</Typography.Text> },
     {
+      key: 'enabled',
       title: t('recurring.colEnabled'),
       dataIndex: 'enabled',
+      width: 90,
+      minWidth: 72,
       render: (enabled: boolean, task: RecurringTask) => <Switch checked={enabled} onChange={(v) => toggle(task, v)} />,
     },
     {
       title: t('recurring.colActions'),
       key: 'actions',
+      width: 220,
+      minWidth: 220,
+      fixed: 'right',
+      align: 'right',
       render: (_: unknown, task: RecurringTask) => (
         <Space>
           <Button size="small" icon={<PlayCircleOutlined />} onClick={() => runNow(task)}>
@@ -169,6 +187,7 @@ export default function RecurringConsole() {
       ),
     },
   ]
+  const view = useTableView('recurring', columns, ['name', 'actions'])
 
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
@@ -189,17 +208,19 @@ export default function RecurringConsole() {
           <Typography.Text type="secondary">{t('recurring.intro')}</Typography.Text>
           {targetsLoaded && targets.length === 0 && <Typography.Text type="warning">{t('recurring.noTargets')}</Typography.Text>}
           <LoadGate loading={loading && !loaded} error={loaded ? undefined : loadErr} onRetry={load} minHeight={200} title={t('common.loadFailedContent')}>
-          <div style={{ overflowX: 'auto' }}>
-            <CardTable
-              rowKey="id"
-              size="small"
-              loading={loading}
-              pagination={false}
-              dataSource={tasks}
-              columns={columns}
-              locale={{ emptyText: t('recurring.empty') }}
-            />
-          </div>
+          <CardTable
+            rowKey="id"
+            size="small"
+            loading={loading}
+            pagination={false}
+            dataSource={tasks}
+            columns={view.columns}
+            components={view.components}
+            className={view.className}
+            tableLayout="fixed"
+            scroll={{ x: view.scroll.x }}
+            locale={{ emptyText: t('recurring.empty') }}
+          />
           </LoadGate>
         </Space>
       </Card>

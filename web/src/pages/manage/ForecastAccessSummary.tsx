@@ -5,7 +5,9 @@ import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
 import { useLoadFailure } from '../../lib/useOnReconnect'
 import type { ForecastAccessOverview, ForecastOUAccess, ForecastScope, UserGroupRow } from '../../api/types'
+import type { ColumnsType } from 'antd/es/table'
 import CardTable from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
 
 // Who may read the forecast record, per OU, as the SERVER resolved it (GET /api/admin/forecast/access).
 //
@@ -52,6 +54,51 @@ export default function ForecastAccessSummary() {
   const rows = useMemo(() => (state.kind === 'ready' ? state.overview.groups : []), [state])
   const nameOf = (id: number) => (state.kind === 'ready' ? state.names.get(id) : undefined) ?? `#${id}`
 
+  const cols: ColumnsType<ForecastOUAccess> = [
+          {
+            title: t('forecast.access.col_ou'),
+            key: 'ou',
+width: 220,
+minWidth: 140,
+            render: (_, r) => <Link to={`/manage/forecast?scope=ou&ou=${r.id}`}>{nameOf(r.id)}</Link>,
+          },
+          {
+            title: t('forecast.access.col_own'),
+            key: 'own',
+width: 140,
+minWidth: 100,
+            render: (_, r) =>
+              r.forecast_scope ? <Tag>{t(`forecast.scope.${r.forecast_scope}`)}</Tag> : <Typography.Text type="secondary">{t('forecast.access.inherited')}</Typography.Text>,
+          },
+          {
+            title: t('forecast.access.col_effective'),
+            key: 'effective',
+width: 180,
+minWidth: 120,
+            render: (_, r) => (
+              <>
+                <Tag color={TONE[r.forecast_scope_effective]}>{t(`forecast.scope.${r.forecast_scope_effective}`)}</Tag>
+                {r.external && <Tag color="volcano">{t('forecast.access.external')}</Tag>}
+              </>
+            ),
+          },
+          {
+            title: t('forecast.access.col_source'),
+            key: 'source',
+width: 200,
+minWidth: 120,
+            render: (_, r) => (r.forecast_scope_source ? nameOf(r.forecast_scope_source) : '—'),
+          },
+          {
+            title: t('forecast.access.col_accounts'),
+            key: 'accounts',
+width: 160,
+minWidth: 110,
+            render: (_, r) => `${r.counts.all} / ${r.counts.own} / ${r.counts.none}`,
+          },
+  ]
+  const view = useTableView('forecast-access', cols, ['ou'])
+
   const body = () => {
     switch (state.kind) {
       case 'loading':
@@ -75,40 +122,11 @@ export default function ForecastAccessSummary() {
               rowKey="id"
               dataSource={rows}
               pagination={{ pageSize: 10, hideOnSinglePage: true }}
-              scroll={{ x: 'max-content' }}
-              columns={[
-                {
-                  title: t('forecast.access.col_ou'),
-                  key: 'ou',
-                  render: (_, r) => <Link to={`/manage/forecast?scope=ou&ou=${r.id}`}>{nameOf(r.id)}</Link>,
-                },
-                {
-                  title: t('forecast.access.col_own'),
-                  key: 'own',
-                  render: (_, r) =>
-                    r.forecast_scope ? <Tag>{t(`forecast.scope.${r.forecast_scope}`)}</Tag> : <Typography.Text type="secondary">{t('forecast.access.inherited')}</Typography.Text>,
-                },
-                {
-                  title: t('forecast.access.col_effective'),
-                  key: 'effective',
-                  render: (_, r) => (
-                    <>
-                      <Tag color={TONE[r.forecast_scope_effective]}>{t(`forecast.scope.${r.forecast_scope_effective}`)}</Tag>
-                      {r.external && <Tag color="volcano">{t('forecast.access.external')}</Tag>}
-                    </>
-                  ),
-                },
-                {
-                  title: t('forecast.access.col_source'),
-                  key: 'source',
-                  render: (_, r) => (r.forecast_scope_source ? nameOf(r.forecast_scope_source) : '—'),
-                },
-                {
-                  title: t('forecast.access.col_accounts'),
-                  key: 'accounts',
-                  render: (_, r) => `${r.counts.all} / ${r.counts.own} / ${r.counts.none}`,
-                },
-              ]}
+              scroll={{ x: view.scroll.x }}
+              columns={view.columns}
+              components={view.components}
+              className={view.className}
+              tableLayout="fixed"
             />
           </div>
         )

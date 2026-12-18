@@ -77,6 +77,14 @@ When in doubt, look at how they solve it before inventing a pattern.
 - Every table is a `CardTable` (cards on phones, the antd table elsewhere). The one exception is
   the audit log, whose rows expand in place and which has its own phone card list; it should move
   onto `CardTable` rather than be copied.
+- A list table is on the shared table view: `useTableView('<name>', columns, required)` gives it
+  kept widths, the column menu and the pinned actions column. Every column has a `key`, a numeric
+  `width` and a `minWidth`; the actions column is `key: 'actions'`, `fixed: 'right'`; the table takes
+  `columns`, `components` and `className` from the view, with `tableLayout="fixed"` and
+  `scroll={{ x: view.scroll.x }}` (+ 32 for a selection or expand column), so its actions stay in
+  sight at any desktop width. `UsersPage` is the reference. Only a small fixed grid (a detail
+  readout in a drawer or card, a reference table, an editable grid with its own widths) stays a plain
+  `CardTable`, and it is named with its reason in `cardTableView.guard.test.ts`.
 - List columns are headlines: what the row is about. Identifiers and parameters go behind the
   row's full-record view.
 - Column visibility, width-fit and order live in the header: a ⋮ at the end of the header row and a

@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
 import type { AuditResp, AuditEntry } from '../../api/types'
 import CardTable from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
 import { auditDetail, headline } from '../../lib/auditDetail'
 import { auditTime } from '../../lib/auditTime'
 import { auditLogLink, auditQueryParams, type AuditRange, type AuditSource } from '../../lib/auditQuery'
@@ -85,28 +86,29 @@ export default function AccountAuditPanel({ account }: { account: string }) {
   const ouNames = data?.ou_names ?? {}
   const columns: ColumnsType<AuditEntry> = [
     {
-      title: t('audit.at'), key: 'at', width: 170,
+      title: t('audit.at'), key: 'at', width: 170, minWidth: 130,
       render: (_, r) => <Typography.Text style={{ fontSize: 12 }}>{auditTime(r.at, data?.timezone ?? '').text}</Typography.Text>,
     },
     {
-      title: t('audit.action'), key: 'action', width: 160,
+      title: t('audit.action'), key: 'action', width: 160, minWidth: 110,
       render: (_, r) => <Tag color={ACTION_COLOR[r.action]}>{t(`audit.a.${r.action}`, r.action)}</Tag>,
     },
     {
-      title: t('audit.actor'), key: 'actor', width: 150,
+      title: t('audit.actor'), key: 'actor', width: 150, minWidth: 100,
       render: (_, r) => <Typography.Text>{actorOf(r, t)}</Typography.Text>,
     },
     {
       // Without it a row where the account only ACTED reads like something done to it: the object says
       // whose record changed.
-      title: t('audit.target'), key: 'target', width: 150,
+      title: t('audit.target'), key: 'target', width: 150, minWidth: 100,
       render: (_, r) => <Typography.Text>{`${t(`audit.t.${r.target_type}`, r.target_type)} ${r.target_id}`.trim()}</Typography.Text>,
     },
     {
-      title: t('audit.detail'), key: 'detail',
+      title: t('audit.detail'), key: 'detail', width: 320, minWidth: 160,
       render: (_, r) => <DetailParts t={t} parts={headline(auditDetail(r.action, r.detail, t, { ouNames }))} />,
     },
   ]
+  const view = useTableView('account-audit', columns, ['at'])
 
   return (
     <Card
@@ -129,8 +131,11 @@ export default function AccountAuditPanel({ account }: { account: string }) {
           size="small"
           loading={loading}
           dataSource={data?.items ?? []}
-          columns={columns}
+          columns={view.columns}
+          components={view.components}
+          className={view.className}
           tableLayout="fixed"
+          scroll={{ x: view.scroll.x }}
           pagination={{ current: page, pageSize: PAGE, total: data?.total ?? 0, showSizeChanger: false, hideOnSinglePage: true, onChange: (p) => change({ page: p }, true) }}
         />
       </Space>

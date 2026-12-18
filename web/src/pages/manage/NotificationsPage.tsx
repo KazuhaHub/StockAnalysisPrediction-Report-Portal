@@ -10,6 +10,8 @@ import type { LoadOpts } from '../../lib/loadFailure'
 import LoadGate from '../../components/LoadGate'
 import useFormDraft from './useFormDraft'
 import CardTable from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
+import type { ColumnsType } from 'antd/es/table'
 import { notifyError } from '../../lib/notify'
 
 export default function NotificationsPage() {
@@ -114,6 +116,37 @@ export default function NotificationsPage() {
     })
   }
 
+  const channelCols: ColumnsType<NotificationChannel> = [
+    { key: 'label', title: t('notify.label'), dataIndex: 'label', width: 180, minWidth: 120 },
+    { key: 'adapter', title: t('notify.adapter'), width: 120, minWidth: 90, render: (_, c) => t(`notify.adapter.${c.adapter}`) },
+    { key: 'destination', title: t('notify.destination'), width: 220, minWidth: 130, render: (_, c) => c.adapter === 'email' ? c.recipients.join(', ') || t('notify.personalEmail') : c.url_host || '—' },
+    { key: 'status', title: t('notify.status'), width: 110, minWidth: 90, render: (_, c) => <Tag>{t(!c.enabled ? 'notify.disabled' : c.paused ? 'notify.paused' : 'notify.enabled')}</Tag> },
+    { key: 'actions', title: t('batch.col.actions'), width: 240, minWidth: 200, fixed: 'right', align: 'right', render: (_, c) => <Space wrap>
+      <Button size="small" onClick={() => openChannel(c)}>{t('common.edit')}</Button>
+      {c.adapter !== 'inbox' && <Button size="small" disabled={!c.enabled || busy} onClick={() => { setTestTo(''); setTestChannel(c) }}>{t('notify.test')}</Button>}
+      {(!c.id.startsWith('legacy:') || c.legacy_ref.startsWith('webhook:')) && <Confirm title={t('notify.deleteChannel')} onConfirm={() => run(() => notifications.deleteChannel(c.id, c.revision))} okText={t('notify.deleteChannelAction')} irreversible><Button size="small" danger disabled={busy}>{t('common.delete')}</Button></Confirm>}
+    </Space> },
+  ]
+  const channelView = useTableView('notify-channels', channelCols, ['label', 'actions'])
+  const ruleCols: ColumnsType<NotificationRoute> = [
+    { key: 'label', title: t('notify.label'), dataIndex: 'label', width: 180, minWidth: 120 },
+    { key: 'channel', title: t('notify.channels'), width: 160, minWidth: 110, render: (_, r) => channels.find(c => c.id === r.channel_id)?.label || r.channel_id },
+    { key: 'events', title: t('notify.events'), width: 220, minWidth: 130, render: (_, r) => r.events.split(',').map(kind => <Tag key={kind}>{eventLabel(kind)}</Tag>) },
+    { key: 'audience', title: t('notify.audience'), width: 130, minWidth: 90, render: (_, r) => t(`notify.mode.${r.recipient_mode}`) },
+    { key: 'status', title: t('notify.status'), width: 110, minWidth: 90, render: (_, r) => t(r.enabled ? 'notify.enabled' : 'notify.disabled') },
+    { key: 'actions', title: t('batch.col.actions'), width: 170, minWidth: 150, fixed: 'right', align: 'right', render: (_, r) => <Space><Button size="small" onClick={() => openRule(r)}>{t('common.edit')}</Button><Confirm title={t('notify.deleteRule')} onConfirm={() => run(() => notifications.deleteRoute(r.id, r.revision))} okText={t('notify.deleteRuleAction')}><Button size="small" danger disabled={busy}>{t('common.delete')}</Button></Confirm></Space> },
+  ]
+  const ruleView = useTableView('notify-rules', ruleCols, ['label', 'actions'])
+  const historyCols: ColumnsType<NotificationDelivery> = [
+    { key: 'occurredAt', title: t('notify.occurredAt'), dataIndex: 'occurred_at', width: 200, minWidth: 140 },
+    { key: 'event', title: t('notify.events'), width: 170, minWidth: 110, render: (_, d) => eventLabel(d.event_type) },
+    { key: 'channel', title: t('notify.channels'), width: 160, minWidth: 110, render: (_, d) => channels.find(c => c.id === d.channel_id)?.label || d.channel_id },
+    { key: 'status', title: t('notify.status'), width: 120, minWidth: 90, render: (_, d) => <Tag>{stateLabel(d.state)}</Tag> },
+    { key: 'attempts', title: t('notify.attempts'), dataIndex: 'attempts', width: 100, minWidth: 70 },
+    { key: 'actions', title: t('batch.col.actions'), width: 110, minWidth: 90, fixed: 'right', align: 'right', render: (_, d) => <Button size="small" disabled={busy} onClick={() => showDetail(d.id)}>{t('notify.details')}</Button> },
+  ]
+  const historyView = useTableView('notify-history', historyCols, ['occurredAt', 'actions'])
+
   return <LoadGate loading={!data} error={error} onRetry={load}>
     <Space orientation="vertical" size="large" style={{ width: '100%' }}>
       <Space wrap><Typography.Title level={3} style={{ margin: 0 }}>{t('notify.title')}</Typography.Title><Button onClick={() => run(load)} loading={busy}>{t('common.refresh')}</Button></Space>
@@ -125,42 +158,18 @@ export default function NotificationsPage() {
         { key: 'channels', label: t('notify.channels'), children: <Space orientation="vertical" style={{ width: '100%' }}>
           <Typography.Paragraph>{t('notify.channelHelp')}</Typography.Paragraph>
           <Button type="primary" onClick={() => openChannel(null)}>{t('notify.addChannel')}</Button>
-          <CardTable<NotificationChannel> rowKey="id" dataSource={channels} scroll={{ x: 850 }} columns={[
-            { title: t('notify.label'), dataIndex: 'label' },
-            { title: t('notify.adapter'), render: (_, c) => t(`notify.adapter.${c.adapter}`) },
-            { title: t('notify.destination'), render: (_, c) => c.adapter === 'email' ? c.recipients.join(', ') || t('notify.personalEmail') : c.url_host || '—' },
-            { title: t('notify.status'), render: (_, c) => <Tag>{t(!c.enabled ? 'notify.disabled' : c.paused ? 'notify.paused' : 'notify.enabled')}</Tag> },
-            { title: t('batch.col.actions'), render: (_, c) => <Space wrap>
-              <Button size="small" onClick={() => openChannel(c)}>{t('common.edit')}</Button>
-              {c.adapter !== 'inbox' && <Button size="small" disabled={!c.enabled || busy} onClick={() => { setTestTo(''); setTestChannel(c) }}>{t('notify.test')}</Button>}
-              {(!c.id.startsWith('legacy:') || c.legacy_ref.startsWith('webhook:')) && <Confirm title={t('notify.deleteChannel')} onConfirm={() => run(() => notifications.deleteChannel(c.id, c.revision))} okText={t('notify.deleteChannelAction')} irreversible><Button size="small" danger disabled={busy}>{t('common.delete')}</Button></Confirm>}
-            </Space> },
-          ]} />
+          <CardTable<NotificationChannel> rowKey="id" dataSource={channels} columns={channelView.columns} components={channelView.components} className={channelView.className} tableLayout="fixed" scroll={{ x: channelView.scroll.x }} />
         </Space> },
         { key: 'rules', label: t('notify.rules'), children: <Space orientation="vertical" style={{ width: '100%' }}>
           <Alert type="info" showIcon title={t('notify.ruleHelp')} />
           <Button type="primary" onClick={() => openRule(null)}>{t('notify.addRule')}</Button>
-          <CardTable<NotificationRoute> rowKey="id" dataSource={rules} scroll={{ x: 750 }} columns={[
-            { title: t('notify.label'), dataIndex: 'label' },
-            { title: t('notify.channels'), render: (_, r) => channels.find(c => c.id === r.channel_id)?.label || r.channel_id },
-            { title: t('notify.events'), render: (_, r) => r.events.split(',').map(kind => <Tag key={kind}>{eventLabel(kind)}</Tag>) },
-            { title: t('notify.audience'), render: (_, r) => t(`notify.mode.${r.recipient_mode}`) },
-            { title: t('notify.status'), render: (_, r) => t(r.enabled ? 'notify.enabled' : 'notify.disabled') },
-            { title: t('batch.col.actions'), render: (_, r) => <Space><Button size="small" onClick={() => openRule(r)}>{t('common.edit')}</Button><Confirm title={t('notify.deleteRule')} onConfirm={() => run(() => notifications.deleteRoute(r.id, r.revision))} okText={t('notify.deleteRuleAction')}><Button size="small" danger disabled={busy}>{t('common.delete')}</Button></Confirm></Space> },
-          ]} />
+          <CardTable<NotificationRoute> rowKey="id" dataSource={rules} columns={ruleView.columns} components={ruleView.components} className={ruleView.className} tableLayout="fixed" scroll={{ x: ruleView.scroll.x }} />
         </Space> },
         { key: 'history', label: t('notify.history'), children: <Space orientation="vertical" style={{ width: '100%' }}>
           <Alert type="info" title={t('notify.acceptanceHelp')} />
           <Space><Select allowClear placeholder={t('notify.status')} value={state} onChange={setState} style={{ width: 180 }} options={['pending', 'leased', 'retry_wait', 'accepted', 'failed', 'uncertain', 'canceled', 'expired'].map(value => ({ value, label: stateLabel(value) }))} /><Button onClick={() => run(() => loadHistory())} disabled={busy}>{t('common.refresh')}</Button></Space>
           {historyError && <Alert type="error" title={historyError} />}
-          <CardTable<NotificationDelivery> rowKey="id" dataSource={history} loading={!historyLoaded && !historyError} pagination={false} scroll={{ x: 850 }} columns={[
-            { title: t('notify.occurredAt'), dataIndex: 'occurred_at' },
-            { title: t('notify.events'), render: (_, d) => eventLabel(d.event_type) },
-            { title: t('notify.channels'), render: (_, d) => channels.find(c => c.id === d.channel_id)?.label || d.channel_id },
-            { title: t('notify.status'), render: (_, d) => <Tag>{stateLabel(d.state)}</Tag> },
-            { title: t('notify.attempts'), dataIndex: 'attempts' },
-            { title: t('batch.col.actions'), render: (_, d) => <Button size="small" disabled={busy} onClick={() => showDetail(d.id)}>{t('notify.details')}</Button> },
-          ]} />
+          <CardTable<NotificationDelivery> rowKey="id" dataSource={history} loading={!historyLoaded && !historyError} pagination={false} columns={historyView.columns} components={historyView.components} className={historyView.className} tableLayout="fixed" scroll={{ x: historyView.scroll.x }} />
           {next && <Button onClick={() => run(() => loadHistory(true), false)} disabled={busy}>{t('notify.more')}</Button>}
         </Space> },
         { key: 'retention', label: t('notify.retention'), children: <Space orientation="vertical">

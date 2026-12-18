@@ -7,7 +7,9 @@ import timezone from 'dayjs/plugin/timezone'
 import { Link } from 'react-router'
 import { api, errText } from '../../api/client'
 import type { ForecastPopulation, ForecastPopulationCandidate } from '../../api/types'
+import type { ColumnsType } from 'antd/es/table'
 import CardTable from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
 import StatusTag from '../../components/StatusTag'
 
 dayjs.extend(utc)
@@ -81,18 +83,22 @@ export default function ForecastLedgerStart({
     }
   }
 
-  const candidateColumns = [
-    { title: t('forecast.population.col_id'), dataIndex: 'id', key: 'id', width: 80 },
-    { title: t('forecast.population.col_symbol'), dataIndex: 'symbol', key: 'symbol' },
-    { title: t('forecast.population.col_made_at'), dataIndex: 'made_at', key: 'made_at', render: (v: string) => dayjs(v).tz(SHANGHAI).format('YYYY-MM-DD HH:mm') },
-    { title: t('forecast.population.col_state'), dataIndex: 'state', key: 'state', render: (v: string) => <Tag>{v}</Tag> },
+  const candidateColumns: ColumnsType<ForecastPopulationCandidate> = [
+    { title: t('forecast.population.col_id'), dataIndex: 'id', key: 'id', width: 80, minWidth: 64 },
+    { title: t('forecast.population.col_symbol'), dataIndex: 'symbol', key: 'symbol', width: 110, minWidth: 80 },
+    { title: t('forecast.population.col_made_at'), dataIndex: 'made_at', key: 'made_at', width: 160, minWidth: 130, render: (v: string) => dayjs(v).tz(SHANGHAI).format('YYYY-MM-DD HH:mm') },
+    { title: t('forecast.population.col_state'), dataIndex: 'state', key: 'state', width: 110, minWidth: 80, render: (v: string) => <Tag>{v}</Tag> },
     {
       title: t('forecast.population.col_orphan'),
       dataIndex: 'orphan',
       key: 'orphan',
+      width: 110,
+      minWidth: 80,
       render: (v: boolean) => (v ? <StatusTag tone="warning">{t('forecast.population.orphan')}</StatusTag> : null),
     },
   ]
+
+  const view = useTableView('forecast-candidates', candidateColumns, ['id'])
 
   return (
     <Modal
@@ -165,7 +171,11 @@ export default function ForecastLedgerStart({
               rowKey="id"
               size="small"
               pagination={false}
-              columns={candidateColumns}
+              columns={view.columns}
+              components={view.components}
+              className={view.className}
+              tableLayout="fixed"
+              scroll={{ x: view.scroll.x }}
               dataSource={value.candidates}
               locale={{ emptyText: t('forecast.population.no_candidates') }}
             />
