@@ -89,6 +89,14 @@ Administration (`/api/admin/*`) never becomes a scope (ADR 0050).
   - `notify` → `notifications:write`
   - `extension.read` → `extensions:read`
   - `extension.manage` → `extensions:write`
+
+  Because write includes read, a manifest that declares `extension.manage` alone also holds
+  `extensions:read`. That is accepted: the manage scope is administrator-only, and an administrator who may
+  manage an extension may read it.
+
+  A restricted (external) account keeps the read scopes of an app it opens. The token names the account and
+  the bridge sends no cookie, so every read answers under that account's own scope; nothing outside its unit
+  is visible. Before this ADR the token carried no account, and those scopes were withheld instead.
 - **Browser session cookie on `/api/v1`.** Unchanged: the account's full non-administrative permissions.
 
 ### 3. Both credential kinds work on both surfaces
