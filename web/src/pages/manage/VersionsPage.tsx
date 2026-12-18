@@ -11,6 +11,8 @@ import SettingsSaveBar from './SettingsSaveBar'
 import { usePendingSettings } from './AdminDraftBoundary'
 import { PolicyPage } from './OUPolicyWorkspace'
 import CardTable from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
+import type { ColumnsType } from 'antd/es/table'
 import { notifyError } from '../../lib/notify'
 import { confirmLeave } from './useLeaveGuard'
 import { grantInheritance, type GrantOU } from './versionGrantTree'
@@ -118,6 +120,26 @@ function VersionRegistry() {
   const nameOf = (principal: string) => groupNames.get(principal) ?? userName(principal)
   const filtered = versions.filter((version) => [version.name, version.label].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
 
+  const cols: ColumnsType<VersionRow> = [
+    { key: 'name', title: t('versions.name'), width: 240, minWidth: 160, render: (_, version) => <Space orientation="vertical" size={2}>
+      <Space wrap size={4}><Typography.Text strong>{version.label || version.name}</Typography.Text>
+        {version.is_default && <Tag>{t('versions.default')}</Tag>}</Space>
+      <Typography.Text type="secondary" code>{version.name}</Typography.Text>
+    </Space> },
+    { key: 'visibility', title: t('versions.visibility'), dataIndex: 'visibility', width: 140, minWidth: 100, render: (value: VersionRow['visibility']) => t(VISIBILITY[value] ?? value) },
+    { key: 'grants', title: t('versions.grants'), width: 260, minWidth: 140, render: (_, version) => <Typography.Text type={version.grants.length ? undefined : 'secondary'}>
+      {version.grants.map(nameOf).join(', ') || t('versions.noGrants')}
+    </Typography.Text> },
+    { key: 'reports', title: t('versions.reportCount'), dataIndex: 'reports', width: 90, minWidth: 70 },
+    { key: 'actions', title: '', width: 100, minWidth: 84, fixed: 'right', align: 'right', render: (_, version) => <Space size={4}>
+      <Button size="small" icon={<EditOutlined />} aria-label={t('common.edit')} onClick={() => open(version)} />
+      {!version.is_default && <Confirm title={t('versions.deleteConfirm')} onConfirm={() => remove(version.name)} okText={t('versions.deleteAction')}>
+        <Button size="small" danger icon={<DeleteOutlined />} aria-label={t('common.delete')} />
+      </Confirm>}
+    </Space> },
+  ]
+  const view = useTableView('versions', cols, ['name', 'actions'])
+
   return (
     <LoadGate loading={loading && !loaded} error={!loaded ? loadErr : undefined} onRetry={load}>
       <div className="rp-admin-list-page">
@@ -128,26 +150,10 @@ function VersionRegistry() {
             value={query} onChange={(event) => setQuery(event.target.value)} style={{ maxWidth: 360 }} />
           <Button type="primary" icon={<PlusOutlined />} aria-label={t('versions.add')} onClick={() => open()}>{t('versions.add')}</Button>
         </div>
-        <CardTable<VersionRow> rowKey="name" dataSource={filtered} loading={loading} scroll={{ x: 700 }}
+        <CardTable<VersionRow> rowKey="name" dataSource={filtered} loading={loading} columns={view.columns} components={view.components}
+          className={view.className} tableLayout="fixed" scroll={{ x: view.scroll.x }}
           filtered={!!query.trim()} onClearFilters={() => setQuery('')}
-          pagination={{ pageSize: 12, hideOnSinglePage: true, showSizeChanger: false }} columns={[
-            { title: t('versions.name'), render: (_, version) => <Space orientation="vertical" size={2}>
-              <Space wrap size={4}><Typography.Text strong>{version.label || version.name}</Typography.Text>
-                {version.is_default && <Tag>{t('versions.default')}</Tag>}</Space>
-              <Typography.Text type="secondary" code>{version.name}</Typography.Text>
-            </Space> },
-            { title: t('versions.visibility'), dataIndex: 'visibility', render: (value: VersionRow['visibility']) => t(VISIBILITY[value] ?? value) },
-            { title: t('versions.grants'), render: (_, version) => <Typography.Text type={version.grants.length ? undefined : 'secondary'}>
-              {version.grants.map(nameOf).join(', ') || t('versions.noGrants')}
-            </Typography.Text> },
-            { title: t('versions.reportCount'), dataIndex: 'reports', width: 90 },
-            { title: '', width: 100, align: 'right', render: (_, version) => <Space size={4}>
-              <Button size="small" icon={<EditOutlined />} aria-label={t('common.edit')} onClick={() => open(version)} />
-              {!version.is_default && <Confirm title={t('versions.deleteConfirm')} onConfirm={() => remove(version.name)} okText={t('versions.deleteAction')}>
-                <Button size="small" danger icon={<DeleteOutlined />} aria-label={t('common.delete')} />
-              </Confirm>}
-            </Space> },
-          ]} />
+          pagination={{ pageSize: 12, hideOnSinglePage: true, showSizeChanger: false }} />
       </div>
       <Drawer open={draft !== null} title={t(adding ? 'versions.add' : 'versions.title')} onClose={close} size={560}
         className="rp-admin-editor-drawer" destroyOnHidden maskClosable={!saving} closable={!saving}

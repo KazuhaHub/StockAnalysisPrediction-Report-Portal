@@ -10,6 +10,8 @@ import type { TokenRow } from '../../api/types'
 import LoadGate from '../../components/LoadGate'
 import useFormDraft from './useFormDraft'
 import CardTable from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
+import type { ColumnsType } from 'antd/es/table'
 import { notifyError } from '../../lib/notify'
 
 const SCOPE_COLORS: Record<string, string> = { all: 'gold', ingest: 'blue', query: 'green' }
@@ -114,6 +116,46 @@ export default function TokensPage() {
     load({ quiet: true })
   }
 
+  const cols: ColumnsType<TokenRow> = [
+    { key: 'name', title: t('settings.tokenName'), dataIndex: 'name', width: 200, minWidth: 140, ellipsis: true, render: (n: string) => n || '—' },
+    {
+      key: 'prefix',
+      title: t('settings.tokenValue'),
+      dataIndex: 'prefix',
+      width: 130,
+      minWidth: 110,
+      render: (prefix: string) => (
+        <Typography.Text type="secondary" style={{ fontFamily: MONO }}>
+          {prefix}…
+        </Typography.Text>
+      ),
+    },
+    {
+      key: 'scope',
+      title: t('settings.tokenScope'),
+      dataIndex: 'scope',
+      width: 180,
+      minWidth: 120,
+      render: (s: string) => <Tag color={SCOPE_COLORS[s] || 'default'}>{s.startsWith('notify:') ? `${t('scope.notify')}: ${s.slice(7)}` : t(`scope.${s}`, s)}</Tag>,
+    },
+    { key: 'expires', title: t('settings.tokenExpires'), dataIndex: 'expires', width: 170, minWidth: 120, ellipsis: true, render: (e: string) => e || t('settings.tokenNeverExpires') },
+    { key: 'lastUsed', title: t('settings.tokenLastUsed'), dataIndex: 'lastUsed', width: 170, minWidth: 120, ellipsis: true, render: (e: string) => e || '—' },
+    {
+      key: 'actions',
+      title: '',
+      width: 64,
+      minWidth: 56,
+      fixed: 'right',
+      align: 'right',
+      render: (_, r) => (
+        <Confirm title={t('common.deleteConfirm')} onConfirm={() => remove(r.id)} okText={t('tokens.deleteAction')} irreversible>
+          <Button size="small" danger icon={<DeleteOutlined />} aria-label={t('common.delete')} />
+        </Confirm>
+      ),
+    },
+  ]
+  const view = useTableView('tokens', cols, ['name', 'actions'])
+
   return (
     <LoadGate loading={loading && !loaded} error={loaded ? undefined : loadErr} onRetry={load}>
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
@@ -140,37 +182,12 @@ export default function TokensPage() {
         onClearFilters={() => setSearch('')}
         dataSource={tokens.filter((token) => `${token.name} ${token.scope} ${t(`scope.${token.scope}`, token.scope)} ${token.prefix}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))}
         pagination={{ pageSize: 15, hideOnSinglePage: true, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }}
+        scroll={{ x: view.scroll.x + 32 }}
         rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]) }}
-        columns={[
-          { title: t('settings.tokenName'), dataIndex: 'name', render: (n: string) => n || '—' },
-          {
-            title: t('settings.tokenValue'),
-            dataIndex: 'prefix',
-            render: (prefix: string) => (
-              <Typography.Text type="secondary" style={{ fontFamily: MONO }}>
-                {prefix}…
-              </Typography.Text>
-            ),
-          },
-          {
-            title: t('settings.tokenScope'),
-            dataIndex: 'scope',
-            render: (s: string) => <Tag color={SCOPE_COLORS[s] || 'default'}>{s.startsWith('notify:') ? `${t('scope.notify')}: ${s.slice(7)}` : t(`scope.${s}`, s)}</Tag>,
-          },
-          { title: t('settings.tokenExpires'), dataIndex: 'expires', render: (e: string) => e || t('settings.tokenNeverExpires') },
-          { title: t('settings.tokenLastUsed'), dataIndex: 'lastUsed', render: (e: string) => e || '—' },
-          {
-            title: '',
-            width: 60,
-            align: 'right',
-            render: (_, r) => (
-              <Confirm title={t('common.deleteConfirm')} onConfirm={() => remove(r.id)} okText={t('tokens.deleteAction')} irreversible>
-                <Button size="small" danger icon={<DeleteOutlined />} aria-label={t('common.delete')} />
-              </Confirm>
-            ),
-          },
-        ]}
+        columns={view.columns}
+        components={view.components}
+        className={view.className}
+        tableLayout="fixed"
       />
 
       <Modal

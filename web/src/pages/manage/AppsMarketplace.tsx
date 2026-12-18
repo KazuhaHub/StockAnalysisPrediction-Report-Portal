@@ -5,6 +5,7 @@ import { AppstoreOutlined, BarsOutlined, OrderedListOutlined, PlusOutlined } fro
 import { Link, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import CardTable from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
 import { usePrefs } from '../../prefs'
 import AppReorderModal from './AppReorderModal'
 import PlatformLifecycleModal from './PlatformLifecycleModal'
@@ -104,6 +105,7 @@ export default function AppsMarketplace({ apps, reload, active = true }: { apps:
 
   const columns: ColumnsType<AdminApp> = [
     {
+      key: 'app', width: 280, minWidth: 180,
       title: t('appStore.col.app'),
       render: (_: unknown, a: AdminApp) => {
         const d = describe(a)
@@ -116,10 +118,12 @@ export default function AppsMarketplace({ apps, reload, active = true }: { apps:
         </Space>
       },
     },
-    { title: t('appStore.col.status'), render: (_: unknown, a: AdminApp) => { const { operation, onOpenOperation } = describe(a); return <Space orientation="vertical" size={2} align="start"><InstalledState app={a} /><InstalledUpdateTag app={a} /><InstalledOperation operation={operation} onOpenOperation={onOpenOperation} /></Space> } },
-    { title: t('appStore.col.access'), render: (_: unknown, a: AdminApp) => <ServiceStatus app={a} /> },
-    { title: '', align: 'right', render: (_: unknown, a: AdminApp) => { const { app, name: _name, description: _desc, publisher: _pub, ...controls } = describe(a); return <InstalledControls app={app} {...controls} /> } },
+    { key: 'status', width: 200, minWidth: 140, title: t('appStore.col.status'), render: (_: unknown, a: AdminApp) => { const { operation, onOpenOperation } = describe(a); return <Space orientation="vertical" size={2} align="start"><InstalledState app={a} /><InstalledUpdateTag app={a} /><InstalledOperation operation={operation} onOpenOperation={onOpenOperation} /></Space> } },
+    { key: 'access', width: 160, minWidth: 110, title: t('appStore.col.access'), render: (_: unknown, a: AdminApp) => <ServiceStatus app={a} /> },
+    { key: 'actions', title: '', fixed: 'right', align: 'right', width: 260, minWidth: 180, render: (_: unknown, a: AdminApp) => { const { app, name: _name, description: _desc, publisher: _pub, ...controls } = describe(a); return <InstalledControls app={app} {...controls} /> } },
   ]
+
+  const tableView = useTableView<AdminApp>('apps', columns, ['app', 'actions'])
 
   return <Space orientation="vertical" size={16} style={{ width: '100%' }}>
     <div className="rp-app-toolbar">
@@ -141,7 +145,7 @@ export default function AppsMarketplace({ apps, reload, active = true }: { apps:
         ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={search.trim() ? t('appStore.noMatches') : t('apps.empty')} />
         : view === 'cards'
           ? <div className="rp-app-grid">{shown.map(a => <InstalledCard key={a.key} {...describe(a)} />)}</div>
-          : <CardTable<AdminApp> className="rp-app-list" rowKey="key" dataSource={shown} columns={columns} pagination={false} size="small" filtered={!!search.trim()} onClearFilters={() => setSearch('')} />}
+          : <CardTable<AdminApp> className={`${tableView.className} rp-app-list`} rowKey="key" dataSource={shown} columns={tableView.columns} components={tableView.components} tableLayout="fixed" scroll={{ x: tableView.scroll.x }} pagination={false} size="small" filtered={!!search.trim()} onClearFilters={() => setSearch('')} />}
     </section>
 
     <PlatformLifecycleModal lifecycle={lifecycle} />
