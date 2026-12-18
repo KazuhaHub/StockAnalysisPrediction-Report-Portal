@@ -165,16 +165,21 @@ No new table. The unit's `mcp_access` column keeps its name; only its label chan
 
 ## Administration
 
-- **Machine tokens** (Settings → API tokens): the scope dropdown becomes a resource × level grid
-  (none / read / write), with three presets: "Dify ingest" (today's `ingest`), "Read only" (today's
-  `query`) and "Everything". Scopes a machine token cannot hold are not offered.
+- **Machine tokens** (Settings → API tokens): creating and editing are pages of their own
+  (`/manage/tokens/new`, `/manage/tokens/:id/edit`), laid out after Cloudflare's "Create API Token": a template
+  step (three presets, "Notification publisher" and "Custom token"), a configure step, a review in words and, on
+  create, the secret shown once with a ready-made test command. The permissions are a list of lines, each a
+  resource and a level; a resource appears once. The presets, the resources a machine token can hold and the
+  levels each offers come from `GET /api/scopes`, and a choice that is off says why. The three presets are "Dify
+  ingest" (today's `ingest`), "Read only" (today's `query`) and "Everything". Regenerating a key stays an action
+  on the list.
 - **Editing a machine token:** `PATCH /api/admin/tokens/{id}` takes any of `name`, `scopes` and `expires`;
   an absent field is unchanged and `expires: ""` means never. `scopes` is validated as on create. A
   notification publisher token (`notify:<name>`) is an identity, not a grant, so only its name and expiry
   change (400 `notify_grant_fixed` otherwise). `expires` is empty or `YYYY-MM-DD` (end of that day) or
   `YYYY-MM-DD HH:MM:SS`, on create as well as edit; anything else is 400 `invalid_expires`, because expiry is
   compared as text and a value in another shape could outlive every real time. A stored expiry that is not a
-  time counts as expired. The dialog sends `scopes` only when the grid changed or, for a legacy write-only
+  time counts as expired. The edit page sends `scopes` only when the permissions changed or, for a legacy write-only
   token, when the administrator ticks the box that grants the access shown, and sends `expires` only when it
   changed. Audited as `token.update`, with the token id as the target on every token action.
 - **Regenerating a key:** `POST /api/admin/tokens/{id}/rotate` issues a new secret, shown once, and the old
