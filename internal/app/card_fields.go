@@ -236,6 +236,57 @@ func (s *Server) groupValues(v cardView, groups []Group) map[string]map[string]h
 	return out
 }
 
+// symbolCardsMax is how many omnibox suggestions carry their card's values. The omnibox asks for
+// this many suggestions; a caller asking for more gets the rest listed without values.
+const symbolCardsMax = 10
+
+// attachSymbolCards gives the omnibox's first suggestions what their home cards show (ADR 0052):
+// the layout this reader sees, once, and per suggestion its market, for the quote batch, and the
+// values of its card. A card's members are its code's newest report date, read for every
+// suggestion in one query, and its values resolve exactly as the home feed's do. One difference:
+// plumbing types are dropped before the newest date is picked, so a code whose newest date holds
+// only plumbing reports (which the feed shows no card for) shows its previous date's values.
+func (s *Server) attachSymbolCards(r *http.Request, user string, symbols []map[string]any, out map[string]any) {
+	ctx := r.Context()
+	scope := s.viewerScopeFor(ctx, user)
+	view := s.cardViewFor(s.fieldAccessWith(ctx, user, scope, true))
+	shown := symbols[:min(len(symbols), symbolCardsMax)]
+	codes := make([]string, 0, len(shown))
+	for _, e := range shown {
+		code, _ := e["symbol"].(string)
+		e["market"] = marketPrefix(code)
+		codes = append(codes, code)
+	}
+	out["cards"] = s.cardPayload(view)
+	if len(view.keys) == 0 {
+		return
+	}
+	reps, err := s.st.LatestDayReportsForSymbols(codes, scope)
+	if err != nil {
+		// The values decorate a suggestion list; a failed read leaves them out rather than failing it.
+		log.Printf("omnibox card values: %v", err)
+		return
+	}
+	index := map[string]int{}
+	var groups []Group
+	for _, rep := range reps {
+		i, ok := index[rep.Symbol]
+		if !ok {
+			i = len(groups)
+			index[rep.Symbol] = i
+			groups = append(groups, Group{Key: rep.Symbol, Symbol: rep.Symbol})
+		}
+		groups[i].Members = append(groups[i].Members, rep)
+	}
+	values := s.groupValues(view, groups)
+	for _, e := range shown {
+		code, _ := e["symbol"].(string)
+		if v := values[code]; len(v) > 0 {
+			e["fields"] = v
+		}
+	}
+}
+
 // cardPayload is what the home feed adds for the cards: the layout this reader sees, and today's
 // date in the panel timezone for the hide rules.
 func (s *Server) cardPayload(v cardView) map[string]any {

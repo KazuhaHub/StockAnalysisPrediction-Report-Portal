@@ -1334,6 +1334,8 @@
   "home.reset": "重置",
   "home.search": "搜索",
   "home.searchPlaceholder": "输入代码或名字，选建议进入 / 回车全量搜索…",
+  "home.searchAll": "查看“{{q}}”的全部结果",
+  "home.searchAllHint": "按回车",
   "home.sort": "排序",
   "home.type": "报告类型",
   "home.version": "版本",

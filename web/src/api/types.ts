@@ -264,6 +264,9 @@ export interface SymbolInfo {
   name: string
   count: number
   latest: string
+  /** For a signed-in reader's first suggestions: the quote market and the card's values (ADR 0052). */
+  market?: string
+  fields?: Record<string, CardFieldValue>
 }
 
 export interface Rep {

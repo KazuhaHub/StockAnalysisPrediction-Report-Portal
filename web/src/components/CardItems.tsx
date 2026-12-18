@@ -57,7 +57,8 @@ export function evaluateItems(
   }))
 }
 
-function ItemCell({ e }: { e: EvaluatedItem }) {
+/** One "label value" item, as a card's grid and the omnibox's suggestion rows show it. */
+export function CardItemCell({ e }: { e: EvaluatedItem }) {
   const { t } = useTranslation()
   const { token } = theme.useToken()
   const market = useMarketTone()
@@ -105,7 +106,7 @@ export function CardItemGrid({
   return (
     <div className="rp-card-kvs" data-testid="card-items">
       {items.slice(0, visible).map((e) => (
-        <ItemCell key={e.p.item.id} e={e} />
+        <CardItemCell key={e.p.item.id} e={e} />
       ))}
       {hidden > 0 && (
         <div className="rp-card-kv rp-card-kv--more" data-testid="card-items-more">

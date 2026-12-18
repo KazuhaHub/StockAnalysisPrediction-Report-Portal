@@ -182,7 +182,24 @@ func (s *Store) ReorderStockFavorites(username string, wanted []FavoriteIdentity
 // LatestReportsForFavoriteSymbols returns one newest reader-visible, non-plumbing report per
 // A-share code. It is a single bounded query rather than one NewBySymbol call per favorite.
 func (s *Store) LatestReportsForFavoriteSymbols(symbols []string, sc *ownerScope) (map[string]Rep, error) {
+	reps, err := s.latestReportsForSymbols(symbols, sc, "ROW_NUMBER() OVER(PARTITION BY r.symbol ORDER BY r.rdate DESC,r.sent_at DESC,r.id DESC)")
 	out := map[string]Rep{}
+	for _, rep := range reps {
+		out[rep.Symbol] = rep
+	}
+	return out, err
+}
+
+// LatestDayReportsForSymbols returns every reader-visible, non-plumbing report of each code's
+// newest report date: the members of the card the home feed shows for that code. One query for
+// all the codes.
+func (s *Store) LatestDayReportsForSymbols(symbols []string, sc *ownerScope) ([]Rep, error) {
+	return s.latestReportsForSymbols(symbols, sc, "DENSE_RANK() OVER(PARTITION BY r.symbol ORDER BY r.rdate DESC)")
+}
+
+// latestReportsForSymbols keeps the rows of the given codes that rank first under rank, a window
+// expression partitioned by symbol.
+func (s *Store) latestReportsForSymbols(symbols []string, sc *ownerScope, rank string) ([]Rep, error) {
 	seen := map[string]bool{}
 	unique := make([]string, 0, len(symbols))
 	for _, symbol := range symbols {
@@ -192,7 +209,7 @@ func (s *Store) LatestReportsForFavoriteSymbols(symbols []string, sc *ownerScope
 		}
 	}
 	if len(unique) == 0 {
-		return out, nil
+		return nil, nil
 	}
 	marks := strings.TrimSuffix(strings.Repeat("?,", len(unique)), ",")
 	args := make([]any, 0, len(unique)+len(internalTypes)+8)
@@ -218,18 +235,18 @@ func (s *Store) LatestReportsForFavoriteSymbols(symbols []string, sc *ownerScope
 	q := `WITH ranked AS (
 		SELECT r.id,r.title,r.symbol,r.name,r.rtype,r.rdate,r.kind,r.run_id,r.source,r.sent_at,
 			COALESCE(r.version,'') AS version,
-			ROW_NUMBER() OVER(PARTITION BY r.symbol ORDER BY r.rdate DESC,r.sent_at DESC,r.id DESC) AS favorite_rank
+			` + rank + ` AS symbol_rank
 		FROM reports r WHERE ` + where + `)
 		SELECT id,title,symbol,name,rtype,rdate,kind,run_id,source,sent_at,version
-		FROM ranked WHERE favorite_rank=1`
+		FROM ranked WHERE symbol_rank=1`
 	rows, err := s.query(q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	var out []Rep
 	for rows.Next() {
-		rep := scanNewRow(rows)
-		out[rep.Symbol] = rep
+		out = append(out, scanNewRow(rows))
 	}
 	return out, rows.Err()
 }
