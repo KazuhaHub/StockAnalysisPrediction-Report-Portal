@@ -1686,9 +1686,8 @@ body {
   align-items: center;
   gap: 12px;
   margin: 4px -4px -4px;
-  padding: 9px 12px 9px 9px;
+  padding: 9px 12px;
   border-top: 1px solid var(--ant-color-split);
-  border-left: 3px solid var(--ant-color-primary);
   border-radius: 0 0 var(--ant-border-radius-lg) var(--ant-border-radius-lg);
   background: var(--ant-color-fill-tertiary);
   cursor: pointer;
