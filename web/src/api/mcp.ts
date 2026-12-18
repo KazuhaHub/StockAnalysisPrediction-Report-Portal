@@ -1,6 +1,8 @@
 // The MCP management API (ADR 0050): an account's own tokens, the administrator's view of them, the
 // per-unit policy and the portal-wide switch. Backend: internal/app/mcp_api.go.
 
+/** A place a personal token can be used: the MCP server or the REST API. */
+export type McpSurface = 'mcp' | 'api'
 export type McpLevel = 'off' | 'read' | 'account'
 /** The level a token is created with: a token is never "off". */
 export type McpTokenLevel = Exclude<McpLevel, 'off'>
@@ -78,6 +80,8 @@ export interface McpTokenCreate {
   days?: number
   /** A permanent token; only a unit with no lifetime limit allows it. */
   never?: boolean
+  /** The surfaces the token may be used on. Not sent yet: the server learns this field in a later change. */
+  surfaces?: McpSurface[]
   /** The grant, canonical resource:level; left out, the token holds whatever its account, role and unit allow. */
   scopes?: string[]
 }

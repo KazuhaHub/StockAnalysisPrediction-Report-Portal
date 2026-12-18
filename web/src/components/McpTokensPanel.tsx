@@ -4,7 +4,7 @@ import { CopyOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api/client'
 import { useAuth } from '../auth'
-import { MCP_DAYS_CEILING, MCP_DEFAULT_DAYS, MCP_NO_LIMIT, MCP_TOKEN_NAME_MAX, mcpRank, methodAllows, type McpToken, type McpTokenCreate, type McpTokenCreated, type McpTokenLevel } from '../api/mcp'
+import { MCP_DAYS_CEILING, MCP_DEFAULT_DAYS, MCP_NO_LIMIT, MCP_TOKEN_NAME_MAX, mcpRank, methodAllows, type McpToken, type McpTokenCreate, type McpSurface, type McpTokenCreated, type McpTokenLevel } from '../api/mcp'
 import { copyText, mcpEndpoint, mcpErrText } from '../lib/mcp'
 import { accountLimits, defaultScopesFor, gridFromScopes, sameScopes, scopesFromGrid, type ScopeGridValue, type ScopesInfo } from '../lib/scopes'
 import { useScopes } from '../lib/useScopes'
@@ -75,12 +75,17 @@ interface FormValues {
   grid?: ScopeGridValue
 }
 
+/** Whether the chosen `surfaces` go into the create request. Off until the server accepts the field. */
+const SEND_SURFACES = false
+
 /**
+ * `surfaces`: where the tokens made here are meant to be used; the REST API page passes ['api'] and the panel
+ * then shows no assistant hint in its one-time dialog.
  * `client`: the assistant the connect page is setting up, so a new token's config is shown for that client.
  * `source`: the account's already-loaded answer, when the page around the panel loaded it; without one the
  * panel loads it itself.
  */
-export default function McpTokensPanel({ client, source }: { client?: McpClient; source?: McpTokenSource } = {}) {
+export default function McpTokensPanel({ client, source, surfaces }: { client?: McpClient; source?: McpTokenSource; surfaces?: McpSurface[] } = {}) {
   const { t } = useTranslation()
   const { message } = App.useApp()
   const { totpEnabled } = useAuth()
@@ -156,7 +161,8 @@ export default function McpTokensPanel({ client, source }: { client?: McpClient;
     setCreating(true)
     try {
       const v = form.getFieldsValue(true) as FormValues
-      const body: McpTokenCreate = given ?? draftBody(v, scopes)
+      const chosen: McpTokenCreate = given ?? draftBody(v, scopes)
+      const body: McpTokenCreate = SEND_SURFACES && surfaces ? { ...chosen, surfaces } : chosen
       const result = await api.stepUp<McpTokenCreated>('POST', '/api/me/mcp/tokens', proof, body)
       setOpen(false)
       setCreated(result)
@@ -259,13 +265,13 @@ export default function McpTokensPanel({ client, source }: { client?: McpClient;
         onSubmit={(proof) => create(proof)}
       />
 
-      <CreatedModal created={created} base={data?.public_url} client={client} onClose={() => setCreated(null)} />
+      <CreatedModal created={created} base={data?.public_url} client={client} apiOnly={surfaces?.length === 1 && surfaces[0] === 'api'} onClose={() => setCreated(null)} />
     </Card>
   )
 }
 
 /** The new token's value, once, with what to paste into a client. Closing it forgets the value. */
-function CreatedModal({ created, base, client, onClose }: { created: McpTokenCreated | null; base?: string; client?: McpClient; onClose: () => void }) {
+function CreatedModal({ created, base, client, apiOnly, onClose }: { created: McpTokenCreated | null; base?: string; client?: McpClient; apiOnly?: boolean; onClose: () => void }) {
   const { t } = useTranslation()
   const { message } = App.useApp()
   const url = mcpEndpoint(base)
@@ -301,7 +307,7 @@ function CreatedModal({ created, base, client, onClose }: { created: McpTokenCre
               {own.map((snippet) => <CodeSnippet key={snippet.text} label={t(`connect.snippet.${snippet.kind}`)} text={snippet.text} />)}
             </>
           ) : (
-            !client && <Typography.Text type="secondary">{t('mcp.me.pickClient')}</Typography.Text>
+            !client && !apiOnly && <Typography.Text type="secondary">{t('mcp.me.pickClient')}</Typography.Text>
           )}
         </Space>
       )}

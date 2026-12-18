@@ -28,6 +28,8 @@ export interface Me {
   forecast_reader?: 'off' | 'card' | 'full'
   /** MCP is usable by this account now: the portal switch is on and its unit grants more than off (ADR 0050). */
   mcp_available?: boolean
+  /** The REST API is usable with a personal token by this account now: the portal's API switch is on and its unit's API level grants more than off. Absent reads as false. */
+  api_available?: boolean
 }
 
 // ---- Batch-run feature ----
