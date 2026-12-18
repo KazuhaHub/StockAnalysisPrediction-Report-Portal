@@ -145,13 +145,6 @@ func (s *Server) sessionOrBearer(mux *http.ServeMux, pattern string, h http.Hand
 	s.route(mux, pattern, authSessionOrBearer, "", h)
 }
 
-// bearer is the machine surface. The per-source request ceiling is applied here rather than at each
-// registration, for the same reason the classes are: a ceiling with a hole in it is a ceiling an
-// abusive caller uses the hole in.
-func (s *Server) bearer(mux *http.ServeMux, pattern string, h http.HandlerFunc) {
-	s.route(mux, pattern, authBearer, "", s.rateLimitV1(h))
-}
-
 // accountToken registers the MCP endpoint behind the same per-source request ceiling as the machine API.
 // The handler authenticates its own credential before it does anything else.
 func (s *Server) accountToken(mux *http.ServeMux, pattern string, h http.HandlerFunc) {

@@ -839,7 +839,7 @@ func (s *Server) apiOAuthRequestInfo(w http.ResponseWriter, r *http.Request, use
 	// The scopes the person may tick are those the account can use now (role, unit level, app); the ones
 	// ticked are the client's request, or the old default for its level. Both are expanded, so a
 	// checkbox exists for every level a resource has.
-	allowedScopes, defaultScopes, requestedScopes := []string{}, []string{}, []string{}
+	allowedScopes, defaultScopes := []string{}, []string{}
 	if s.mcpEnabled() {
 		p := s.newPrincipal(&principal{kind: credAccount, user: user, level: pol.Access, grant: accountMaxGrant(pol.Access)})
 		for _, sc := range allScopes() {
@@ -853,7 +853,7 @@ func (s *Server) apiOAuthRequestInfo(w http.ResponseWriter, r *http.Request, use
 			}
 		}
 	}
-	requestedScopes = oauthDefaultScopes(req.level, req.requested).Expanded()
+	requestedScopes := oauthDefaultScopes(req.level, req.requested).Expanded()
 	writeJSON(w, map[string]any{
 		"allowed_scopes": allowedScopes, "default_scopes": defaultScopes, "requested_scopes": requestedScopes,
 		"scopes_named": len(req.requested) > 0,

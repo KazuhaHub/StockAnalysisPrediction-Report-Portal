@@ -1010,8 +1010,14 @@ def mcp_checks():
     result = called.get("result") or {}
     check("M", "A tool call answers with a structured result", sc == 200 and not result.get("isError") and result.get("structuredContent"),
           f"{sc} {short(called)}")
+    # ADR 0054: a machine token reaches /mcp too, and sees only the tools its grant covers. The e2e
+    # token was minted with the legacy "all", which never carried runs or schedules.
     sc, mach = rpc(TOKEN, "tools/list", {})
-    check("M", "A machine token is refused on /mcp", sc == 401, f"{sc}")
+    mach_names = sorted(t["name"] for t in (mach.get("result") or {}).get("tools", []))
+    check("M", "A machine token on /mcp lists the read tools and no run or schedule tool",
+          sc == 200 and "search_reports" in mach_names
+          and not any(n in mach_names for n in ("start_run", "cancel_run", "create_schedule")),
+          f"{sc} {mach_names}")
     sc, _ = member.req("DELETE", f"/api/me/mcp/tokens/{made.get('item', {}).get('id')}")
     check("M", "The holder revokes the token", sc == 200, f"{sc}")
     sc, _ = rpc(token, "tools/list", {})
