@@ -10,7 +10,7 @@ package app
 //
 // The browser route exists because the machine surface is not where a browser call belongs: /api/v1
 // is classed authBearer, so it is outside sessionRoutes(). Its read handlers do admit a cookie
-// session through canQuery, and the forced-enrolment wall is applied explicitly (v1CanRead) rather
+// session, and the forced-enrolment wall is applied explicitly (v1Need) rather
 // than by the session policy — but the SPA still uses this route and never /api/v1.
 
 import (
@@ -56,23 +56,26 @@ func forecastPredictionViewFor(d forecastDecision, sc *ownerScope) forecastPredi
 	return forecastPredictionView{scope: sc, protected: d.External || sc != nil, reader: d.Reason != "admin", noMembership: d.Scope == scopeOwn}
 }
 
-// forecastV1PredictionView decides which credential a v1 prediction read is answered for. The order
-// is fixed: a cookie session first (its own forecast decision and read scope), then a persistent
-// query token (the documented machine contract, unscoped), and then nothing else. v1CanRead has
-// already admitted the request, so a Bearer that is neither is an app-bridge token. The bridge
-// registry records no user, so there is no account whose scope the token could stand for; it is
-// refused without reading the ledger, until the shared token binding exists to scope it.
+// forecastV1PredictionView decides which view a v1 prediction read is answered with. The credential is
+// resolved by the machine API's one entry point (v1Need), and the answer follows from who it is: a machine
+// token reads the ledger whole (the documented machine contract, unscoped); a cookie session and an account
+// token are answered with the account's own forecast decision and read scope, exactly as the browser route
+// answers it. An app-bridge token on its own is refused without reading the ledger: its page's cookie is what
+// names the account, as it always did, and without one there is none to stand for.
 func (s *Server) forecastV1PredictionView(w http.ResponseWriter, r *http.Request) (forecastPredictionView, bool) {
-	if !s.v1CanRead(w, r) {
+	p, ok := s.v1Need(w, r, scopePredictionsRead)
+	if !ok {
 		return forecastPredictionView{}, false
+	}
+	switch p.kind {
+	case credMachine:
+		// Persistent machine reads retain their diagnostic contract.
+		return forecastPredictionView{}, true
+	case credSession, credAccount:
+		return s.forecastCookiePredictionView(w, p.user)
 	}
 	if user := s.currentActiveUser(r); user != "" {
 		return s.forecastCookiePredictionView(w, user)
-	}
-	token := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
-	if s.st.TokenValid(token, "query") {
-		// Persistent machine reads retain their diagnostic contract.
-		return forecastPredictionView{}, true
 	}
 	s.noteForecastRefusal("bridge_token")
 	jsonErrorCode(w, http.StatusForbidden, "forecast_unavailable", "forecast access is unavailable")

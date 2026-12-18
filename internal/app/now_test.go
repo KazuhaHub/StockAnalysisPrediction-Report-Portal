@@ -32,12 +32,12 @@ func TestV1Now(t *testing.T) {
 		return rec, m
 	}
 
-	// scope: reads need the query scope; ingest-only and anon are rejected
+	// scope: reads need reports:read, which an ingest token holds too (write includes read, ADR 0054); anon is rejected
 	if rec, _ := call("tok-query"); rec.Code != http.StatusOK {
 		t.Fatalf("query token: status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if rec, _ := call("tok-ingest"); rec.Code != http.StatusUnauthorized {
-		t.Errorf("ingest token on /now: status=%d, want 401", rec.Code)
+	if rec, _ := call("tok-ingest"); rec.Code != http.StatusOK {
+		t.Errorf("ingest token on /now: status=%d, want 200", rec.Code)
 	}
 	if rec, _ := call(""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("anon on /now: status=%d, want 401", rec.Code)

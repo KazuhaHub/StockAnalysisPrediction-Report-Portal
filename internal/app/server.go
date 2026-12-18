@@ -1287,24 +1287,6 @@ func repKind(r Rep) string {
 	return runKind([]string{r.RType})
 }
 
-// tokenOK validates the Bearer token in the request; need = the required scope (ingest|query), and a token with scope=all passes everything.
-// Besides persistent api_tokens it also accepts an ephemeral, scoped app-bridge
-// token (ADR 0003) — these are query-only, so ingest paths still fall through to
-// the DB check and reject them.
-func (s *Server) tokenOK(r *http.Request, need string) bool {
-	got := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
-	if s.appTok != nil && s.appTok.valid(got, need, time.Now()) {
-		// A token minted for a user opening an app is only as good as that user's access to the app
-		// right now (ADR 0048): a closed app, or a user moved into a closed OU, is cut off here, not
-		// when the token's lifetime ends.
-		if entry, ok := s.appTok.entry(got); ok && entry.appID != "" && entry.username != "" && s.st.appClosedFor(entry.username, entry.appID) {
-			return false
-		}
-		return true
-	}
-	return s.st.TokenValid(got, need)
-}
-
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	json.NewEncoder(w).Encode(v)

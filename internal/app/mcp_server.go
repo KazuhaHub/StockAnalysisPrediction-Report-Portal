@@ -19,10 +19,12 @@ import (
 // The portal as an MCP server (ADR 0050).
 //
 // One endpoint, POST /mcp, over MCP's Streamable HTTP transport in its stateless, JSON-response form: no
-// session id, no server-initiated messages, no SSE stream. Every call is made by an account through one
-// of its own credentials (account_tokens); machine tokens (api_tokens) are not accepted here. Everything
-// that decides what the call may do is resolved again on every request, never remembered: the credential
-// (revoked, expired), the account (disabled, expired, held at the enrolment wall) and the OU's MCP level.
+// session id, no server-initiated messages, no SSE stream. A call is made with one of two credentials
+// (ADR 0054): an account's own (account_tokens), which reads exactly what the account reads, or a machine
+// token (api_tokens), which reads the whole organization as on /api/v1. Which tools a call is offered is
+// what its credential's effective scopes cover (principal.can); there is no other list. Everything that
+// decides what the call may do is resolved again on every request, never remembered: the credential
+// (revoked, expired), the account (disabled, expired, held at the enrolment wall) and the OU's access level.
 
 // setMCPEnabled is the portal-wide switch (a meta key). Off, the endpoint answers 404 like any
 // unrouted path.
@@ -59,10 +61,15 @@ const mcpBodyLimit = 64 << 10
 
 // mcpCaller is who a call is for, resolved from the credential on this request.
 type mcpCaller struct {
-	user    string
-	level   string // effective: the lower of the credential's level and the OU's, read now
+	user    string // empty for a machine token: the organization
+	level   string // effective: the lower of the credential's level and the OU's, read now; empty for a machine token
 	tokenID int64
 	req     *http.Request
+	// p is the credential's effective permissions (ADR 0054). Every tool is offered by p.can(scope) and
+	// nothing else.
+	p *principal
+	// via is how a run or schedule started through this caller is recorded: mcp on /mcp, api on /api/v1.
+	via string
 }
 
 type mcpCallerKey struct{}
@@ -127,32 +134,97 @@ func (s *Server) mcpChallenge(w http.ResponseWriter, r *http.Request, status int
 
 // mcpAuthenticate resolves the credential and everything the call depends on, writing the refusal when
 // there is one. It reads only the Authorization header: a session cookie opens nothing here.
+//
+// Two kinds of credential are accepted (ADR 0054): an account's own access token, personal or OAuth, whose
+// reads are exactly the account's, and a machine token, whose reads are the organization's, as on /api/v1.
+// An app-bridge token is neither, and is refused.
 func (s *Server) mcpAuthenticate(w http.ResponseWriter, r *http.Request) (*mcpCaller, bool) {
-	raw := ""
-	if h := r.Header.Get("Authorization"); len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
-		raw = strings.TrimSpace(h[7:])
-	}
+	raw := bearerToken(r)
 	if raw == "" {
-		s.mcpChallenge(w, r, http.StatusUnauthorized, "unauthorized", "", "an account access token is required")
+		s.mcpChallenge(w, r, http.StatusUnauthorized, "unauthorized", "", "an access token is required")
 		return nil, false
 	}
-	// Only a personal or OAuth access token is an account credential. A machine token never reaches the
-	// lookup, whatever its scope: the machine API and webhooks are a system's way in, and a second
-	// entrance for the same credential would double the surface for no new capability.
-	if !strings.HasPrefix(raw, mcpTokenPrefix) {
+	if strings.HasPrefix(raw, mcpTokenPrefix) {
+		a, fail := s.accountAuth(r, raw)
+		if fail != nil {
+			fail.writeMCP(s, w, r)
+			return nil, false
+		}
+		p := s.accountPrincipal(a)
+		return &mcpCaller{user: a.user.Username, level: a.level, tokenID: a.tok.ID, req: r, p: p, via: RunViaMCP}, true
+	}
+	// A machine token. A value carrying the account prefix never reaches this lookup, so a machine token
+	// cannot be made to answer as an account credential.
+	mt, ok := s.st.MachineTokenFor(raw)
+	if !ok {
 		s.mcpChallenge(w, r, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
-		return nil, false
-	}
-	tok, err := s.st.AccountTokenByHash(tokenDigest(raw))
-	if err != nil {
-		log.Printf("mcp: token lookup: %v", err)
-		jsonErrorCode(w, http.StatusServiceUnavailable, "unavailable", "the credential could not be checked, so the request was refused")
 		return nil, false
 	}
 	now := time.Now()
-	if tok == nil || tok.Status(now) != "active" {
-		s.mcpChallenge(w, r, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
+	limit := s.mcpRatePerMin
+	if limit <= 0 {
+		limit = mcpTokenRateDefault
+	}
+	if !s.mcpRate.allow("machine:"+strconv.FormatInt(mt.ID, 10), limit, time.Minute, now) {
+		w.Header().Set("Retry-After", "60")
+		jsonErrorCode(w, http.StatusTooManyRequests, "rate_limited", "too many calls for this access token, retry shortly")
 		return nil, false
+	}
+	p := s.machinePrincipal(mt)
+	return &mcpCaller{tokenID: mt.ID, req: r, p: p, via: RunViaAPI}, true
+}
+
+// accountSession is an account credential that passed every check, with what the checks read.
+type accountSession struct {
+	tok   *AccountToken
+	user  *User
+	pol   mcpPolicy
+	level string // the credential's effective level: the lower of its own and the unit's, read now
+}
+
+// accountFail is a refusal of an account credential, in a form each surface words its own way.
+type accountFail struct {
+	status   int
+	code     string
+	errParam string // the WWW-Authenticate error parameter, when the refusal is a challenge
+	msg      string
+	// challenge answers with the MCP authorization challenge rather than a plain error.
+	challenge  bool
+	retryAfter bool
+}
+
+func (f *accountFail) writeMCP(s *Server, w http.ResponseWriter, r *http.Request) {
+	if f.challenge {
+		s.mcpChallenge(w, r, f.status, f.code, f.errParam, f.msg)
+		return
+	}
+	if f.retryAfter {
+		w.Header().Set("Retry-After", "60")
+	}
+	jsonErrorCode(w, f.status, f.code, f.msg)
+}
+
+// bearerToken is the credential of the Authorization header, or empty.
+func bearerToken(r *http.Request) string {
+	if h := r.Header.Get("Authorization"); len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+		return strings.TrimSpace(h[7:])
+	}
+	return ""
+}
+
+// accountAuth is the one place an account credential is checked, for /mcp and for /api/v1. Everything it
+// decides is read again on every request, never remembered: the credential (revoked, expired), the account
+// (disabled, expired, held at the enrolment wall) and the unit's level and sign-in methods.
+func (s *Server) accountAuth(r *http.Request, raw string) (*accountSession, *accountFail) {
+	invalid := &accountFail{status: http.StatusUnauthorized, code: "invalid_token", errParam: "invalid_token", msg: "the access token is not valid", challenge: true}
+	tok, err := s.st.AccountTokenByHash(tokenDigest(raw))
+	if err != nil {
+		log.Printf("account token lookup: %v", err)
+		return nil, &accountFail{status: http.StatusServiceUnavailable, code: "unavailable", msg: "the credential could not be checked, so the request was refused"}
+	}
+	now := time.Now()
+	if tok == nil || tok.Status(now) != "active" {
+		return nil, invalid
 	}
 	// The credential's own ceiling, after the credential is known to be a live one: a flood of unknown tokens
 	// is the per-source ceiling's business, and this one is for a credential that is working too hard.
@@ -161,49 +233,41 @@ func (s *Server) mcpAuthenticate(w http.ResponseWriter, r *http.Request) (*mcpCa
 		limit = mcpTokenRateDefault
 	}
 	if !s.mcpRate.allow("tok:"+strconv.FormatInt(tok.ID, 10), limit, time.Minute, now) {
-		w.Header().Set("Retry-After", "60")
-		jsonErrorCode(w, http.StatusTooManyRequests, "rate_limited", "too many calls for this access token, retry shortly")
-		return nil, false
+		return nil, &accountFail{status: http.StatusTooManyRequests, code: "rate_limited", msg: "too many calls for this access token, retry shortly", retryAfter: true}
 	}
 	u := s.st.GetUser(tok.Username)
 	if u == nil || !u.Active || s.accountExpired(u) {
-		s.mcpChallenge(w, r, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
-		return nil, false
+		return nil, invalid
 	}
 	holds, err := s.mustEnrollFor(r.Context(), u.Username)
 	if err != nil {
-		jsonErrorCode(w, http.StatusServiceUnavailable, "enrolment_policy_unavailable",
-			"the sign-in policy could not be read, so this request was refused rather than allowed")
-		return nil, false
+		return nil, &accountFail{status: http.StatusServiceUnavailable, code: "enrolment_policy_unavailable",
+			msg: "the sign-in policy could not be read, so this request was refused rather than allowed"}
 	}
 	if holds {
-		jsonErrorCode(w, http.StatusForbidden, "enrolment_required", "this account must set up a second factor before it can be used")
-		return nil, false
+		return nil, &accountFail{status: http.StatusForbidden, code: "enrolment_required", msg: "this account must set up a second factor before it can be used"}
 	}
 	pol, err := s.mcpPolicyFor(u.Username)
 	if err != nil {
-		log.Printf("mcp: policy for %s: %v", u.Username, err)
-		jsonErrorCode(w, http.StatusServiceUnavailable, "policy_unavailable", "the access policy could not be read, so this request was refused rather than allowed")
-		return nil, false
+		log.Printf("account token: policy for %s: %v", u.Username, err)
+		return nil, &accountFail{status: http.StatusServiceUnavailable, code: "policy_unavailable",
+			msg: "the access policy could not be read, so this request was refused rather than allowed"}
 	}
 	// A lifetime bound lowered after the credential was issued narrows it too (effectiveMCPTokenExpiry).
 	if tok.StatusUnder(now, pol.MaxDays) != "active" {
-		s.mcpChallenge(w, r, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
-		return nil, false
+		return nil, invalid
 	}
 	// A sign-in method the unit has switched off refuses its credentials like an invalid token, and says
 	// nothing about why: they still exist and work again when the method is switched back on.
 	if !pol.allows(tok.Kind) {
-		s.mcpChallenge(w, r, http.StatusUnauthorized, "invalid_token", "invalid_token", "the access token is not valid")
-		return nil, false
+		return nil, invalid
 	}
 	level := minMCPLevel(tok.Level, pol.Access)
 	if mcpLevelRank(level) == 0 {
-		s.mcpChallenge(w, r, http.StatusForbidden, "mcp_off", "insufficient_scope", "MCP access is not enabled for this account")
-		return nil, false
+		return nil, &accountFail{status: http.StatusForbidden, code: "mcp_off", errParam: "insufficient_scope", msg: "MCP access is not enabled for this account", challenge: true}
 	}
 	s.mcpTouch(tok, now, s.auditIP(r))
-	return &mcpCaller{user: u.Username, level: level, tokenID: tok.ID, req: r}, true
+	return &accountSession{tok: tok, user: u, pol: pol, level: level}, nil
 }
 
 // mcpPolicy is what an account's OU grants right now.
@@ -293,13 +357,8 @@ func (s *Server) mcpServerFor(c *mcpCaller) *mcp.Server {
 			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 			SchemaCache:  mcpSchemaCache,
 		})
-	runOK := func() bool { return false }
-	if mcpLevelRank(c.level) >= mcpLevelRank(mcpLevelAccount) {
-		runOK = sync.OnceValue(func() bool { return s.mcpRunAvailable(c) }) // read once for the request's tools
-	}
-	scheduleOK := sync.OnceValue(func() bool { return runOK() && s.mcpScheduleAvailable(c) })
 	for _, t := range s.mcpTools() {
-		if mcpLevelRank(c.level) >= mcpLevelRank(t.minLevel) && (!t.needsRun || runOK()) && (!t.needsSchedule || scheduleOK()) {
+		if c.p.can(t.scope) {
 			t.register(srv, c)
 		}
 	}

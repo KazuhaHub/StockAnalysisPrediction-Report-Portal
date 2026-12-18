@@ -23,17 +23,15 @@ import (
 // by the ACCOUNT's read scope (viewerScope), resolved on every call: a report the account cannot read is
 // "not found", exactly as in the browser, so a tool never confirms that one exists.
 
-// mcpTool is one catalogue entry. minLevel is the lowest effective level that is offered the tool.
+// mcpTool is one catalogue entry. scope is the registry scope (scopes.go) a caller must hold for the tool to
+// be offered at all: a tool the caller cannot use is absent from tools/list and unknown to tools/call. What
+// else a scope needs (the role's run_batch permission for the run and schedule resources, the Scheduled
+// tasks app being open for the schedule resource, the unit's level) is the registry's and the principal's,
+// not each tool's.
 type mcpTool struct {
 	name     string
-	minLevel string
-	// needsRun gates a run tool (ADR 0050, phase 2) on what the browser's Run analysis button needs: the
-	// role's run_batch permission. A tool that fails it is not listed.
-	needsRun bool
-	// needsSchedule additionally gates a scheduled-task tool (ADR 0050) on the Scheduled tasks app being
-	// open for the account's unit, which is what the browser's recurring routes require. It implies needsRun.
-	needsSchedule bool
-	register      func(*mcp.Server, *mcpCaller)
+	scope    string
+	register func(*mcp.Server, *mcpCaller)
 }
 
 // Result size caps. One call cannot pull the library out in one answer.
@@ -55,31 +53,31 @@ func (s *Server) mcpTools() []mcpTool {
 
 func (s *Server) mcpReadTools() []mcpTool {
 	return []mcpTool{
-		{name: "search_reports", minLevel: mcpLevelRead, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "search_reports", scope: scopeReportsRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "search_reports", Title: "Search reports",
 				Description: "Search the research library for reports matching a stock code, keyword, report type, category or " +
 					"date range, newest first. Returns titles and ids only, never the text: call get_report with an id to read one. " +
 					"At least one filter is required.",
 				InputSchema: mcpSearchSchema(), Annotations: mcpReadOnly()}, s.mcpSearchReports(c))
 		}},
-		{name: "get_report", minLevel: mcpLevelRead, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "get_report", scope: scopeReportsRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "get_report", Title: "Read a report",
 				Description: "Read one report's Markdown text by id (from search_reports or stock_timeline). Long reports come in " +
 					"pages: when next_cursor is present, call again with that cursor to get the next page.",
 				InputSchema: mcpGetReportSchema(), Annotations: mcpReadOnly()}, s.mcpGetReport(c))
 		}},
-		{name: "stock_timeline", minLevel: mcpLevelRead, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "stock_timeline", scope: scopeReportsRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "stock_timeline", Title: "A stock's report timeline",
 				Description: "List the dates on which one stock has reports, newest first, with the type, version and id of each report.",
 				InputSchema: mcpTimelineSchema(), Annotations: mcpReadOnly()}, s.mcpStockTimeline(c))
 		}},
-		{name: "find_symbol", minLevel: mcpLevelRead, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "find_symbol", scope: scopeReportsRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "find_symbol", Title: "Find a stock",
 				Description: "Find stocks that have reports, by part of the code or of the company name. Returns code, name, " +
 					"report count and the latest report date.",
 				InputSchema: mcpFindSymbolSchema(), Annotations: mcpReadOnly()}, s.mcpFindSymbol(c))
 		}},
-		{name: "now", minLevel: mcpLevelRead, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "now", scope: scopeReportsRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "now", Title: "The portal's clock",
 				Description: "The portal's current time: the UTC instant and the civil date in the portal's business timezone. " +
 					"Use it to resolve 'today' before searching by date.",

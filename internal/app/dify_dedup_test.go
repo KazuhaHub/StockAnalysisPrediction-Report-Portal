@@ -102,8 +102,8 @@ func TestV1DedupProbeRTypeAlias(t *testing.T) {
 	}
 }
 
-// Reads must accept a query-scoped token and reject an ingest-scoped one — the query
-// node has to use a read-only token, never the ingest token.
+// Reads accept a query-scoped token, and (ADR 0054: write includes read) an ingest-scoped one too; the
+// query node should still carry a read-only token so it holds no write it does not use. No token is 401.
 func TestV1DedupProbeScopeEnforced(t *testing.T) {
 	t.Parallel()
 	s := seedDedupServer(t)
@@ -112,8 +112,8 @@ func TestV1DedupProbeScopeEnforced(t *testing.T) {
 	if rec, _ := listReports(t, s, base, "tok-query"); rec.Code != http.StatusOK {
 		t.Errorf("query token: status=%d, want 200", rec.Code)
 	}
-	if rec, m := listReports(t, s, base, "tok-ingest"); rec.Code != http.StatusUnauthorized || m["ok"] != false {
-		t.Errorf("ingest token on read: status=%d ok=%v, want 401/false", rec.Code, m["ok"])
+	if rec, m := listReports(t, s, base, "tok-ingest"); rec.Code != http.StatusOK || m["ok"] != true {
+		t.Errorf("ingest token on read: status=%d ok=%v, want 200/true (write includes read)", rec.Code, m["ok"])
 	}
 	if rec, _ := listReports(t, s, base, ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("no token: status=%d, want 401", rec.Code)
