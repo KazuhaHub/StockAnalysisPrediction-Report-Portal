@@ -13,6 +13,7 @@ import { DASHBOARD_METRICS, DEFAULT_METRICS } from './dashboardMetrics'
 import { animateDashboardChange, animateDashboardModeChange } from './dashboardMotion'
 import { dashboardCollision, snapshotDashboardWidget } from './dashboardDrag'
 import { newDashboardInstanceID, dashboardBlockKind, dashboardChartType, dashboardChartTypes, defaultDashboardChart, isDashboardChart, dashboardBlockLabel, dashboardBlockCategory, dashboardCatalog, defaultDashboardBlocks, type DashboardBlock, type DashboardLayout } from './dashboardLayout'
+import { LoadingPlaceholder } from '../../components/LoadGate'
 import { confirmLeave } from './useLeaveGuard'
 
 function SizeLabel({ width }: { width: DashboardBlock['width'] }) {
@@ -58,8 +59,11 @@ function FrozenWidget({ preview }: { preview: ReturnType<typeof snapshotDashboar
   return <div ref={host} className="rp-dashboard-drag-preview" aria-hidden="true" inert style={{ width: preview.width, height: preview.height }} />
 }
 
-export default function DashboardLayoutEditor({ layout, error, onSaved, onPreview, renderBlock }: {
-  layout: DashboardLayout | null; error: string; onSaved: (next: DashboardLayout) => void
+export default function DashboardLayoutEditor({ layout, error, placeholder, onSaved, onPreview, renderBlock }: {
+  layout: DashboardLayout | null; error: string
+  /** The last layout this browser saw: shapes the loading cards until the real layout arrives. */
+  placeholder: DashboardBlock[] | null
+  onSaved: (next: DashboardLayout) => void
   onPreview: (blocks: DashboardBlock[] | null) => void; renderBlock: (block: DashboardBlock) => ReactNode
 }) {
   const { t } = useTranslation()
@@ -97,7 +101,7 @@ export default function DashboardLayoutEditor({ layout, error, onSaved, onPrevie
   }, [draft, dragPreview])
   const [addedId, setAddedId] = useState<string | null>(null)
   const editing = base !== null
-  const blocks = editing ? draft : layout?.blocks ?? defaultDashboardBlocks()
+  const blocks = editing ? draft : layout?.blocks ?? placeholder ?? []
   const visible = blocks.filter((block) => block.visible && dashboardCatalog().some((item) => item.id === dashboardBlockKind(block.id)))
   const dirty = editing && JSON.stringify(draft) !== JSON.stringify(base.blocks)
   usePendingSettings(dirty, saving)
@@ -157,7 +161,7 @@ export default function DashboardLayoutEditor({ layout, error, onSaved, onPrevie
       </> : <Button data-dashboard-mode-toggle icon={<SettingOutlined />} disabled={!layout} onClick={start}>{t('manage.dashboard.customize')}</Button>}
     </div>
     {(error || saveError) && <Alert type="error" showIcon title={saveError || error} />}
-    {!visible.length && <Empty description={t('manage.dashboard.needBlock')} />}
+    {!visible.length && !!layout && <Empty description={t('manage.dashboard.needBlock')} />}
     <DndContext sensors={sensors} collisionDetection={dashboardCollision}
       measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
       autoScroll={{ activator: AutoScrollActivator.Pointer, threshold: { x: 0, y: 0.18 }, acceleration: 12,
@@ -191,7 +195,8 @@ export default function DashboardLayoutEditor({ layout, error, onSaved, onPrevie
         setDragPreview(null)
       }}>
       <SortableContext items={visible.map((block) => block.id)} strategy={() => null}>
-        <div ref={gridRef} className={`rp-dashboard-grid ${editing ? 'rp-dashboard-editing' : ''}`}>{visible.map((block) => <Widget key={block.id} block={block} editing={editing} renderBlock={renderBlock} dragHeight={dragPreview?.height}
+        <div ref={gridRef} className={`rp-dashboard-grid ${editing ? 'rp-dashboard-editing' : ''}`} aria-busy={!layout && !error ? true : undefined}>
+          {!layout && !error && !visible.length && <div className="rp-dashboard-pending"><LoadingPlaceholder minHeight={360} /></div>}{visible.map((block) => <Widget key={block.id} block={block} editing={editing} renderBlock={renderBlock} dragHeight={dragPreview?.height}
           onResize={(width) => animateDashboardChange(() => setDraft((previous) => previous.map((item) => item.id === block.id ? { ...item, width } : item)))}
           onMetrics={() => isDashboardChart(block.id) ? setChartBlock(block.id) : setMetricBlock(block.id)}
           onRemove={() => animateDashboardChange(() => setDraft((previous) => previous.map((item) => item.id === block.id ? { ...item, visible: false } : item)))} />)}</div>

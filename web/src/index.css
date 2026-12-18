@@ -449,6 +449,8 @@ body {
 .rp-dashboard { display: flex; flex-direction: column; gap: 20px; padding-block-end: 16px; }
 .rp-dashboard-layout-tools { display: flex; justify-content: flex-end; position: sticky; top: 0; z-index: 5; padding-block: 8px; background: var(--ant-color-bg-container); }
 .rp-dashboard-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 20px 16px; align-items: stretch; }
+/* Until the layout answers and nothing is cached, one neutral region reserves the grid's height. */
+.rp-dashboard-pending { grid-column: 1 / -1; }
 .rp-dashboard-block, .rp-dashboard-block > section { min-width: 0; }
 .rp-dashboard-block > .ant-card, .rp-dashboard-block > section > .ant-card { height: 100%; }
 .rp-dashboard-summary > section { height: 100%; }
