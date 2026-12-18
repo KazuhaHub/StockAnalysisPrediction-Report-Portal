@@ -128,7 +128,7 @@ describe('ConnectPage', () => {
   })
 
   it('carries the account\'s tokens and connected apps: create, list and revoke live on this page', async () => {
-    apiMock.get.mockResolvedValue({ ...list, tokens: [{ id: 1, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective_level: 'read', client_id: '', status: 'active', created_at: '2026-12-01T09:00:00Z', expires_at: '2027-01-01T09:00:00Z', last_used_at: '', last_used_ip: '', revoked_at: '', revoked_by: '' }] })
+    apiMock.get.mockResolvedValue({ ...list, tokens: [{ id: 1, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective: { mcp: { level: 'read' } }, client_id: '', status: 'active', created_at: '2026-12-01T09:00:00Z', expires_at: '2027-01-01T09:00:00Z', last_used_at: '', last_used_ip: '', revoked_at: '', revoked_by: '' }] })
     mount()
     fireEvent.click(await screen.findByRole('tab', { name: 'connect.tab.manage' }))
     expect(await screen.findByText('mcp.me.title')).toBeTruthy()
@@ -256,7 +256,7 @@ describe('ConnectPage', () => {
     })
 
     it('lists a credential its unit has suspended, with that status', async () => {
-      withMethods('oauth', [{ id: 1, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective_level: '', client_id: '', status: 'suspended', created_at: '2026-12-01T09:00:00Z', expires_at: '2027-01-01T09:00:00Z', last_used_at: '', last_used_ip: '', revoked_at: '', revoked_by: '' }])
+      withMethods('oauth', [{ id: 1, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective: {}, client_id: '', status: 'suspended', created_at: '2026-12-01T09:00:00Z', expires_at: '2027-01-01T09:00:00Z', last_used_at: '', last_used_ip: '', revoked_at: '', revoked_by: '' }])
       mount()
       fireEvent.click(await screen.findByRole('tab', { name: 'connect.tab.manage' }))
       expect(await screen.findByText('mcp.status.suspended')).toBeTruthy()

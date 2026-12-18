@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -140,19 +141,25 @@ func TestBridgeDenialSurvivesStoreError(t *testing.T) {
 	}
 }
 
-// TestBridgeCredentialsThatAreNotQueryTokensStayUnauthorized: the 403 is for a live query-scoped
-// bridge token only. A token that is expired, unknown or lacks the query scope is still a 401, so a
-// caller can tell a dead credential from one the portal declines to honour.
+// TestBridgeCredentialsThatAreNotQueryTokensStayUnauthorized: the 403 forecast_unavailable is for a live
+// query-scoped bridge token only. A token that is expired or unknown is still a 401, so a caller can tell a
+// dead credential from one the portal declines to honour; a live token whose scopes do not include the
+// forecast ledger is the registry's 403 insufficient_scope (ADR 0054).
 func TestBridgeCredentialsThatAreNotQueryTokensStayUnauthorized(t *testing.T) {
 	t.Parallel()
 	s := tokenServer(t)
 	s.appTok = newAppTokens(time.Hour)
 	_, _, paths := bridgeLedger(t, s)
+	for _, path := range paths {
+		w := bridgePredictionRequest(s, s.appTok.mint([]string{"ingest"}, time.Now()), path)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "insufficient_scope") {
+			t.Fatalf("ingest-only %s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
 	for name, token := range map[string]string{
-		"ingest-only": s.appTok.mint([]string{"ingest"}, time.Now()),
-		"expired":     s.appTok.mint([]string{"query"}, time.Now().Add(-2*time.Hour)),
-		"unknown":     "not-a-token",
-		"none":        "",
+		"expired": s.appTok.mint([]string{"query"}, time.Now().Add(-2*time.Hour)),
+		"unknown": "not-a-token",
+		"none":    "",
 	} {
 		for _, path := range paths {
 			if w := bridgePredictionRequest(s, token, path); w.Code != http.StatusUnauthorized {

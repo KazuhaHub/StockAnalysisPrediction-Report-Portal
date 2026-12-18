@@ -66,8 +66,16 @@ export default function McpAccountAccessPanel({ account }: { account: string }) 
   }
 
   const unit = data && policies ? policies.groups.find((g) => g.id === data.policy.ou) : undefined
-  const sourceId = unit?.access.source_ou
-  const sourceName = sourceId === undefined ? '' : sourceId === 0 ? t('ou.systemDefault') : (policies?.groups.find((g) => g.id === sourceId)?.name ?? '')
+  // The unit that sets each surface's level, named beside the level: MCP and the API are decided apart.
+  const sourceOf = (id: number | undefined) => (id === undefined ? '' : id === 0 ? t('ou.systemDefault') : (policies?.groups.find((g) => g.id === id)?.name ?? ''))
+  const levelCell = (level: string, id: number | undefined) => (
+    <Space wrap size={8}>
+      <strong>{t(`mcp.level.${level}`)}</strong>
+      {sourceOf(id) && (id
+        ? <Link to={`/manage/mcp?scope=ou&ou=${id}`}>{t('mcp.user.source', { ou: sourceOf(id) })}</Link>
+        : <Typography.Text type="secondary">{t('mcp.user.source', { ou: sourceOf(id) })}</Typography.Text>)}
+    </Space>
+  )
   const live = (data?.tokens ?? []).some((token) => token.status !== 'revoked')
 
   return (
@@ -80,19 +88,10 @@ export default function McpAccountAccessPanel({ account }: { account: string }) 
         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>{t('mcp.user.hint')}</Typography.Paragraph>
           {!data.enabled && <Alert type="info" showIcon title={t('mcp.user.portalOff')} action={<Link to="/manage/mcp">{t('nav.mcp')}</Link>} />}
+          {data.api_enabled !== true && <Alert type="info" showIcon title={t('mcp.user.apiPortalOff')} action={<Link to="/manage/mcp">{t('nav.mcp')}</Link>} />}
           <Descriptions size="small" column={1} items={[
-            {
-              key: 'level',
-              label: t('mcp.user.level'),
-              children: (
-                <Space wrap size={8}>
-                  <strong>{t(`mcp.level.${data.policy.access}`)}</strong>
-                  {sourceName && (sourceId
-                    ? <Link to={`/manage/mcp?scope=ou&ou=${sourceId}`}>{t('mcp.user.source', { ou: sourceName })}</Link>
-                    : <Typography.Text type="secondary">{t('mcp.user.source', { ou: sourceName })}</Typography.Text>)}
-                </Space>
-              ),
-            },
+            { key: 'mcp', label: t('mcp.user.mcpLevel'), children: levelCell(data.policy.access, unit?.access.source_ou) },
+            { key: 'api', label: t('mcp.user.apiLevel'), children: levelCell(data.policy.api_access ?? 'off', unit?.api_access?.source_ou) },
             { key: 'days', label: t('mcp.policy.maxDays'), children: t('mcp.policy.days', { count: data.policy.max_days }) },
             { key: 'methods', label: t('mcp.policy.authMethods'), children: t(`mcp.authMethods.${data.policy.auth_methods ?? 'both'}`) },
           ]} />

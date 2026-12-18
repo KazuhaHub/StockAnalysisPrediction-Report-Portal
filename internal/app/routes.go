@@ -42,9 +42,9 @@ const (
 	// a machine token in an Authorization header. It never reads a cookie, so it is not a session
 	// route, and it is not authBearer, whose read handlers also admit a cookie.
 	authMachine
-	// authAccountToken is the MCP endpoint (ADR 0050): the one credential it accepts is an account's own
-	// access token in an Authorization header. It never reads a cookie, so it is not a session route, and
-	// it refuses machine tokens, so it is not authBearer either.
+	// authAccountToken is the MCP endpoint (ADR 0050, revised by ADR 0054): it accepts an account's own
+	// access token or a machine token, in an Authorization header, and nothing else. It never reads a
+	// cookie, so it is not a session route, and it refuses app-bridge tokens.
 	authAccountToken
 )
 
@@ -54,6 +54,9 @@ type routeRow struct {
 	class   authClass
 	perm    string // for authPerm
 	gate    string // an additional handler-enforced policy
+	// scope is the registry scope (scopes.go) a /api/v1 route needs. Every route of the machine API names
+	// one, and TestEveryV1RouteDeclaresARegisteredScope fails when one does not.
+	scope string
 }
 
 // route records the registration and hands it to the mux. Every registration in the server goes
@@ -65,6 +68,14 @@ func (s *Server) route(mux *http.ServeMux, pattern string, class authClass, perm
 func (s *Server) routeGated(mux *http.ServeMux, pattern string, class authClass, perm, gate string, h http.HandlerFunc) {
 	s.routeTable = append(s.routeTable, routeRow{pattern: pattern, class: class, perm: perm, gate: gate})
 	mux.HandleFunc(pattern, h)
+}
+
+// routeScoped registers a machine API route together with the scope it needs. The handler enforces the
+// scope itself (v1Need), so a handler called directly is as guarded as one reached through the mux; the
+// declaration here is what the table and its tests read.
+func (s *Server) routeScoped(mux *http.ServeMux, pattern, scope string, h http.HandlerFunc) {
+	s.routeTable = append(s.routeTable, routeRow{pattern: pattern, class: authBearer, scope: scope})
+	mux.HandleFunc(pattern, s.rateLimitV1(h))
 }
 
 // The annotation is verified against actual refusals in forecast_routes_test.go.
@@ -134,13 +145,6 @@ func (s *Server) sessionOrBearer(mux *http.ServeMux, pattern string, h http.Hand
 	s.route(mux, pattern, authSessionOrBearer, "", h)
 }
 
-// bearer is the machine surface. The per-source request ceiling is applied here rather than at each
-// registration, for the same reason the classes are: a ceiling with a hole in it is a ceiling an
-// abusive caller uses the hole in.
-func (s *Server) bearer(mux *http.ServeMux, pattern string, h http.HandlerFunc) {
-	s.route(mux, pattern, authBearer, "", s.rateLimitV1(h))
-}
-
 // accountToken registers the MCP endpoint behind the same per-source request ceiling as the machine API.
 // The handler authenticates its own credential before it does anything else.
 func (s *Server) accountToken(mux *http.ServeMux, pattern string, h http.HandlerFunc) {
@@ -172,6 +176,8 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	// Session-gated, not public: build identity (version/commit) is only shown in the signed-in
 	// app footer, so an anonymous scanner can't fingerprint the build against known CVEs.
 	s.session(mux, "GET /api/version", s.handleVersion)
+	// The permission registry, for the screens that grant scopes (ADR 0054).
+	s.session(mux, "GET /api/scopes", s.apiScopes)
 	s.session(mux, "POST /api/me/version-use", s.handleVersionUse)
 	// The deployed build's committed release note, for the update dialog. Session-gated like
 	// /api/version: nothing in it is secret, but the endpoint is app infrastructure, not a public
@@ -227,23 +233,36 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	// v1 registers a machine-API route behind the per-source request ceiling (limits.go). Every
 	// route goes through it, including the ones that are cheap to serve: a ceiling with a hole in
 	// it is a ceiling an abusive caller uses the hole in. It is off until an admin sets one.
-	v1 := func(pattern string, h http.HandlerFunc) { s.bearer(mux, pattern, h) }
-	v1("POST /api/v1/reports", s.v1Ingest)
-	v1("POST /api/v1/notifications", s.v1PublishNotification)
-	v1("GET /api/v1/notifications/publisher", s.v1NotificationPublisherIdentity)
-	v1("POST /api/v1/extensions/{id}/request", s.v1ExtensionRequest)
-	v1("GET /api/v1/extensions/{id}/principals", s.v1ExtensionPrincipals)
-	v1("GET /api/v1/reports", s.v1QueryReports)
-	v1("GET /api/v1/reports/manifest", s.v1Manifest) // more specific than {id}, matched first
-	v1("GET /api/v1/reports/{id}", s.v1GetReport)
-	v1("DELETE /api/v1/reports/{id}", s.v1DeleteReport)
-	v1("GET /api/v1/runs", s.v1Runs)
-	v1("GET /api/v1/symbols", s.v1Symbols)
-	v1("GET /api/v1/tracking", s.v1Tracking)
-	v1("PATCH /api/v1/tracking/{id}", s.v1TrackingUpdate)
-	v1("GET /api/v1/now", s.v1Now) // authoritative clock: UTC instant + panel-tz civil date
-	v1("GET /api/v1/reports/{id}/predictions", s.v1ReportPredictions)
-	v1("GET /api/v1/predictions", s.v1QueryPredictions)
+	v1 := func(pattern, scope string, h http.HandlerFunc) { s.routeScoped(mux, pattern, scope, h) }
+	v1("POST /api/v1/reports", scopeReportsWrite, s.v1Ingest)
+	// Apps only: these three authenticate the app token's own binding (the notification publisher, the
+	// extension identity), which is narrower than a scope, and refuse every other credential.
+	v1("POST /api/v1/notifications", scopeNotificationsPub, s.v1PublishNotification)
+	v1("GET /api/v1/notifications/publisher", scopeNotificationsPub, s.v1NotificationPublisherIdentity)
+	v1("POST /api/v1/extensions/{id}/request", scopeExtensionsRead, s.v1ExtensionRequest) // write for a non-GET request, checked in the handler
+	v1("GET /api/v1/extensions/{id}/principals", scopeExtensionsWrite, s.v1ExtensionPrincipals)
+	v1("GET /api/v1/reports", scopeReportsRead, s.v1QueryReports)
+	v1("GET /api/v1/reports/manifest", scopeReportsRead, s.v1Manifest) // more specific than {id}, matched first
+	v1("GET /api/v1/reports/{id}", scopeReportsRead, s.v1GetReport)
+	v1("DELETE /api/v1/reports/{id}", scopeReportsWrite, s.v1DeleteReport)
+	v1("GET /api/v1/runs", scopeReportsRead, s.v1Runs) // ?mine=1 lists the account's own runs and needs runs:read
+	v1("GET /api/v1/symbols", scopeReportsRead, s.v1Symbols)
+	v1("GET /api/v1/tracking", scopeTrackingRead, s.v1Tracking)
+	v1("PATCH /api/v1/tracking/{id}", scopeTrackingWrite, s.v1TrackingUpdate)
+	v1("GET /api/v1/now", scopeReportsRead, s.v1Now) // authoritative clock: UTC instant + panel-tz civil date
+	v1("GET /api/v1/reports/{id}/predictions", scopePredictionsRead, s.v1ReportPredictions)
+	v1("GET /api/v1/predictions", scopePredictionsRead, s.v1QueryPredictions)
+	// Runs and scheduled tasks (ADR 0054): the same service functions the MCP tools call.
+	v1("GET /api/v1/run-targets", scopeRunsRead, s.v1RunTargets)
+	v1("POST /api/v1/runs", scopeRunsWrite, s.v1StartRun)
+	v1("GET /api/v1/runs/{id}", scopeRunsRead, s.v1GetRun)
+	v1("POST /api/v1/runs/{id}/cancel", scopeRunsWrite, s.v1CancelRun)
+	v1("GET /api/v1/schedules", scopeSchedulesRead, s.v1ListSchedules)
+	v1("POST /api/v1/schedules", scopeSchedulesWrite, s.v1CreateSchedule)
+	v1("GET /api/v1/schedules/{id}", scopeSchedulesRead, s.v1GetSchedule)
+	v1("PATCH /api/v1/schedules/{id}", scopeSchedulesWrite, s.v1UpdateSchedule)
+	v1("DELETE /api/v1/schedules/{id}", scopeSchedulesWrite, s.v1DeleteSchedule)
+	v1("POST /api/v1/schedules/{id}/run", scopeSchedulesWrite, s.v1RunSchedule)
 
 	// ---- Browser (React SPA) API: signed-cookie session auth ----
 	// A session route like the rest, registered without the shared wrapper because it resolves the
@@ -427,6 +446,8 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	s.admin(mux, "POST /api/admin/site-asset", s.apiSiteAssetUpload)
 	s.admin(mux, "GET /api/admin/tokens", s.apiAdminTokens)
 	s.admin(mux, "POST /api/admin/tokens", s.apiTokenAdd)
+	s.admin(mux, "PATCH /api/admin/tokens/{id}", s.apiTokenEdit)
+	s.admin(mux, "POST /api/admin/tokens/{id}/rotate", s.apiTokenRotate)
 	s.admin(mux, "DELETE /api/admin/tokens/{id}", s.apiTokenDelete)
 
 	// ---- Batch-run feature (see docs/adr/0001-batch-run-engine.md) ----

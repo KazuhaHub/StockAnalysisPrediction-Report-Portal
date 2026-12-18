@@ -3,15 +3,15 @@
   "info": {
     "title": "研报门户 · Dify 机器接口 (v1)",
     "version": "1.0.0",
-    "description": "供 Dify 工作流入库/查询/复核研报的机器接口。鉴权：请求头 `Authorization: Bearer <token>`（令牌在系统设置页管理，作用域 ingest|query|all）；浏览器登录的 cookie 会话也满足 query。成功响应为 JSON；错误统一为 `{ok:false,error:{code,message}}`。日期用 `YYYY-MM-DD`。入库为幂等 upsert，去重身份由服务端按 `symbol|date|subtype|title|version` 判定（title 恒参与；无 symbol 的专题报告靠 title 立身。客户端不传 id，kind 不参与）；`source` 可使用稳定格式 `dify/<模块>/<执行版本>`（如 `dify/1-6-4投资决策/V3.15.6`），Portal 会从末尾的 `V...` 识别执行版本并显示。接口返回并寻址的 `id` 是该报告的数字 id。多语言：请求 `/api/openapi.json?lang=en-US` 或 `?lang=zh-TW` 可取得本地化后的 OpenAPI JSON。",
+    "description": "供 Dify 工作流入库/查询/复核研报的机器接口。鉴权：请求头 `Authorization: Bearer <token>`（令牌在系统设置页管理；授权按 `resource:level` 作用域划分，如 `reports:read`、`reports:write`，write 包含 read，旧的 ingest|query|all 仍按对应的作用域集合识别；缺少所需作用域返回 403 `insufficient_scope`）；浏览器登录的 cookie 会话满足读取类作用域；账号的个人访问令牌同样可用，所见与该账号在浏览器中所见一致，但令牌须在创建时选定“API”用途，且门户的 API 访问开关与账号所在单元的 API 访问级别均允许；开关或级别为关返回 403 `access_off`，令牌不是为 API 创建的（含所有 OAuth 令牌，它们只用于 MCP）返回 403 `surface_not_allowed`；运行与定时任务仅账号令牌可用。成功响应为 JSON；错误统一为 `{ok:false,error:{code,message}}`。日期用 `YYYY-MM-DD`。入库为幂等 upsert，去重身份由服务端按 `symbol|date|subtype|title|version` 判定（title 恒参与；无 symbol 的专题报告靠 title 立身。客户端不传 id，kind 不参与）；`source` 可使用稳定格式 `dify/<模块>/<执行版本>`（如 `dify/1-6-4投资决策/V3.15.6`），Portal 会从末尾的 `V...` 识别执行版本并显示。接口返回并寻址的 `id` 是该报告的数字 id。多语言：请求 `/api/openapi.json?lang=en-US` 或 `?lang=zh-TW` 可取得本地化后的 OpenAPI JSON。",
     "x-i18n": {
       "en-US": {
         "title": "Research Report Portal · Dify Machine API (v1)",
-        "description": "Machine API for Dify workflows to ingest, query, and review research reports. Authentication: `Authorization: Bearer <token>`; tokens are managed in System Settings and use the `ingest`, `query`, or `all` scope. A browser cookie session also satisfies query access. Successful responses are JSON; errors use `{ok:false,error:{code,message}}`. Dates use `YYYY-MM-DD`. Ingest is an idempotent upsert. Deduplication is derived server-side from `symbol|date|subtype|title|version`; title always participates, and a thematic report without a `symbol` is identified by its title. `kind` is not part of identity. For producer provenance, `source` may use the stable form `dify/<module>/<execution-version>` such as `dify/1-6-4投资决策/V3.15.6`; the Portal recognizes and displays the trailing `V...`. Clients do not send an id. Returned and path-addressed `id` values are the report's numeric id. Localization: request `/api/openapi.json?lang=en-US` or `?lang=zh-TW` for a localized OpenAPI JSON document."
+        "description": "Machine API for Dify workflows to ingest, query, and review research reports. Authentication: `Authorization: Bearer <token>`; tokens are managed in System Settings and carry a grant of `resource:level` scopes such as `reports:read` and `reports:write` (write includes read); the older `ingest`, `query` and `all` still map onto them. A request that lacks a required scope is refused with 403 `insufficient_scope`. A browser cookie session satisfies the read scopes. A personal account access token is accepted too and reads exactly what its account reads in the browser, provided it was created for the API, the portal's API access switch is on and the account's unit allows API access: a switch or level that is off is refused with 403 `access_off`, and a token not created for the API (every OAuth token is for MCP only) with 403 `surface_not_allowed`. Runs and scheduled tasks are available to account tokens only. Successful responses are JSON; errors use `{ok:false,error:{code,message}}`. Dates use `YYYY-MM-DD`. Ingest is an idempotent upsert. Deduplication is derived server-side from `symbol|date|subtype|title|version`; title always participates, and a thematic report without a `symbol` is identified by its title. `kind` is not part of identity. For producer provenance, `source` may use the stable form `dify/<module>/<execution-version>` such as `dify/1-6-4投资决策/V3.15.6`; the Portal recognizes and displays the trailing `V...`. Clients do not send an id. Returned and path-addressed `id` values are the report's numeric id. Localization: request `/api/openapi.json?lang=en-US` or `?lang=zh-TW` for a localized OpenAPI JSON document."
       },
       "zh-TW": {
         "title": "研報門戶 · Dify 機器介面 (v1)",
-        "description": "供 Dify 工作流入庫/查詢/複核研報的機器介面。鑑權：請求頭 `Authorization: Bearer <token>`（令牌在系統設定頁管理，作用域 ingest|query|all）；瀏覽器登入的 cookie 會話也滿足 query。成功響應為 JSON；錯誤統一為 `{ok:false,error:{code,message}}`。日期用 `YYYY-MM-DD`。入庫為冪等 upsert，去重身份由服務端按 `symbol|date|subtype|title|version` 判定（title 恆參與；無 symbol 的專題報告靠 title 立身。客戶端不傳 id，kind 不參與）；`source` 可使用穩定格式 `dify/<模組>/<執行版本>`（如 `dify/1-6-4投資決策/V3.15.6`），Portal 會從末尾的 `V...` 識別執行版本並顯示。介面返回並尋址的 `id` 是該報告的數字 id。多語言：請求 `/api/openapi.json?lang=en-US` 或 `?lang=zh-TW` 可取得本地化後的 OpenAPI JSON。"
+        "description": "供 Dify 工作流入庫/查詢/複核研報的機器介面。鑑權：請求頭 `Authorization: Bearer <token>`（令牌在系統設定頁管理；授權按 `resource:level` 作用域劃分，如 `reports:read`、`reports:write`，write 包含 read，舊的 ingest|query|all 仍按對應的作用域集合識別；缺少所需作用域返回 403 `insufficient_scope`）；瀏覽器登入的 cookie 會話滿足讀取類作用域；帳號的個人存取令牌同樣可用，所見與該帳號在瀏覽器中所見一致，但令牌須在建立時選定「API」用途，且入口網站的 API 存取開關與帳號所在單元的 API 存取級別均允許；開關或級別為關返回 403 `access_off`，令牌不是為 API 建立的（含所有 OAuth 令牌，它們只用於 MCP）返回 403 `surface_not_allowed`；執行與排程任務僅帳號令牌可用。成功響應為 JSON；錯誤統一為 `{ok:false,error:{code,message}}`。日期用 `YYYY-MM-DD`。入庫為冪等 upsert，去重身份由服務端按 `symbol|date|subtype|title|version` 判定（title 恆參與；無 symbol 的專題報告靠 title 立身。客戶端不傳 id，kind 不參與）；`source` 可使用穩定格式 `dify/<模組>/<執行版本>`（如 `dify/1-6-4投資決策/V3.15.6`），Portal 會從末尾的 `V...` 識別執行版本並顯示。介面返回並尋址的 `id` 是該報告的數字 id。多語言：請求 `/api/openapi.json?lang=en-US` 或 `?lang=zh-TW` 可取得本地化後的 OpenAPI JSON。"
       }
     }
   },
@@ -89,13 +89,13 @@
       "bearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "API 令牌。作用域：ingest（入库/撤回/改跟踪项）、query（读）、all（全部）。",
+        "description": "API 令牌，或账号的访问令牌。作用域为 resource:level（reports、tracking、predictions、runs、schedules），write 包含 read；旧的 ingest（入库/撤回/改跟踪项）、query（读）、all（全部）仍可识别。",
         "x-i18n": {
           "en-US": {
-            "description": "API token. Scopes: ingest (ingest/retract/update tracking items), query (read), and all (both)."
+            "description": "API token or account access token. Scopes are resource:level (reports, tracking, predictions, runs, schedules) and write includes read; the older ingest (ingest/retract/update tracking items), query (read) and all (both) are still understood."
           },
           "zh-TW": {
-            "description": "API 令牌。作用域：ingest（入庫/撤回/改跟蹤項）、query（讀）、all（全部）。"
+            "description": "API 令牌，或帳號的存取令牌。作用域為 resource:level（reports、tracking、predictions、runs、schedules），write 包含 read；舊的 ingest（入庫/撤回/改跟蹤項）、query（讀）、all（全部）仍可識別。"
           }
         }
       }
@@ -905,7 +905,7 @@
         ],
         "operationId": "ingestReport",
         "summary": "入库（幂等 upsert）一篇报告，可附带 tracking 假设项",
-        "x-scope": "ingest",
+        "x-scope": "reports:write",
         "description": "去重身份由服务端按 symbol|date|subtype|title|version 判定（不接受客户端 id，不含 kind）。title 恒参与，所以同一天同类型的不同选题各自成篇、互不覆盖；无 symbol 的专题报告靠 title 立身。再次入库同一身份会整行覆盖。响应 created 区分新建/覆盖，id 是该报告的数字 id。正文上限 16MB；body_md 或 body_html 至少一项须含非空白内容。若 body_md 存在，服务端以 Markdown 为准并丢弃 body_html，详情读取时再渲染 HTML。",
         "x-i18n": {
           "en-US": {
@@ -1013,7 +1013,7 @@
         ],
         "operationId": "queryReports",
         "summary": "搜索历史报告（分页，返回 total）",
-        "x-scope": "query",
+        "x-scope": "reports:read",
         "description": "至少给一个过滤器：symbol、q、run_id、subtype/rtype、kind、source、date、since 或 until。q 匹配 标题/代码/现名/正文。按报告日期倒序、同日按 time 倒序。",
         "x-i18n": {
           "en-US": {
@@ -1323,7 +1323,7 @@
         ],
         "operationId": "reportManifest",
         "summary": "预探某标的的报告清单（总数/按日期/大类/小类）",
-        "x-scope": "query",
+        "x-scope": "reports:read",
         "x-i18n": {
           "en-US": {
             "summary": "Probe one symbol's report manifest by total, date, category, and subtype",
@@ -1440,7 +1440,7 @@
         ],
         "operationId": "getReport",
         "summary": "取单篇完整正文（含 body_md + body_html）",
-        "x-scope": "query",
+        "x-scope": "reports:read",
         "x-i18n": {
           "en-US": {
             "summary": "Fetch one report with full body_md and body_html",
@@ -1547,7 +1547,7 @@
         ],
         "operationId": "deleteReport",
         "summary": "撤回一篇报告（级联删除其 tracking，幂等）",
-        "x-scope": "ingest",
+        "x-scope": "reports:write",
         "x-i18n": {
           "en-US": {
             "summary": "Retract one report and cascade-delete its tracking items; idempotent",
@@ -1640,13 +1640,111 @@
       }
     },
     "/api/v1/runs": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "startRun",
+        "summary": "Start an analysis run",
+        "x-scope": "runs:write",
+        "description": "Submit one run (one row) or a batch (several rows) of a workflow from GET /api/v1/run-targets. It spends the account's run quota and, for priority urgent, an urgent ticket. It answers at once with the run id and its queue position; poll GET /api/v1/runs/{id} after poll_after_seconds until done is true. The run is recorded as started through the API (via=api). Starting a run is not idempotent: if a request's answer was lost, list the account's runs (GET /api/v1/runs?mine=1) before submitting again. Account tokens only: a run needs an account, for its quota, its unit's priority, its notifications and its \"started by\", so machine tokens cannot hold this scope. Calls the same service function as the MCP tool of the same name, so every run rule (run window, urgent tickets, active-run cap, workflow allow-list, quota) applies here too.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "target_id",
+                  "rows"
+                ],
+                "properties": {
+                  "target_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The workflow id from GET /api/v1/run-targets."
+                  },
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "description": "One object per run, keyed by the workflow's input keys. One row is a single run, several rows a batch. Each value is at most 8000 bytes.",
+                    "items": {
+                      "type": "object",
+                      "maxProperties": 40,
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "priority": {
+                    "type": "string",
+                    "enum": [
+                      "normal",
+                      "urgent",
+                      "idle"
+                    ],
+                    "description": "normal (default), urgent (spends an urgent ticket) or idle (runs when the queue is idle)."
+                  },
+                  "run_at": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "description": "Start no earlier than this RFC 3339 time."
+                  },
+                  "max_retries": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  },
+                  "concurrency": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The run was queued: {ok, run:{id, status, done, rows, counts, ahead, scheduled, poll_after_seconds, ...}, priority, downgraded?, note?}. 200 with reused:true and report instead when the identical analysis already exists today and nothing was queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_param (the body fails the schema), bad_json, invalid_request (the workflow is not available to the account, or the rows do not match its inputs), or a refusal of the run rules such as quota_exceeded or outside_run_window"
+          },
+          "401": {
+            "description": "Missing or invalid credentials (unauthorized)"
+          },
+          "403": {
+            "description": "The credential does not grant the scope (insufficient_scope), or the account is held at the second-factor enrolment wall (enrolment_required)"
+          }
+        }
+      },
       "get": {
         "tags": [
           "discovery"
         ],
         "operationId": "listRuns",
         "summary": "报告组视图（每个 标的+日期+大类 一行）",
-        "x-scope": "query",
+        "x-scope": "reports:read",
         "x-i18n": {
           "en-US": {
             "summary": "Report-group view, one row per symbol + date + category",
@@ -1678,6 +1776,26 @@
           }
         },
         "parameters": [
+          {
+            "name": "mine",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "给 1 时列出已认证账号自己的运行，而不是报告组（作用域 runs:read，仅账号令牌）。此时不需要 symbol；limit（1-50，默认 20）与 offset 用于分页，由新到旧。",
+            "x-i18n": {
+              "en-US": {
+                "description": "Give 1 to list the authenticated account's own runs instead of report groups (scope runs:read, account tokens only). symbol is then not required; limit (1-50, default 20) and offset page the list, newest first."
+              },
+              "zh-TW": {
+                "description": "給 1 時列出已認證帳號自己的執行，而不是報告組（作用域 runs:read，僅帳號令牌）。此時不需要 symbol；limit（1-50，預設 20）與 offset 用於分頁，由新到舊。"
+              }
+            }
+          },
           {
             "name": "symbol",
             "in": "query",
@@ -1776,7 +1894,7 @@
         ],
         "operationId": "listSymbols",
         "summary": "列出有报告的股票（按报告数排序，可补全）",
-        "x-scope": "query",
+        "x-scope": "reports:read",
         "x-i18n": {
           "en-US": {
             "summary": "List stocks with reports, sorted by report count, for autocomplete",
@@ -1882,7 +2000,7 @@
         ],
         "operationId": "listTracking",
         "summary": "列出某标的的假设/跟踪项（返回 id 供 PATCH）",
-        "x-scope": "query",
+        "x-scope": "tracking:read",
         "x-i18n": {
           "en-US": {
             "summary": "List one symbol's assumption/tracking items, returning ids for PATCH",
@@ -2025,7 +2143,7 @@
         ],
         "operationId": "updateTracking",
         "summary": "按 id 更新单个假设/跟踪项的状态或复核点",
-        "x-scope": "ingest",
+        "x-scope": "tracking:write",
         "x-i18n": {
           "en-US": {
             "summary": "Update one assumption/tracking item's status or review point by id",
@@ -2191,7 +2309,7 @@
         ],
         "operationId": "reportPredictions",
         "summary": "一份报告的结构化预测及其结算结果",
-        "x-scope": "query",
+        "x-scope": "predictions:read",
         "description": "返回该报告历次入库写入的预测集（含被拒、缺席、回测），按写入时间从早到晚，最多 200 集，被选为展示和计入统计的两集一定保留。每集带其预测项与各检查点的结算结果。可见性跟随报告本身的阅读权限：读不到的报告返回 404，而不是空列表。display_set_id 跟随报告当前正文；counted_set_id 是该报告在统一的全体月度分类中的计入集，对受保护的读者或分类出错时省略。membership 与结算阶段是读取时才算出的元数据，settlement_paused 是独立的评估器提示。某个检查点的 expected 为 true 时，not_before 是由核实过的交易所休市安排推出的预计日期，不是已观察到的交易日；没有该标记时，显示的日期仍只是不早于该日的下限。机器的持久查询令牌得到不受视角限制的完整视图；浏览器会话按其所属组织单元的预测访问范围返回，并可附带指向同一分析另一写成形式的 sibling 与 counted_edition 链接；App 桥接令牌（已安装 App 持有的短期令牌）一律返回 403 forecast_unavailable，不读取任何预测记录。",
         "parameters": [
           {
@@ -2299,7 +2417,7 @@
         ],
         "operationId": "queryPredictions",
         "summary": "按股票与日期范围查询结构化预测",
-        "x-scope": "query",
+        "x-scope": "predictions:read",
         "description": "按 made_on（门户收到报告的上海日期）过滤，从新到旧返回。symbol 必填。机器的持久查询令牌得到不受视角限制的完整视图；浏览器会话按其所属组织单元的预测访问范围返回；App 桥接令牌（已安装 App 持有的短期令牌）一律返回 403 forecast_unavailable，不读取任何预测记录。",
         "parameters": [
           {
@@ -2424,7 +2542,7 @@
         ],
         "operationId": "now",
         "summary": "门户权威时钟：UTC 时刻 + 面板时区的日历日期",
-        "x-scope": "query",
+        "x-scope": "reports:read",
         "description": "返回 UTC 时刻（utc，RFC3339 带 Z）与面板时区下的 date/datetime/tz。生产端（如 Dify）据此锚定“今天”，避免自身沙箱时钟（常为 UTC）把中国市场研报错标一天。面板时区在系统设置页配置，默认跟随系统时区。",
         "x-i18n": {
           "en-US": {
@@ -2482,6 +2600,605 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/run-targets": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "listRunTargets",
+        "summary": "List the workflows the account may run",
+        "x-scope": "runs:read",
+        "description": "The workflows this account may run, each with the inputs POST /api/v1/runs needs, plus the run quota and the urgent-ticket balance. Use surface=recurring for the workflows a scheduled task accepts. Account tokens only: a run needs an account, for its quota, its unit's priority, its notifications and its \"started by\", so machine tokens cannot hold this scope. Calls the same service function as the MCP tool of the same name, so every run rule (run window, urgent tickets, active-run cap, workflow allow-list, quota) applies here too.",
+        "parameters": [
+          {
+            "name": "surface",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "run",
+                "recurring"
+              ]
+            },
+            "description": "run (default): workflows for POST /api/v1/runs; recurring: workflows a schedule accepts."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "surface is not run or recurring (invalid_param)"
+          },
+          "401": {
+            "description": "Missing or invalid credentials (unauthorized)"
+          },
+          "403": {
+            "description": "The credential does not grant the scope (insufficient_scope), or the account is held at the second-factor enrolment wall (enrolment_required)"
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{id}": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "getRun",
+        "summary": "Read one of the account's own runs",
+        "x-scope": "runs:read",
+        "description": "A run's state: queued (with how many runs are ahead), scheduled, running or finished, per-row counts, errors and, once done is true, the ids and titles of the reports it produced that the account may read. Someone else's run is the same answer as a missing one. Account tokens only: a run needs an account, for its quota, its unit's priority, its notifications and its \"started by\", so machine tokens cannot hold this scope. Calls the same service function as the MCP tool of the same name, so every run rule (run window, urgent tickets, active-run cap, workflow allow-list, quota) applies here too.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such run among the account's own (not_found)"
+          },
+          "401": {
+            "description": "Missing or invalid credentials (unauthorized)"
+          },
+          "403": {
+            "description": "The credential does not grant the scope (insufficient_scope), or the account is held at the second-factor enrolment wall (enrolment_required)"
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{id}/cancel": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "cancelRun",
+        "summary": "Cancel one of the account's own runs",
+        "x-scope": "runs:write",
+        "description": "Cancel a run that is still queued, scheduled or running. A run that has already finished is left as it is. Cancelling does not refund run quota or an urgent ticket. Account tokens only: a run needs an account, for its quota, its unit's priority, its notifications and its \"started by\", so machine tokens cannot hold this scope. Calls the same service function as the MCP tool of the same name, so every run rule (run window, urgent tickets, active-run cap, workflow allow-list, quota) applies here too.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ok, id, cancelled, status, note?}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such run among the account's own (not_found)"
+          },
+          "401": {
+            "description": "Missing or invalid credentials (unauthorized)"
+          },
+          "403": {
+            "description": "The credential does not grant the scope (insufficient_scope), or the account is held at the second-factor enrolment wall (enrolment_required)"
+          }
+        }
+      }
+    },
+    "/api/v1/schedules": {
+      "get": {
+        "tags": [
+          "schedules"
+        ],
+        "operationId": "listSchedules",
+        "summary": "List the account's scheduled tasks",
+        "x-scope": "schedules:read",
+        "description": "Scheduled tasks (standing runs fired on a daily, weekly or monthly cadence), newest first, each with its workflow, cadence, whether it is enabled and when it fires next. Times of day are in the portal's panel time zone, named in the timezone field, not UTC. Available while the Scheduled tasks app is open for the account's unit. Account tokens only: a run needs an account, for its quota, its unit's priority, its notifications and its \"started by\", so machine tokens cannot hold this scope. Calls the same service function as the MCP tool of the same name, so every run rule (run window, urgent tickets, active-run cap, workflow allow-list, quota) applies here too.",
+        "responses": {
+          "200": {
+            "description": "{ok, timezone, total, truncated, schedules:[...]}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials (unauthorized)"
+          },
+          "403": {
+            "description": "The credential does not grant the scope (insufficient_scope), or the account is held at the second-factor enrolment wall (enrolment_required)"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "schedules"
+        ],
+        "operationId": "createSchedule",
+        "summary": "Create a scheduled task",
+        "x-scope": "schedules:write",
+        "description": "Create a standing run: the rows (as POST /api/v1/runs takes them) of a workflow from GET /api/v1/run-targets?surface=recurring, fired on a daily, weekly or monthly cadence. at_time is HH:MM in the panel time zone. weekly needs weekday (0 Sunday to 6 Saturday), monthly needs monthday (1 to 31, clamped to the month's length). It is enabled unless enabled is false. Each fire queues a run that spends run quota. Account tokens only: a run needs an account, for its quota, its unit's priority, its notifications and its \"started by\", so machine tokens cannot hold this scope. Calls the same service function as the MCP tool of the same name, so every run rule (run window, urgent tickets, active-run cap, workflow allow-list, quota) applies here too.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "target_id",
+                  "rows",
+                  "freq",
+                  "at_time"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "target_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "description": "One object per run, keyed by the workflow's input keys. One row is a single run, several rows a batch. Each value is at most 8000 bytes.",
+                    "items": {
+                      "type": "object",
+                      "maxProperties": 40,
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "freq": {
+                    "type": "string",
+                    "enum": [
+                      "daily",
+                      "weekly",
+                      "monthly"
+                    ]
+                  },
+                  "at_time": {
+                    "type": "string",
+                    "pattern": "^\\d{2}:\\d{2}$"
+                  },
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "monthday": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31
+                  },
+                  "priority": {
+                    "type": "string",
+                    "enum": [
+                      "normal",
+                      "idle"
+                    ]
+                  },
+                  "max_retries": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  },
+                  "concurrency": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "{ok, timezone, schedule:{id, name, enabled, next_run, ...}}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_param, bad_json, or a refusal of the schedule rules (schedule_refused)"
+          },
+          "401": {
+            "description": "Missing or invalid credentials (unauthorized)"
+          },
+          "403": {
+            "description": "The credential does not grant the scope (insufficient_scope), or the account is held at the second-factor enrolment wall (enrolment_required)"
+          }
+        }
+      }
+    },
+    "/api/v1/schedules/{id}": {
+      "get": {
+        "tags": [
+          "schedules"
+        ],
+        "operationId": "getSchedule",
+        "summary": "Read one scheduled task",
+        "x-scope": "schedules:read",
+        "description": "One scheduled task with its full run template (rows) and its most recent fires; each fire carries a run_id while the account owns that run. Account tokens only: a run needs an account, for its quota, its unit's priority, its notifications and its \"started by\", so machine tokens cannot hold this scope. Calls the same service function as the MCP tool of the same name, so every run rule (run window, urgent tickets, active-run cap, workflow allow-list, quota) applies here too.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such schedule among the account's own (not_found)"
+          },
+          "401": {
+            "description": "Missing or invalid credentials (unauthorized)"
+          },
+          "403": {
+            "description": "The credential does not grant the scope (insufficient_scope), or the account is held at the second-factor enrolment wall (enrolment_required)"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "schedules"
+        ],
+        "operationId": "updateSchedule",
+        "summary": "Change a scheduled task",
+        "x-scope": "schedules:write",
+        "description": "Change the fields you give; the others stay as they are. rows replaces the whole template. enabled pauses or resumes the task in the same request (the MCP surface does this with a separate tool). The request is not atomic: the fields are applied first and enabled second, so if enabled is refused (for instance resuming a task whose workflow the account may no longer schedule) the other changes have already been saved and the answer is the error. At least one field is required. Account tokens only: a run needs an account, for its quota, its unit's priority, its notifications and its \"started by\", so machine tokens cannot hold this scope. Calls the same service function as the MCP tool of the same name, so every run rule (run window, urgent tickets, active-run cap, workflow allow-list, quota) applies here too.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "target_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "description": "One object per run, keyed by the workflow's input keys. One row is a single run, several rows a batch. Each value is at most 8000 bytes.",
+                    "items": {
+                      "type": "object",
+                      "maxProperties": 40,
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "freq": {
+                    "type": "string",
+                    "enum": [
+                      "daily",
+                      "weekly",
+                      "monthly"
+                    ]
+                  },
+                  "at_time": {
+                    "type": "string",
+                    "pattern": "^\\d{2}:\\d{2}$"
+                  },
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "monthday": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31
+                  },
+                  "priority": {
+                    "type": "string",
+                    "enum": [
+                      "normal",
+                      "idle"
+                    ]
+                  },
+                  "max_retries": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  },
+                  "concurrency": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{ok, timezone, schedule:{...}, changed?}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "missing_param (no field given), invalid_param, or schedule_refused"
+          },
+          "404": {
+            "description": "No such schedule among the account's own (not_found)"
+          },
+          "401": {
+            "description": "Missing or invalid credentials (unauthorized)"
+          },
+          "403": {
+            "description": "The credential does not grant the scope (insufficient_scope), or the account is held at the second-factor enrolment wall (enrolment_required)"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "schedules"
+        ],
+        "operationId": "deleteSchedule",
+        "summary": "Delete a scheduled task",
+        "x-scope": "schedules:write",
+        "description": "Delete one scheduled task and its fire history. Runs it already queued are left alone. This cannot be undone; to stop a task for a while set enabled to false. Account tokens only: a run needs an account, for its quota, its unit's priority, its notifications and its \"started by\", so machine tokens cannot hold this scope. Calls the same service function as the MCP tool of the same name, so every run rule (run window, urgent tickets, active-run cap, workflow allow-list, quota) applies here too.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ok, id, name, deleted}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such schedule among the account's own (not_found)"
+          },
+          "401": {
+            "description": "Missing or invalid credentials (unauthorized)"
+          },
+          "403": {
+            "description": "The credential does not grant the scope (insufficient_scope), or the account is held at the second-factor enrolment wall (enrolment_required)"
+          }
+        }
+      }
+    },
+    "/api/v1/schedules/{id}/run": {
+      "post": {
+        "tags": [
+          "schedules"
+        ],
+        "operationId": "runScheduleNow",
+        "summary": "Run a scheduled task now",
+        "x-scope": "schedules:write",
+        "description": "Queue the task's run immediately, outside its cadence; the next scheduled fire is unaffected. It answers at once with the run id. Every call queues another run. Account tokens only: a run needs an account, for its quota, its unit's priority, its notifications and its \"started by\", so machine tokens cannot hold this scope. Calls the same service function as the MCP tool of the same name, so every run rule (run window, urgent tickets, active-run cap, workflow allow-list, quota) applies here too.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "{ok, schedule_id, run:{id, status, ...}, note?}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such schedule among the account's own (not_found)"
+          },
+          "401": {
+            "description": "Missing or invalid credentials (unauthorized)"
+          },
+          "403": {
+            "description": "The credential does not grant the scope (insufficient_scope), or the account is held at the second-factor enrolment wall (enrolment_required)"
           }
         }
       }
@@ -2623,6 +3340,7 @@
     "/api/v1/notifications": {
       "post": {
         "operationId": "publishNotification",
+        "x-scope": "notifications:write",
         "summary": "Publish a source-owned notification",
         "description": "Requires a dedicated notify:<publisher> machine token or a bound administrator-issued app token with notify scope. all, query, ingest and cookie sessions do not authorize publication. The server derives the event namespace, recipients and destination rules. Reusing occurrence_id is idempotent for identical content; changed content conflicts. At most 120 new source events per rolling hour.",
         "security": [
@@ -2719,6 +3437,7 @@
     "/api/v1/extensions/{id}/request": {
       "post": {
         "summary": "Proxy a viewer-bound request to an installed application backend",
+        "x-scope": "extensions:read",
         "description": "Requires an ephemeral app-bound bridge token for the same installed app. Machine API tokens are refused. Inner GET requires extension.read; POST/PUT/DELETE require extension.manage and a current administrator. The fixed registration controls destination and route policy. No caller headers, credentials or identity claims are accepted. Private responses use Cache-Control: no-store.",
         "tags": [
           "Extensions"
@@ -2796,6 +3515,7 @@
     "/api/v1/extensions/{id}/principals": {
       "get": {
         "summary": "List opaque grant principals for the current application",
+        "x-scope": "extensions:write",
         "description": "Only app-bound extension.manage tokens belonging to a current administrator may read this directory. Returns opaque OU or account identities and labels, never profile or credential fields.",
         "tags": [
           "Extensions"
@@ -2850,6 +3570,7 @@
     "/api/v1/notifications/publisher": {
       "get": {
         "summary": "Read the authenticated notification publisher namespace without publishing",
+        "x-scope": "notifications:write",
         "description": "Requires a dedicated notify:<name> service credential or authorized app-bound notify token. Generic all, query and ingest scopes are refused. Returns its publisher namespace and event selector only, with Cache-Control: no-store.",
         "tags": [
           "Notifications"

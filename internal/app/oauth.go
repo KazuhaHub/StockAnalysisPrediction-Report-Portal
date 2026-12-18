@@ -192,7 +192,7 @@ func (s *Server) oauthProtectedResource(w http.ResponseWriter, r *http.Request) 
 		"resource":                 base + "/mcp",
 		"authorization_servers":    []string{base},
 		"bearer_methods_supported": []string{"header"},
-		"scopes_supported":         []string{"mcp:read", "mcp:account"},
+		"scopes_supported":         oauthScopesSupported(),
 		"resource_name":            s.mcpDisplayName(),
 	})
 }
@@ -214,7 +214,7 @@ func (s *Server) oauthServerMetadata(w http.ResponseWriter, r *http.Request) {
 		"code_challenge_methods_supported":           []string{"S256"},
 		"token_endpoint_auth_methods_supported":      []string{"none"},
 		"revocation_endpoint_auth_methods_supported": []string{"none"},
-		"scopes_supported":                           []string{"mcp:read", "mcp:account"},
+		"scopes_supported":                           oauthScopesSupported(),
 	})
 }
 
@@ -444,15 +444,17 @@ func (s *Server) makeRoomForClient() bool {
 // oauthRequest is an authorization request that passed validation and waits for a person's answer.
 type oauthRequest struct {
 	clientID, redirectURI, challenge, state, resource string
-	level                                             string // what the client asked for (scope), a hint for the form
-	redirectGiven                                     bool   // redirect_uri was in the request, so the token request must repeat it
-	source                                            string // who started it, for the per-source bound
+	level                                             string     // what the client asked for (scope), a hint for the form
+	requested                                         scopeGrant // the resource:level scopes the client named, which the form ticks by default
+	redirectGiven                                     bool       // redirect_uri was in the request, so the token request must repeat it
+	source                                            string     // who started it, for the per-source bound
 	created, expires                                  time.Time
 }
 
 // oauthCode is an issued authorization code.
 type oauthCode struct {
 	user, clientID, redirectURI, challenge, level, resource string
+	scopes                                                  string // the grant the person approved, canonical; empty when the approval named none
 	redirectGiven                                           bool
 	expires                                                 time.Time
 	used                                                    bool
@@ -700,10 +702,7 @@ func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		consentError("invalid_target")
 		return
 	}
-	level := mcpLevelRead
-	if strings.Contains(" "+q.Get("scope")+" ", " mcp:account ") {
-		level = mcpLevelAccount
-	}
+	level, requested := oauthRequestedScopes(q.Get("scope"))
 	id, err := randomOAuthString("", 32)
 	if err != nil {
 		consentError("server_error")
@@ -715,7 +714,7 @@ func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.oauth.putRequest(id, &oauthRequest{clientID: client.ID, redirectURI: redirect, redirectGiven: redirectGiven,
-		challenge: q.Get("code_challenge"), state: q.Get("state"), resource: resource, level: level,
+		challenge: q.Get("code_challenge"), state: q.Get("state"), resource: resource, level: level, requested: requested,
 		source: oauthSource(r, s.trustedNets), expires: now.Add(oauthRequestTTL)}, now)
 	http.Redirect(w, r, "/oauth/consent?request="+url.QueryEscape(id), http.StatusFound)
 }
@@ -736,6 +735,37 @@ func oauthRedirectInfo(raw string) map[string]any {
 		}
 	}
 	return map[string]any{"uri": raw, "kind": kind, "host": host}
+}
+
+// oauthRequestedScopes reads an authorization request's scope parameter. mcp:read and mcp:account are the
+// levels MCP clients asked for before the registry existed; resource:level is the grant of ADR 0054. A
+// name the portal does not know is ignored, as RFC 6749 section 3.3 allows. The level is the highest the
+// request implies, and requested is the explicit grant, empty when the client named none.
+func oauthRequestedScopes(param string) (level string, requested scopeGrant) {
+	level, requested = mcpLevelRead, scopeGrant{}
+	hold := grantableTo(credAccount)
+	for _, name := range strings.Fields(param) {
+		switch {
+		case name == "mcp:account":
+			level = mcpLevelAccount
+		case registeredScope(name) && hold.Has(name):
+			requested.add(name)
+		}
+	}
+	if requested.hasWrite() {
+		level = mcpLevelAccount
+	}
+	return level, requested
+}
+
+// oauthDefaultScopes is what the consent form ticks: the scopes the client named, or, when it named none,
+// the old default for its level (mcp:account is everything an account may hold, anything else is the
+// library's read scopes). It is a default for the person to change, never a limit.
+func oauthDefaultScopes(level string, requested scopeGrant) scopeGrant {
+	if len(requested) > 0 {
+		return requested
+	}
+	return accountDefaultGrant(level)
 }
 
 // allowedOAuthLevels is the levels an account's unit lets it grant, lowest first.
@@ -806,8 +836,28 @@ func (s *Server) apiOAuthRequestInfo(w http.ResponseWriter, r *http.Request, use
 			def = req.level
 		}
 	}
+	// The scopes the person may tick are those the account can use now (role, unit level, app); the ones
+	// ticked are the client's request, or the old default for its level. Both are expanded, so a
+	// checkbox exists for every level a resource has.
+	allowedScopes, defaultScopes := []string{}, []string{}
+	if s.mcpEnabled() {
+		p := s.newPrincipal(&principal{kind: credAccount, user: user, level: pol.Access, grant: accountMaxGrant(pol.Access)})
+		for _, sc := range allScopes() {
+			if p.can(sc) {
+				allowedScopes = append(allowedScopes, sc)
+			}
+		}
+		for _, sc := range oauthDefaultScopes(req.level, req.requested).Expanded() {
+			if p.can(sc) {
+				defaultScopes = append(defaultScopes, sc)
+			}
+		}
+	}
+	requestedScopes := oauthDefaultScopes(req.level, req.requested).Expanded()
 	writeJSON(w, map[string]any{
-		"enabled": s.mcpEnabled(), "access": pol.Access, "allowed_levels": allowed, "default_level": def,
+		"allowed_scopes": allowedScopes, "default_scopes": defaultScopes, "requested_scopes": requestedScopes,
+		"scopes_named": len(req.requested) > 0,
+		"enabled":      s.mcpEnabled(), "access": pol.Access, "allowed_levels": allowed, "default_level": def,
 		"lifetime_days": normalizeMCPTokenMaxDays(pol.MaxDays),
 		"recent_signin": s.recentSignIn(r, user),
 		"client":        map[string]any{"id": client.ID, "name": client.Name},
@@ -836,6 +886,9 @@ func (s *Server) apiOAuthDecision(w http.ResponseWriter, r *http.Request, user s
 	var in struct {
 		Allow bool   `json:"allow"`
 		Level string `json:"level"`
+		// Scopes is the grant the person approved (ADR 0054). Given, it is the approval and level follows
+		// from it; left out, level is the approval, as before the registry.
+		Scopes *[]string `json:"scopes"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		mcpRefusal(w, http.StatusBadRequest, "bad_request")
@@ -875,6 +928,28 @@ func (s *Server) apiOAuthDecision(w http.ResponseWriter, r *http.Request, user s
 		mcpRefusal(w, http.StatusForbidden, "mcp_oauth_method_off")
 		return
 	}
+	approved := scopeGrant(nil)
+	if in.Scopes != nil {
+		var perr error
+		if approved, perr = parseScopeList(*in.Scopes); perr != nil || len(approved) == 0 {
+			mcpRefusal(w, http.StatusBadRequest, "invalid_scope")
+			return
+		}
+		if in.Level == "" {
+			in.Level = mcpLevelRead
+			if approved.hasWrite() {
+				in.Level = mcpLevelAccount
+			}
+		}
+		if in.Level == mcpLevelRead && approved.hasWrite() {
+			mcpRefusal(w, http.StatusBadRequest, "scope_over_level")
+			return
+		}
+		if over := s.scopesAccountLacks(user, approved, pol); len(over) > 0 {
+			writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "scope_not_allowed", "code": "scope_not_allowed", "scopes": over})
+			return
+		}
+	}
 	if in.Level != mcpLevelRead && in.Level != mcpLevelAccount {
 		mcpRefusal(w, http.StatusBadRequest, "mcp_level_value")
 		return
@@ -894,14 +969,14 @@ func (s *Server) apiOAuthDecision(w http.ResponseWriter, r *http.Request, user s
 	}
 	code, err := randomOAuthString("", 32)
 	if err != nil || !s.oauth.putCode(code, &oauthCode{user: user, clientID: client.ID, redirectURI: req.redirectURI, challenge: req.challenge,
-		level: in.Level, resource: req.resource, redirectGiven: req.redirectGiven, expires: now.Add(oauthCodeTTL)}, now) {
+		level: in.Level, scopes: approved.String(), resource: req.resource, redirectGiven: req.redirectGiven, expires: now.Add(oauthCodeTTL)}, now) {
 		jsonError(w, http.StatusServiceUnavailable, "could not issue the approval, try again")
 		return
 	}
 	s.st.TouchOAuthClient(client.ID, now)
 	host, _ := oauthRedirectInfo(req.redirectURI)["host"].(string)
 	s.recordChange(r, user, AuditOAuthConsent, "oauth_client", client.ID,
-		map[string]any{"client_name": client.Name, "redirect_host": host, "level": in.Level})
+		map[string]any{"client_name": client.Name, "redirect_host": host, "level": in.Level, "scopes": approved.String()})
 	writeJSON(w, map[string]any{"redirect": oauthRedirectWith(req.redirectURI, map[string]string{"code": code, "state": req.state})})
 }
 
@@ -957,10 +1032,16 @@ func newOAuthIssue() (oauthIssue, error) {
 	return i, nil
 }
 
-func oauthTokenResponse(w http.ResponseWriter, i oauthIssue, level string) {
+// oauthTokenResponse is the token endpoint's answer. scope is the grant when the approval named one, and
+// the level's old name otherwise.
+func oauthTokenResponse(w http.ResponseWriter, i oauthIssue, level, scopes string) {
+	scope := "mcp:" + level
+	if scopes != "" {
+		scope = scopes
+	}
 	oauthJSON(w, http.StatusOK, map[string]any{
 		"access_token": i.access, "token_type": "Bearer", "expires_in": int(oauthAccessTTL / time.Second),
-		"refresh_token": i.refresh, "scope": "mcp:" + level,
+		"refresh_token": i.refresh, "scope": scope,
 	})
 }
 
@@ -1029,7 +1110,7 @@ func (s *Server) oauthExchangeCode(w http.ResponseWriter, r *http.Request, clien
 		return
 	}
 	tok := AccountToken{Username: c.user, Name: client.Name, Kind: mcpKindOAuth, Prefix: i.accessPrefix, Level: c.level, ClientID: client.ID,
-		CreatedAt: mcpInstant(now), ExpiresAt: mcpInstant(now.Add(oauthAccessTTL))}
+		CreatedAt: mcpInstant(now), ExpiresAt: mcpInstant(now.Add(oauthAccessTTL)), Scopes: c.scopes}
 	refreshEnds := mcpGrantEnds(now, pol.MaxDays)
 	id, replaced, err := s.st.CreateOAuthGrant(tok, i.accessHash, i.refreshHash, refreshEnds, now, mcpLiveTokensMax, pol.MaxDays, pol.Methods)
 	if errors.Is(err, errMCPTokenCap) {
@@ -1057,8 +1138,8 @@ func (s *Server) oauthExchangeCode(w http.ResponseWriter, r *http.Request, clien
 			map[string]any{"by": "replaced", "holder": c.user, "name": client.Name, "level": c.level})
 	}
 	s.recordChange(r, c.user, AuditMCPTokenCreate, "mcp_token", itoa64(id),
-		map[string]any{"name": client.Name, "kind": mcpKindOAuth, "level": c.level, "client_id": client.ID, "idle_days": normalizeMCPTokenMaxDays(pol.MaxDays)})
-	oauthTokenResponse(w, i, level)
+		map[string]any{"name": client.Name, "kind": mcpKindOAuth, "level": c.level, "client_id": client.ID, "idle_days": normalizeMCPTokenMaxDays(pol.MaxDays), "scopes": c.scopes})
+	oauthTokenResponse(w, i, level, c.scopes)
 }
 
 // endReplayedGrant revokes the grant a replayed code had bought.
@@ -1166,7 +1247,13 @@ func (s *Server) oauthRefreshGrant(w http.ResponseWriter, r *http.Request, clien
 		return
 	}
 	s.st.TouchOAuthClient(client.ID, now)
-	oauthTokenResponse(w, i, level)
+	// The scope answered is what the credential may do now: the grant narrowed by the unit's level and by the
+	// account's role, as every request resolves it, not the grant as approved.
+	scopes := grant.Scopes
+	if scopes != "" {
+		scopes = strings.Join(s.accountPrincipal(&accountSession{tok: &grant, user: u, pol: pol, level: level}).effective(), " ")
+	}
+	oauthTokenResponse(w, i, level, scopes)
 }
 
 // ---------- revocation ----------
@@ -1204,4 +1291,17 @@ func (s *Server) oauthRevoke(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	oauthJSON(w, http.StatusOK, map[string]any{})
+}
+
+// oauthScopesSupported is what the metadata documents: the two levels MCP clients have always asked for,
+// and every scope an account credential may hold.
+func oauthScopesSupported() []string {
+	out := []string{"mcp:read", "mcp:account"}
+	hold := grantableTo(credAccount)
+	for _, sc := range allScopes() {
+		if hold.Has(sc) {
+			out = append(out, sc)
+		}
+	}
+	return out
 }

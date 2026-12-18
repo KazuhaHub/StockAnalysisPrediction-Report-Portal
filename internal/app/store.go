@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/url"
 	"sort"
@@ -1729,9 +1730,15 @@ func scanNewRow(rows *sql.Rows) Rep {
 }
 
 // ApiToken is a single API token (multiple coexist, with note/scope/validity period).
+//
+// Scope is the legacy single-name column (all, ingest, query, notify:<service>, or "custom" for a token
+// created under the grant model); Scopes is the grant itself (ADR 0054), the canonical resource:level list.
 type ApiToken struct {
 	ID                                              int64
 	Prefix, Name, Scope, Created, Expires, LastUsed string
+	Scopes                                          []string
+	// LegacyWriteOnly marks a token that still carries the legacy `ingest` scope (see MachineToken).
+	LegacyWriteOnly bool
 }
 
 func tokenDigest(token string) string {
@@ -1746,17 +1753,37 @@ func tokenPrefix(token string) string {
 	return token[:8]
 }
 
+// CreateToken stores a machine token under one of the legacy single names (all, ingest, query) or a
+// notification service scope (notify:<service>). It is the compatibility form of CreateMachineToken: the
+// name is mapped to a grant by the table of ADR 0054 section 5.
 func (s *Store) CreateToken(token, name, scope, expires string) error {
 	if scope == "" {
 		scope = "all"
 	}
-	_, err := s.exec(`INSERT INTO api_tokens(token_hash,token_prefix,name,scope,created_at,expires_at) VALUES(?,?,?,?,?,?)`,
-		tokenDigest(token), tokenPrefix(token), name, scope, nowStr(), expires)
+	if strings.HasPrefix(scope, "notify:") {
+		// A publisher identity, not a grant of the machine API: its name is read from scope.
+		_, err := s.exec(`INSERT INTO api_tokens(token_hash,token_prefix,name,scope,scopes,created_at,expires_at) VALUES(?,?,?,?,?,?,?)`,
+			tokenDigest(token), tokenPrefix(token), name, scope, "", nowStr(), expires)
+		return err
+	}
+	g, ok := legacyMachineGrant(scope)
+	if !ok {
+		return fmt.Errorf("unknown token scope %q", scope)
+	}
+	return s.CreateMachineToken(token, name, g, expires)
+}
+
+// CreateMachineToken stores a machine token with the grant an administrator chose. scope is written as
+// "custom" (scopeCustom): an older binary restored over this database does not map that value to anything,
+// so it refuses the token instead of guessing what it may do.
+func (s *Store) CreateMachineToken(token, name string, grant scopeGrant, expires string) error {
+	_, err := s.exec(`INSERT INTO api_tokens(token_hash,token_prefix,name,scope,scopes,created_at,expires_at) VALUES(?,?,?,?,?,?,?)`,
+		tokenDigest(token), tokenPrefix(token), name, scopeCustom, grant.String(), nowStr(), expires)
 	return err
 }
 
 func (s *Store) ListTokens() []ApiToken {
-	rows, err := s.query(`SELECT id,COALESCE(NULLIF(token_prefix,''),SUBSTR(COALESCE(token,''),1,8)),name,scope,created_at,expires_at,last_used_at FROM api_tokens ORDER BY id DESC`)
+	rows, err := s.query(`SELECT id,COALESCE(NULLIF(token_prefix,''),SUBSTR(COALESCE(token,''),1,8)),name,scope,scopes,created_at,expires_at,last_used_at FROM api_tokens ORDER BY id DESC`)
 	if err != nil {
 		return nil
 	}
@@ -1764,13 +1791,122 @@ func (s *Store) ListTokens() []ApiToken {
 	var out []ApiToken
 	for rows.Next() {
 		var t ApiToken
-		var name, scope, created, expires, last sql.NullString
+		var name, scope, scopes, created, expires, last sql.NullString
 		var prefix sql.NullString
-		rows.Scan(&t.ID, &prefix, &name, &scope, &created, &expires, &last)
+		rows.Scan(&t.ID, &prefix, &name, &scope, &scopes, &created, &expires, &last)
 		t.Prefix, t.Name, t.Scope, t.Created, t.Expires, t.LastUsed = prefix.String, name.String, scope.String, created.String, expires.String, last.String
+		var stored *string
+		if scopes.Valid {
+			stored = &scopes.String
+		}
+		t.Scopes = machineGrantOf(scope.String, stored).List()
+		t.LegacyWriteOnly = isLegacyWriteOnlyScope(scope.String)
 		out = append(out, t)
 	}
 	return out
+}
+
+// TokenByID returns one row of the token list.
+func (s *Store) TokenByID(id int64) (ApiToken, bool) {
+	for _, t := range s.ListTokens() {
+		if t.ID == id {
+			return t, true
+		}
+	}
+	return ApiToken{}, false
+}
+
+var (
+	// errTokenNotFound is a token edit or rotation that matched no row: it was deleted meanwhile.
+	errTokenNotFound = errors.New("token not found")
+	// errTokenChanged is a rotation that lost to another one: the secret it read is no longer current.
+	errTokenChanged = errors.New("token changed")
+)
+
+// tokenExpiryLayout is how api_tokens.expires_at is stored, and the only form the comparison understands.
+const tokenExpiryLayout = "2006-01-02 15:04:05"
+
+// tokenExpired reports whether a stored expiry has passed. Empty means never. A value that is not a time in
+// the stored layout counts as expired: a lexical comparison would read "tomorrow" as later than any date, so
+// an unreadable expiry must close the token rather than keep it alive forever.
+func tokenExpired(expires string, now time.Time) bool {
+	if expires == "" {
+		return false
+	}
+	if _, err := time.ParseInLocation(tokenExpiryLayout, expires, time.Local); err != nil {
+		return true
+	}
+	return expires < now.Format(tokenExpiryLayout)
+}
+
+// UpdateToken changes the fields that are non-nil; the secret is never touched. A non-nil grant is stored as
+// a grid grant, so the row's scope becomes "custom": that is what lifts the legacy write-only limit (ADR 0054).
+// errTokenNotFound says the row is gone.
+func (s *Store) UpdateToken(id int64, name, expires *string, grant scopeGrant) error {
+	var sets []string
+	var args []any
+	if name != nil {
+		sets, args = append(sets, "name=?"), append(args, *name)
+	}
+	if expires != nil {
+		sets, args = append(sets, "expires_at=?"), append(args, *expires)
+	}
+	if grant != nil {
+		sets, args = append(sets, "scope=?", "scopes=?"), append(args, scopeCustom, grant.String())
+	}
+	if len(sets) == 0 {
+		if _, ok := s.TokenByID(id); !ok {
+			return errTokenNotFound
+		}
+		return nil
+	}
+	res, err := s.exec("UPDATE api_tokens SET "+strings.Join(sets, ",")+" WHERE id=?", append(args, id)...)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return errTokenNotFound
+	}
+	return nil
+}
+
+// TokenHash is the digest of a token's current secret, empty for a row that still holds only a plaintext
+// value from an older release. It is what RotateToken compares against.
+func (s *Store) TokenHash(id int64) (string, bool) {
+	var h string
+	if err := s.queryRow("SELECT COALESCE(token_hash,'') FROM api_tokens WHERE id=?", id).Scan(&h); err != nil {
+		return "", false
+	}
+	return h, true
+}
+
+// TokenIDFor is the id of the token holding this secret.
+func (s *Store) TokenIDFor(secret string) (int64, bool) {
+	var id int64
+	if err := s.queryRow("SELECT id FROM api_tokens WHERE token_hash=?", tokenDigest(secret)).Scan(&id); err != nil {
+		return 0, false
+	}
+	return id, true
+}
+
+// RotateToken replaces a token's secret with newSecret, stored hashed, provided its current digest is still
+// wasHash (a compare-and-swap, so two concurrent rotations cannot both succeed with different keys; the loser
+// gets errTokenChanged and the row keeps the winner's secret). The old secret stops authenticating at once;
+// id, name, grant and expiry stay, and last use starts over. A plaintext value left by an older release is
+// cleared too, since the old secret must not survive in any column.
+func (s *Store) RotateToken(id int64, wasHash, newSecret string) error {
+	res, err := s.exec("UPDATE api_tokens SET token=NULL, token_hash=?, token_prefix=?, last_used_at=NULL WHERE id=? AND COALESCE(token_hash,'')=?",
+		tokenDigest(newSecret), tokenPrefix(newSecret), id, wasHash)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		if _, ok := s.TokenHash(id); !ok {
+			return errTokenNotFound
+		}
+		return errTokenChanged
+	}
+	return nil
 }
 
 func (s *Store) DeleteToken(id int64) error {
@@ -1780,32 +1916,64 @@ func (s *Store) DeleteToken(id int64) error {
 
 const tokenLastUsedWriteInterval = time.Minute
 
-// TokenValid validates a token: exists, not expired, scope matches (all or equal to need).
-// Successful requests refresh last_used_at at most once per minute. This preserves useful
-// activity data without turning every authenticated read into a database write.
-func (s *Store) TokenValid(token, need string) bool {
+// MachineToken is a live machine token as the request path sees it.
+type MachineToken struct {
+	ID    int64
+	Name  string
+	Grant scopeGrant
+	// LegacyWriteOnly is a token whose stored scope is still the legacy `ingest`, never re-granted through
+	// the grid. Write includes read for every grant made under the grid, but this credential predates that
+	// rule and keeps what it always had (ADR 0054): it writes, and it reads nothing.
+	LegacyWriteOnly bool
+}
+
+// MachineTokenFor resolves a presented machine token: it exists and has not expired. Successful requests
+// refresh last_used_at at most once per minute, which keeps useful activity data without turning every
+// authenticated read into a database write.
+func (s *Store) MachineTokenFor(token string) (*MachineToken, bool) {
 	if token == "" {
-		return false
+		return nil, false
 	}
-	var scope, expires, lastUsed sql.NullString
+	var id int64
+	var name, scope, scopes, expires, lastUsed sql.NullString
 	digest := tokenDigest(token)
-	err := s.queryRow("SELECT scope,expires_at,last_used_at FROM api_tokens WHERE token_hash=? OR token=?", digest, token).Scan(&scope, &expires, &lastUsed)
+	err := s.queryRow("SELECT id,name,scope,scopes,expires_at,last_used_at FROM api_tokens WHERE token_hash=? OR token=?", digest, token).
+		Scan(&id, &name, &scope, &scopes, &expires, &lastUsed)
 	if err != nil {
-		return false
+		return nil, false
 	}
 	now := time.Now()
-	nowText := now.Format("2006-01-02 15:04:05")
-	if expires.String != "" && expires.String < nowText {
-		return false // expired
-	}
-	if need != "" && scope.String != "all" && scope.String != need {
-		return false // scope does not cover this operation
+	nowText := now.Format(tokenExpiryLayout)
+	if tokenExpired(expires.String, now) {
+		return nil, false // expired, or an expiry that cannot be read
 	}
 	last, parseErr := time.ParseInLocation("2006-01-02 15:04:05", lastUsed.String, time.Local)
 	if !lastUsed.Valid || lastUsed.String == "" || parseErr != nil || now.Sub(last) >= tokenLastUsedWriteInterval {
 		_, _ = s.exec("UPDATE api_tokens SET last_used_at=? WHERE token_hash=? OR token=?", nowText, digest, token)
 	}
-	return true
+	var stored *string
+	if scopes.Valid {
+		stored = &scopes.String
+	}
+	return &MachineToken{ID: id, Name: name.String, Grant: machineGrantOf(scope.String, stored), LegacyWriteOnly: isLegacyWriteOnlyScope(scope.String)}, true
+}
+
+// TokenValid validates a machine token: it exists, has not expired, and its grant covers need. need is a
+// registered scope, one of the older names (query, ingest, all) which stand for a set, or empty to ask only
+// whether the token is live. A need the registry does not know is never covered.
+func (s *Store) TokenValid(token, need string) bool {
+	t, ok := s.MachineTokenFor(token)
+	if !ok {
+		return false
+	}
+	if need == "" {
+		return true
+	}
+	want, known := needGrant(need)
+	if !known || !t.Grant.covers(want) {
+		return false
+	}
+	return !t.LegacyWriteOnly || want.onlyWrites()
 }
 
 // Manifest builds a "what reports exist" listing for a given symbol (so Dify can probe before fetching): total count, each date (with categories), and all categories/subtypes.

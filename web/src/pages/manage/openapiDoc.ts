@@ -87,7 +87,8 @@ export function specToEndpoints(spec: AnySpec, base: string): { conventions: str
       endpoints.push({
         method: m.toUpperCase() as ApiEndpoint['method'],
         path,
-        scope: op['x-scope'] || 'query',
+        // The scope the route needs: a resource:level name (ADR 0054), `public`, or nothing when the spec names none.
+        scope: typeof op['x-scope'] === 'string' ? op['x-scope'] : '',
         summary: op.summary || '',
         params,
         requestExample: sample.split('$BASE').join(base),

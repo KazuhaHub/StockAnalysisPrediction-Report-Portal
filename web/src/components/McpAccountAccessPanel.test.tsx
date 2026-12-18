@@ -16,7 +16,7 @@ const tree = { ceiling_days: 365, groups: [
   { id: 8, name: 'Analysts', parent_id: 7, is_default: false, access: result(null, 'account', 7), token_max_days: result(null, 90, 1), live_tokens: 0 },
 ] }
 const tok = (over: Record<string, unknown>) => ({
-  id: 1, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective_level: 'read', client_id: '', status: 'active',
+  id: 1, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective: { mcp: { level: 'read' } }, client_id: '', status: 'active',
   created_at: '2026-12-01T09:00:00Z', expires_at: '2027-01-01T09:00:00Z', last_used_at: '2026-12-05T10:00:00Z', last_used_ip: '198.51.100.9',
   revoked_at: '', revoked_by: '', ...over,
 })
@@ -52,7 +52,7 @@ describe('McpAccountAccessPanel', () => {
 
   it('shows the sign-in methods the account\'s unit allows, and a suspended token with its status', async () => {
     own.policy = { access: 'account', max_days: 90, auth_methods: 'oauth', ou: 8 }
-    own.tokens = [tok({ id: 1, status: 'suspended', effective_level: '' })]
+    own.tokens = [tok({ id: 1, status: 'suspended', effective: {} })]
     mount()
     expect(await screen.findByText('mcp.authMethods.oauth')).toBeTruthy()
     expect(screen.getByText('mcp.status.suspended')).toBeTruthy()
@@ -93,6 +93,19 @@ describe('McpAccountAccessPanel', () => {
     mount()
     await screen.findByText('laptop')
     expect((screen.getByRole('button', { name: 'mcp.user.revokeAll' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('shows the MCP and API levels apart, and says when the API switch is off', async () => {
+    own.api_enabled = false
+    own.policy = { access: 'read', api_access: 'account', max_days: 90, ou: 8 }
+    mount()
+    expect(await screen.findByText('mcp.user.mcpLevel')).toBeTruthy()
+    expect(screen.getByText('mcp.user.apiLevel')).toBeTruthy()
+    const row = (label: string) => screen.getByText(label).closest('tr, .ant-descriptions-row, .ant-descriptions-item')?.textContent ?? ''
+    expect(row('mcp.user.mcpLevel')).toContain('mcp.level.read')
+    expect(row('mcp.user.apiLevel')).toContain('mcp.level.account')
+    expect(screen.getByText('mcp.user.apiPortalOff')).toBeTruthy()
+    expect(screen.queryByText('mcp.user.portalOff')).toBeNull()
   })
 
   it('says when the whole portal has MCP off, and still lists the tokens', async () => {

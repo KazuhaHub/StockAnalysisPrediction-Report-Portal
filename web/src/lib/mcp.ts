@@ -2,6 +2,7 @@ import { ApiError, errText } from '../api/client'
 import type { StatusTone } from '../components/StatusTag'
 import type { McpTokenStatus } from '../api/mcp'
 import type { Translate } from './translate'
+import { scopeNames } from './scopes'
 
 // Helpers for the MCP screens (ADR 0050, docs/mcp.md).
 
@@ -25,6 +26,8 @@ export function mcpErrText(e: unknown, t: Translate): string {
     const values: Record<string, unknown> = e.data && typeof e.data === 'object' ? { ...(e.data as Record<string, unknown>) } : {}
     // A sentence about a number of days is a plural: `count` is what picks the singular or the plural string.
     if (typeof values.max_days === 'number') values.count = values.max_days
+    // A refusal that names scopes (scope_not_allowed) is shown with their words, not their codes.
+    if (Array.isArray(values.scopes)) values.scopes = scopeNames(t, values.scopes)
     const text = t(key, values)
     if (text !== key) return text
   }

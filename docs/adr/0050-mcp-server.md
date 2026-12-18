@@ -6,6 +6,10 @@ owner that day, data model and the remaining questions delegated to this documen
 doc 183 section 11, Q10, which declined to relay an installed app's own MCP server; this ADR is about
 the portal's own research library.
 
+**Revised by [ADR 0054](0054-one-permission-model-for-api-and-mcp.md).** Machine tokens are accepted on
+`/mcp` for the tools their grant covers (Q2 and test 7 below are withdrawn), the tool list now reads from
+the scope registry, and an account credential may also be used on `/api/v1`.
+
 ## Context
 
 The machine API (`/api/v1/*`) is how other systems read the research library. Each client that wants
@@ -529,7 +533,7 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
 - **Scope:** every non-administrative capability, built-in apps included; runs are started through
   MCP and their result returned by task, polling, notification or webhook (2026-12-06).
 - **Administration:** OU policy pages, the account's own page, and a portal-wide MCP page (2026-12-06).
-- **Q2 (machine tokens on `/mcp`):** no. Systems keep the machine API and webhooks; MCP is for
+- **Q2 (machine tokens on `/mcp`):** no (reversed by ADR 0054). Systems keep the machine API and webhooks; MCP is for
   accounts only (2026-12-06).
 - **Q3 (portal-wide default):** off (2026-12-06).
 - **Data model:** as above (2026-12-06, delegated).
@@ -551,7 +555,7 @@ columns and new tables only, every existing row unchanged, `restoreRule{olderDum
    restores them. An `account` token in an OU narrowed to `read` gets the read tool list.
 5. A token's lifetime above the OU's longest lifetime is refused at creation.
 6. A disabled account's credential, a revoked one and an expired one are each refused on the next call.
-7. Every machine token (`ingest`, `query`, `all`) is refused on `/mcp` with 401, whatever its scope.
+7. Every machine token (`ingest`, `query`, `all`) is refused on `/mcp` with 401, whatever its scope. (Withdrawn by ADR 0054.)
 8. (shipped) Phase 2: an `account` credential without `run_batch` does not see `start_run` and is refused if it calls it anyway; with it, `start_run` spends the
     same run quota and urgent tickets as the run dialog (a second submit over quota is refused as in
     the browser), and the run appears in "My tasks" and the audit log naming the credential.

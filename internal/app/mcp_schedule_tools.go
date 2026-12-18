@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -30,37 +31,33 @@ const (
 	mcpScheduleNameMax  = 200 // bytes of a schedule's name
 )
 
-// mcpScheduleAvailable is whether the caller may use the schedule tools right now: the run gate, and the
-// Scheduled tasks app open for the account's unit. A policy that cannot be read is closed.
-func (s *Server) mcpScheduleAvailable(c *mcpCaller) bool {
-	if !s.mcpRunAvailable(c) {
-		return false
-	}
-	open, err := s.st.appOpenForKey(c.user, appKeyRecurring)
-	return err == nil && open
-}
-
+// mcpOrigin is where a run started through this caller is recorded as coming from: the MCP connector, or the
+// machine API when /api/v1 calls the same service function (c.via).
 func (s *Server) mcpOrigin(c *mcpCaller) runOrigin {
-	return runOrigin{IP: s.auditIP(c.req), Via: "mcp", TokenID: c.tokenID}
+	via := c.via
+	if via == "" {
+		via = RunViaMCP
+	}
+	return runOrigin{IP: s.auditIP(c.req), Via: via, TokenID: c.tokenID}
 }
 
 func (s *Server) mcpScheduleTools() []mcpTool {
 	return []mcpTool{
-		{name: "list_schedules", minLevel: mcpLevelAccount, needsRun: true, needsSchedule: true, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "list_schedules", scope: scopeSchedulesRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "list_schedules", Title: "List my scheduled tasks",
 				Description: "This account's scheduled tasks (standing runs fired on a daily, weekly or monthly cadence), newest first, " +
 					"each with its workflow, cadence, whether it is enabled and when it fires next. Times of day (at_time, next_run, " +
 					"last_fired) are in the portal's panel time zone, named in the timezone field, not UTC.",
 				InputSchema: mcpNoInputSchema(), Annotations: mcpReadOnly()}, s.mcpListSchedules(c))
 		}},
-		{name: "get_schedule", minLevel: mcpLevelAccount, needsRun: true, needsSchedule: true, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "get_schedule", scope: scopeSchedulesRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "get_schedule", Title: "Read a scheduled task",
 				Description: "One scheduled task with its full run template (rows) and its most recent fires. Each fire carries a run_id " +
 					"you can pass to get_run, while the account owns that run. Times of day are in the portal's panel time zone " +
 					"(the timezone field), not UTC; fired_at is UTC.",
 				InputSchema: mcpScheduleIDSchema(), Annotations: mcpReadOnly()}, s.mcpGetSchedule(c))
 		}},
-		{name: "create_schedule", minLevel: mcpLevelAccount, needsRun: true, needsSchedule: true, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "create_schedule", scope: scopeSchedulesWrite, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "create_schedule", Title: "Create a scheduled task",
 				Description: "Create a standing run: the rows (as start_run takes them) of a workflow from list_run_targets (call it with surface recurring), fired on a " +
 					"daily, weekly or monthly cadence. at_time is HH:MM in the portal's panel time zone (see the timezone field of " +
@@ -70,26 +67,26 @@ func (s *Server) mcpScheduleTools() []mcpTool {
 					"repeating a create whose answer you did not get.",
 				InputSchema: mcpScheduleCreateSchema(), Annotations: mcpWrite(false)}, s.mcpCreateSchedule(c))
 		}},
-		{name: "update_schedule", minLevel: mcpLevelAccount, needsRun: true, needsSchedule: true, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "update_schedule", scope: scopeSchedulesWrite, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "update_schedule", Title: "Change a scheduled task",
 				Description: "Change the fields you give of one of this account's scheduled tasks; the others stay as they are. rows replaces " +
 					"the whole template. at_time is HH:MM in the portal's panel time zone, not UTC. The enabled state is changed " +
 					"with set_schedule_enabled, not here.",
 				InputSchema: mcpScheduleUpdateSchema(), Annotations: mcpWrite(false)}, s.mcpUpdateSchedule(c))
 		}},
-		{name: "set_schedule_enabled", minLevel: mcpLevelAccount, needsRun: true, needsSchedule: true, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "set_schedule_enabled", scope: scopeSchedulesWrite, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "set_schedule_enabled", Title: "Pause or resume a scheduled task",
 				Description: "Enable or pause one scheduled task. A paused task never fires until it is enabled again; it is kept.",
 				InputSchema: mcpScheduleEnabledSchema(), Annotations: mcpWrite(false)}, s.mcpSetScheduleEnabled(c))
 		}},
-		{name: "run_schedule_now", minLevel: mcpLevelAccount, needsRun: true, needsSchedule: true, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "run_schedule_now", scope: scopeSchedulesWrite, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "run_schedule_now", Title: "Run a scheduled task now",
 				Description: "Queue the task's run immediately, outside its cadence; the next scheduled fire is unaffected. It returns at " +
 					"once with the run id: call get_run with it after about poll_after_seconds, until done is true. Every call " +
 					"queues another run, so do not repeat it without checking list_my_runs.",
 				InputSchema: mcpScheduleIDSchema(), Annotations: mcpWrite(false)}, s.mcpRunScheduleNow(c))
 		}},
-		{name: "delete_schedule", minLevel: mcpLevelAccount, needsRun: true, needsSchedule: true, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "delete_schedule", scope: scopeSchedulesWrite, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "delete_schedule", Title: "Delete a scheduled task",
 				Description: "Delete one scheduled task and its fire history. Runs it already queued are left alone. This cannot be undone; " +
 					"to stop a task for a while use set_schedule_enabled.",
@@ -365,9 +362,9 @@ func mcpScheduleError(e *recurringErr, rows int) error {
 		return errMCPNotFound
 	}
 	if e.Status >= 500 {
-		return errors.New("the schedule could not be saved, try again")
+		return &svcError{Status: e.Status, Code: "schedule_failed", Msg: "the schedule could not be saved, try again"}
 	}
-	return errors.New(e.Msg)
+	return &svcError{Status: e.Status, Code: "schedule_refused", Msg: e.Msg}
 }
 
 // mcpScheduleTarget finds the workflow among those the account may run on the scheduled-task surface (the
@@ -483,7 +480,7 @@ func (s *Server) mcpCreateSchedule(c *mcpCaller) mcp.ToolHandlerFor[mcpScheduleC
 		}
 		task, ok := s.st.GetRecurringTask(id)
 		if !ok {
-			return nil, mcpScheduleResult{}, errors.New("the schedule was saved but could not be read back; call list_schedules")
+			return nil, mcpScheduleResult{}, &svcError{Status: http.StatusInternalServerError, Code: "read_back_failed", Msg: "the schedule was saved but could not be read back; call list_schedules"}
 		}
 		return nil, s.mcpScheduleResultOf(task, true, ""), nil
 	}
@@ -626,7 +623,7 @@ func (s *Server) mcpRunScheduleNow(c *mcpCaller) mcp.ToolHandlerFor[mcpScheduleI
 		}
 		job, ok := s.st.GetBatchJob(jobID)
 		if !ok {
-			return nil, mcpScheduleRunOut{}, errors.New("the run was queued but could not be read back; call list_my_runs")
+			return nil, mcpScheduleRunOut{}, &svcError{Status: http.StatusInternalServerError, Code: "read_back_failed", Msg: "the run was queued but could not be read back; call list_my_runs"}
 		}
 		st := s.mcpRunStateOf(c, job, false)
 		out := mcpScheduleRunOut{ScheduleID: task.ID, Run: &st}

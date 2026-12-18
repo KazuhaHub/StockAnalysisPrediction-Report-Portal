@@ -160,6 +160,8 @@ export const ACTION_COLOR: Record<string, string> = {
   'schedule.skip': 'orange',
 
   'token.create': 'red',
+  'token.update': 'default',
+  'token.rotate': 'red',
   'token.delete': 'default',
   'app.install': 'purple',
   'app.delete': 'default',

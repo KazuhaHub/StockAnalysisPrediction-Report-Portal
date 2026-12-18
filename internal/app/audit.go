@@ -207,6 +207,8 @@ const (
 	// Credentials and egress — the things that let something out of the portal.
 	AuditTokenCreate          = "token.create"
 	AuditTokenDelete          = "token.delete"
+	AuditTokenUpdate          = "token.update"
+	AuditTokenRotate          = "token.rotate"
 	AuditAppInstall           = "app.install"
 	AuditAppDelete            = "app.delete"
 	AuditAppOrder             = "app.order"
@@ -571,7 +573,7 @@ var auditCategories = []auditCategory{
 	}},
 	{"apps", []string{
 		AuditAppInstall, AuditAppDelete, AuditAppOrder, AuditAppAccess, AuditAppBackendChange, AuditAppBackendDelete,
-		AuditTokenCreate, AuditTokenDelete, AuditWebhookCreate, AuditWebhookDelete,
+		AuditTokenCreate, AuditTokenUpdate, AuditTokenRotate, AuditTokenDelete, AuditWebhookCreate, AuditWebhookDelete,
 		AuditMCPTokenCreate, AuditMCPTokenRevoke, AuditOAuthConsent, AuditOAuthRefreshReuse,
 	}},
 	{"notifications", []string{

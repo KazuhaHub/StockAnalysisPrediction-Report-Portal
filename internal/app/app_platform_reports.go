@@ -164,7 +164,7 @@ func (s *Server) apiPlatformReports(w http.ResponseWriter, r *http.Request, user
 			platformReportsFailure(w)
 			return
 		}
-		s.recordV1Read(r, *rep)
+		s.recordV1Read(r, &principal{kind: credSession, user: s.currentActiveUser(r)}, *rep)
 		writeJSON(w, map[string]any{"ok": true, "report": platformReportJSON(*rep, true)})
 		return
 	}

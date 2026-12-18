@@ -3,7 +3,6 @@ package app
 import (
 	"database/sql"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,12 +25,12 @@ func (s *Server) v1ExtensionPrincipals(w http.ResponseWriter, r *http.Request) {
 		v1err(w, http.StatusUnauthorized, "unauthorized", "the app token is missing, expired or revoked: mint a new one")
 		return
 	}
-	if entry.appID != r.PathValue("id") || !entry.scopes["extension.manage"] || !entry.accountGenerationKnown {
+	if entry.appID != r.PathValue("id") || !entry.grant.Has(scopeExtensionsWrite) || !entry.accountGenerationKnown {
 		deny()
 		return
 	}
 	app, ok := s.st.GetApp(entry.appID)
-	if !ok || !slices.Contains(app.Scopes, "extension.manage") {
+	if !ok || !grantOfNames(app.Scopes).Has(scopeExtensionsWrite) {
 		deny()
 		return
 	}

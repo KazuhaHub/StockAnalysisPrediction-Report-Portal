@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -320,9 +319,9 @@ func (s *Server) v1ExtensionRequest(w http.ResponseWriter, r *http.Request) {
 		v1err(w, 400, "invalid_param", "provide one bounded extension request")
 		return
 	}
-	need := "extension.read"
+	need := scopeExtensionsRead
 	if in.Method != "GET" {
-		need = "extension.manage"
+		need = scopeExtensionsWrite
 	}
 	if open, err := s.st.appOpenForKey(entry.username, entry.appID); err != nil || !open { // ADR 0048: re-checked on every request
 		if err == nil {
@@ -333,7 +332,7 @@ func (s *Server) v1ExtensionRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	app, installed := s.st.GetApp(entry.appID)
-	if !installed || !entry.scopes[need] || !slices.Contains(app.Scopes, need) {
+	if !installed || !entry.grant.Has(need) || !grantOfNames(app.Scopes).Has(need) {
 		deny()
 		return
 	}
@@ -359,7 +358,7 @@ func (s *Server) v1ExtensionRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	binding := extensionIdentityBinding{Issuer: issuer, AppID: c.AppID, InstanceID: c.InstanceID, Key: key.IdentitySeed}
 	facts, err := s.st.extensionViewerIdentity(r.Context(), entry, binding, time.Now(), s.panelLocation())
-	if err != nil || (need == "extension.manage" && facts.Role != "admin") {
+	if err != nil || (need == scopeExtensionsWrite && facts.Role != "admin") {
 		deny()
 		return
 	}
@@ -401,7 +400,7 @@ func (s *Server) v1ExtensionRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	facts, err = s.st.extensionViewerIdentity(ctx, entry, binding, time.Now(), s.panelLocation())
 	app, installed = s.st.GetApp(entry.appID)
-	if err != nil || !installed || !slices.Contains(app.Scopes, need) || (need == "extension.manage" && facts.Role != "admin") {
+	if err != nil || !installed || !grantOfNames(app.Scopes).Has(need) || (need == scopeExtensionsWrite && facts.Role != "admin") {
 		deny()
 		return
 	}
