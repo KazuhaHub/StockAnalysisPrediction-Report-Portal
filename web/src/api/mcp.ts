@@ -21,6 +21,12 @@ export const methodAllows = (methods: McpAuthMethods | undefined, way: 'token' |
   return m === 'both' || m === way
 }
 
+/** A token's grant on one surface right now. */
+export interface McpEffective {
+  level: McpLevel
+  scopes?: string[]
+}
+
 /** One credential as the server shows it: never the value, never the hash. */
 export interface McpToken {
   id: number
@@ -32,14 +38,14 @@ export interface McpToken {
   level: McpTokenLevel
   /** Where it may be used. A token from before the field reads as MCP only; a connected app is always MCP only. */
   surfaces?: McpSurface[]
-  /** The level it acts at now on each surface it carries (the lower of its own and its unit's for that surface). */
-  effective_levels?: Partial<Record<McpSurface, McpLevel>>
+  /**
+   * What it acts as right now, per surface it carries, never folded across surfaces: the lower of its own level and
+   * its unit's for that surface. Empty once it has ended or is suspended. `scopes` (what it may do there: its grant
+   * narrowed by that level and its account's role) is only on an account's own list.
+   */
+  effective?: Partial<Record<McpSurface, McpEffective>>
   /** The grant it was given (ADR 0054), canonical resource:level; null when it names none and holds whatever its account may. */
   scopes?: string[] | null
-  /** What it may do right now: its grant narrowed by its unit's level and its account's role. Only on an account's own list. */
-  effective_scopes?: string[]
-  /** The level it acts at now (the lower of its own and its unit's); empty once it has ended. */
-  effective_level: McpLevel | ''
   client_id: string
   status: McpTokenStatus
   created_at: string
@@ -163,6 +169,12 @@ export interface McpSettings {
 export const MCP_SURFACES: McpSurface[] = ['mcp', 'api']
 /** Where a token works: a token that names nothing is MCP only, as every token from before the field was. */
 export const tokenSurfaces = (token: Pick<McpToken, 'surfaces'>): McpSurface[] => (token.surfaces && token.surfaces.length > 0 ? token.surfaces : ['mcp'])
+
+/** The surfaces a token has an effective grant on, the page's own surface first. */
+export const effectiveSurfaces = (token: McpToken, first?: McpSurface): McpSurface[] => {
+  const carried = tokenSurfaces(token).filter((x) => token.effective?.[x])
+  return first ? [...carried].sort((a, b) => Number(b === first) - Number(a === first)) : carried
+}
 
 export const MCP_LEVELS: McpLevel[] = ['off', 'read', 'account']
 export const MCP_RANK: Record<McpLevel, number> = { off: 0, read: 1, account: 2 }

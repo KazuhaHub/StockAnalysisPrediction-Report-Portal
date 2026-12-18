@@ -222,7 +222,7 @@ export default function McpTokensPanel({ client, source, surface = 'mcp' }: { cl
               <Button type="primary" icon={<PlusOutlined />} disabled={!canCreate} onClick={openCreate}>{t('mcp.me.create')}</Button>
             </div>
           )}
-          <McpTokenTable tokens={personal} busy={busy} onRevoke={revoke} />
+          <McpTokenTable tokens={personal} surface={surface} busy={busy} onRevoke={revoke} />
           {canCreate && surface === 'mcp' && (
             <Typography.Text type="secondary">{t('mcp.me.urlHint', { url: mcpEndpoint(data?.public_url) })}</Typography.Text>
           )}

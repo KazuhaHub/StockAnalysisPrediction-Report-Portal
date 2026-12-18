@@ -30,7 +30,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string, o?: Re
 
 const RAW = 'rpm_secretvalue0123456789abcdefghijklmnop'
 const tok = (over: Record<string, unknown>) => ({
-  id: 1, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective_level: 'read', client_id: '', status: 'active',
+  id: 1, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective: { mcp: { level: 'read' } }, client_id: '', status: 'active',
   created_at: '2026-12-01T09:00:00Z', expires_at: '2027-01-01T09:00:00Z', last_used_at: '2026-12-05T10:00:00Z', last_used_ip: '198.51.100.9',
   revoked_at: '', revoked_by: '', ...over,
 })
@@ -85,7 +85,7 @@ const proofInput = () => waitFor(() => {
 describe('McpTokensPanel', () => {
   beforeEach(() => {
     authMock.totpEnabled = false
-    list = { enabled: true, policy: { access: 'account', max_days: 90, ou: 1 }, tokens: [tok({ id: 1 }), tok({ id: 2, name: 'ended', status: 'expired', effective_level: '' })] }
+    list = { enabled: true, policy: { access: 'account', max_days: 90, ou: 1 }, tokens: [tok({ id: 1 }), tok({ id: 2, name: 'ended', status: 'expired', effective: {} })] }
     scopesInfo = { levels: ['read', 'write'], resources: RESOURCES, machine_presets: [], account: { ...accountInfo(FULL), api: accountInfo(FULL) } }
     apiMock.get.mockReset().mockImplementation((url: string) =>
       Promise.resolve(url === '/api/account/stepup/policy' ? { password: true, sso: false } : url === '/api/scopes' ? scopesInfo : list))
@@ -108,7 +108,7 @@ describe('McpTokensPanel', () => {
   describe('a unit that limits the sign-in methods', () => {
     it('hides the create button and says tokens are not allowed when the token method is off, keeping the list', async () => {
       list.policy = { access: 'account', max_days: 90, auth_methods: 'oauth', ou: 1 }
-      list.tokens = [tok({ id: 1, status: 'suspended', effective_level: '' })]
+      list.tokens = [tok({ id: 1, status: 'suspended', effective: {} })]
       mount()
       expect(await screen.findByText('laptop')).toBeTruthy()
       expect(screen.queryByRole('button', { name: /mcp.me.create$/ })).toBeNull()
@@ -119,7 +119,7 @@ describe('McpTokensPanel', () => {
 
     it('keeps creating tokens when only OAuth is off, and says the connected apps are suspended', async () => {
       list.policy = { access: 'account', max_days: 90, auth_methods: 'token', ou: 1 }
-      list.tokens = [tok({ id: 1 }), tok({ id: 5, name: 'Claude', kind: 'oauth', status: 'suspended', effective_level: '', client_id: 'rpc_x' })]
+      list.tokens = [tok({ id: 1 }), tok({ id: 5, name: 'Claude', kind: 'oauth', status: 'suspended', effective: {}, client_id: 'rpc_x' })]
       mount()
       expect(await screen.findByRole('button', { name: /mcp.me.create$/ })).toBeTruthy()
       expect(screen.queryByText('mcp.me.tokenOff')).toBeNull()
@@ -230,9 +230,16 @@ describe('McpTokensPanel', () => {
   })
 
   it('says a token acts at a lower level when its unit has narrowed it', async () => {
-    list.tokens = [tok({ level: 'account', effective_level: 'read' })]
+    list.tokens = [tok({ level: 'account', effective: { mcp: { level: 'read' } } })]
     mount()
-    expect(await screen.findByText('mcp.effectiveAt:{"level":"mcp.level.read"}')).toBeTruthy()
+    expect(await screen.findByText('mcp.effectiveOn:{"surface":"mcp.surface.mcp","level":"mcp.level.read"}')).toBeTruthy()
+  })
+
+  it('shows both surfaces of a token that carries both, each with its own level', async () => {
+    list.tokens = [tok({ level: 'account', surfaces: ['mcp', 'api'], effective: { mcp: { level: 'account' }, api: { level: 'read' } } })]
+    mount()
+    expect(await screen.findByText('mcp.effectiveOn:{"surface":"mcp.surface.mcp","level":"mcp.level.account"}')).toBeTruthy()
+    expect(screen.getByText('mcp.effectiveOn:{"surface":"mcp.surface.api","level":"mcp.level.read"}')).toBeTruthy()
   })
 
   it('asks for the proof before it creates, and sends the form and the proof in one request', async () => {

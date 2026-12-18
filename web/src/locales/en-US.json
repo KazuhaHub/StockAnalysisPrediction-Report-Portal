@@ -4893,7 +4893,7 @@
   "mcp.col.expires": "Expires",
   "mcp.col.status": "Status",
   "mcp.neverUsed": "Never used",
-  "mcp.effectiveAt": "Acts at {{level}} for now",
+  "mcp.effectiveOn": "On {{surface}} it acts at {{level}} for now",
   "mcp.revoke": "Revoke",
   "mcp.revokeConfirm": "Revoke the token “{{name}}”? Whatever uses it stops working on its next call.",
   "mcp.revokeAction": "Revoke token",

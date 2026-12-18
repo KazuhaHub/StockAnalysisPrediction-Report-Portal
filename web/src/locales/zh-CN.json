@@ -4893,7 +4893,7 @@
   "mcp.col.expires": "到期时间",
   "mcp.col.status": "状态",
   "mcp.neverUsed": "从未使用",
-  "mcp.effectiveAt": "目前按「{{level}}」生效",
+  "mcp.effectiveOn": "在 {{surface}} 上目前按「{{level}}」生效",
   "mcp.revoke": "撤销",
   "mcp.revokeConfirm": "撤销令牌「{{name}}」？使用它的助手下一次调用就会失效。",
   "mcp.revokeAction": "撤销令牌",
