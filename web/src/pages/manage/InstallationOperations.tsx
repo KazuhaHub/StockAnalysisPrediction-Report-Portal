@@ -3,6 +3,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import CardTable from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
 import Expand from '../../components/Expand'
 import { useFoldingRows } from '../../components/useFoldingRows'
 import StatusTag from '../../components/StatusTag'
@@ -37,17 +38,17 @@ export default function InstallationOperations({ feed }: { feed: OperationFeed }
   const toggle = (expanded: boolean, row: PlatformOperationRow) => fold(expanded, row.operation_id)
   const started = (value: string) => new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(Number(value)))
   const columns: ColumnsType<PlatformOperationRow> = [
-    { title: t('appPlatform.ops.col.action'), key: 'action', render: (_: unknown, row) => <Typography.Text strong>{actionLabel(t, row.action)}</Typography.Text> },
+    { title: t('appPlatform.ops.col.action'), key: 'action', width: 160, minWidth: 110, render: (_: unknown, row) => <Typography.Text strong>{actionLabel(t, row.action)}</Typography.Text> },
     {
-      title: t('appPlatform.ops.col.versions'), key: 'versions', render: (_: unknown, row) => {
+      title: t('appPlatform.ops.col.versions'), key: 'versions', width: 160, minWidth: 110, render: (_: unknown, row) => {
         const { from, to } = operationVersions(row)
         return from && to ? `${from} → ${to}` : to ?? '—'
       },
     },
-    { title: t('appPlatform.ops.col.started'), key: 'started', render: (_: unknown, row) => started(row.created_ms) },
-    { title: t('appPlatform.ops.col.duration'), key: 'duration', render: (_: unknown, row) => { const ms = operationDurationMs(row); return ms === undefined ? '—' : formatDuration(t, ms) } },
+    { title: t('appPlatform.ops.col.started'), key: 'started', width: 170, minWidth: 130, render: (_: unknown, row) => started(row.created_ms) },
+    { title: t('appPlatform.ops.col.duration'), key: 'duration', width: 110, minWidth: 80, render: (_: unknown, row) => { const ms = operationDurationMs(row); return ms === undefined ? '—' : formatDuration(t, ms) } },
     {
-      title: t('appPlatform.ops.col.result'), key: 'result', render: (_: unknown, row) => {
+      title: t('appPlatform.ops.col.result'), key: 'result', width: 200, minWidth: 130, render: (_: unknown, row) => {
         const outcome = operationOutcome(row)
         if (outcome === 'running') return <StatusTag tone="processing">{t('appPlatform.ops.running')}</StatusTag>
         if (outcome === 'succeeded') return <StatusTag tone="success">{t('appPlatform.ops.succeededShort')}</StatusTag>
@@ -58,10 +59,11 @@ export default function InstallationOperations({ feed }: { feed: OperationFeed }
       },
     },
   ]
+  const view = useTableView('app-operations', columns, ['action'])
   return <Card title={t('appPlatform.ops.recent')} className="rp-installation-operations">
     {feed.error && <Alert type="error" showIcon title={feed.error} action={<Button size="small" onClick={feed.reload}>{t('common.retry')}</Button>} />}
     {!feed.error || feed.rows
-      ? <CardTable<PlatformOperationRow> rowKey="operation_id" openRowKeys={wanted} size="small" pagination={false} columns={columns} dataSource={feed.rows ?? []} loading={feed.rows === null}
+      ? <CardTable<PlatformOperationRow> rowKey="operation_id" openRowKeys={wanted} size="small" pagination={false} columns={view.columns} components={view.components} className={view.className} tableLayout="fixed" scroll={{ x: view.scroll.x + 32 }} dataSource={feed.rows ?? []} loading={feed.rows === null}
         locale={{ emptyText: t('appPlatform.ops.empty') }}
         expandable={{
           rowExpandable: row => operationStages(row.action, row.managed).length > 0,

@@ -10,7 +10,8 @@ import type { Role, SSOProviderAdmin, SSORuleRow, SSORulesResp, UserGroupRow } f
 import { DragHandle, SortableWrapper, sortableTableComponents } from './dnd'
 import LoadGate from '../../components/LoadGate'
 import SettingsSaveBar from './SettingsSaveBar'
-import CardTable from '../../components/CardTable'
+import CardTable, { type CardColumn } from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
 import { notifyError } from '../../lib/notify'
 import StatusTag from '../../components/StatusTag'
 
@@ -114,22 +115,28 @@ export default function SSORulesEditor({
     ...providers.filter((p) => p.id > 0).map((p) => ({ value: p.id, label: p.name || p.slug || p.kind })),
   ]
 
-  const columns = [
+  const columns: CardColumn<RuleTableRow>[] = [
     {
+      key: 'sort',
       title: '',
       width: 40,
+      minWidth: 40,
       render: () => <DragHandle label={t('common.reorder')} />,
     },
     {
+      key: 'enabled',
       title: t('sso.rules.enabled'),
       width: 80,
+      minWidth: 64,
       render: (_: unknown, _r: SSORuleRow, i: number) => (
         <Switch size="small" checked={rules[i].enabled} onChange={(v) => patch(i, { enabled: v })} />
       ),
     },
     {
+      key: 'provider',
       title: t('sso.rules.provider'),
       width: 150,
+      minWidth: 110,
       render: (_: unknown, _r: SSORuleRow, i: number) => (
         <Select
           size="small"
@@ -141,8 +148,10 @@ export default function SSORulesEditor({
       ),
     },
     {
+      key: 'attr',
       title: t('sso.rules.attr'),
       width: 140,
+      minWidth: 100,
       render: (_: unknown, _r: SSORuleRow, i: number) => (
         <Input
           size="small"
@@ -153,7 +162,10 @@ export default function SSORulesEditor({
       ),
     },
     {
+      key: 'value',
       title: t('sso.rules.value'),
+      width: 220,
+      minWidth: 160,
       render: (_: unknown, _r: SSORuleRow, i: number) => (
         <Space.Compact style={{ width: '100%' }}>
           <Input size="small" value={rules[i].value} onChange={(e) => patch(i, { value: e.target.value })} />
@@ -170,8 +182,10 @@ export default function SSORulesEditor({
       ),
     },
     {
+      key: 'targetRole',
       title: t('sso.rules.targetRole'),
       width: 130,
+      minWidth: 110,
       render: (_: unknown, _r: SSORuleRow, i: number) => (
         <Select
           size="small"
@@ -185,8 +199,10 @@ export default function SSORulesEditor({
       ),
     },
     {
+      key: 'targetGroup',
       title: t('sso.rules.targetGroup'),
       width: 160,
+      minWidth: 120,
       render: (_: unknown, _r: SSORuleRow, i: number) => (
         <OrgUnitTreeSelect
           groups={groups}
@@ -200,6 +216,7 @@ export default function SSORulesEditor({
       ),
     },
     {
+      key: 'keepOnMiss',
       title: (
         <Tooltip title={t('sso.rules.keepOnMissHint')}>
           <span>{t('sso.rules.keepOnMiss')}</span>
@@ -207,13 +224,18 @@ export default function SSORulesEditor({
       ),
       phoneLabel: t('sso.rules.keepOnMiss'),
       width: 100,
+      minWidth: 80,
       render: (_: unknown, _r: SSORuleRow, i: number) => (
         <Switch size="small" checked={rules[i].keep_on_miss} onChange={(v) => patch(i, { keep_on_miss: v })} />
       ),
     },
     {
+      key: 'actions',
       title: '',
       width: 120,
+      minWidth: 96,
+      fixed: 'right',
+      align: 'right',
       render: (_: unknown, _r: SSORuleRow, i: number) => (
         <Space size={4}>
           {shadowed.includes(rules[i].id) && !dirty && (
@@ -235,6 +257,8 @@ export default function SSORulesEditor({
       ),
     },
   ]
+
+  const view = useTableView('sso-rules', columns, ['sort', 'actions'], { sort: t('common.reorder'), keepOnMiss: t('sso.rules.keepOnMiss') })
 
   return (
     <div>
@@ -259,12 +283,13 @@ export default function SSORulesEditor({
           loading={loading}
           dataSource={tableRows}
           pagination={false}
-          components={sortableTableComponents}
-          columns={columns}
-          // Eight columns of editable controls want ~1100px. A phone squeezes them to the width of
-          // their own borders rather than admitting it; scrolling sideways at least leaves each
-          // select and input usable.
-          scroll={{ x: 1100 }}
+          components={{ ...sortableTableComponents, ...view.components }}
+          columns={view.columns}
+          className={view.className}
+          tableLayout="fixed"
+          // Editable controls need room: the columns' minimum widths set the floor, and below it the
+          // table scrolls sideways so each select and input stays usable.
+          scroll={{ x: view.scroll.x }}
           locale={{ emptyText: t('sso.rules.empty') }}
         />
       </SortableWrapper>

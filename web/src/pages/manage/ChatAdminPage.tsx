@@ -16,6 +16,8 @@ import SettingsWorkspace, { SettingsPanel } from './SettingsWorkspace'
 import SettingsField from './SettingsField'
 import SettingsSaveBar from './SettingsSaveBar'
 import CardTable from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
+import type { ColumnsType } from 'antd/es/table'
 import { notifyError } from '../../lib/notify'
 import StatusTag from '../../components/StatusTag'
 
@@ -151,19 +153,23 @@ export default function ChatAdminPage() {
     }
   }
 
-  const columns = [
-    { title: t('chatAdmin.colUser'), dataIndex: 'user', key: 'user' },
-    { title: t('chatAdmin.colTarget'), dataIndex: 'target', key: 'target' },
+  const columns: ColumnsType<ChatLiveTurn> = [
+    { title: t('chatAdmin.colUser'), dataIndex: 'user', key: 'user', width: 140, minWidth: 90 },
+    { title: t('chatAdmin.colTarget'), dataIndex: 'target', key: 'target', width: 150, minWidth: 100 },
     {
       title: t('chatAdmin.colConversation'),
       dataIndex: 'title',
       key: 'title',
+      width: 220,
+      minWidth: 130,
       render: (title: string) => title || <Typography.Text type="secondary">{t('chat.untitled')}</Typography.Text>,
     },
     {
       title: t('chatAdmin.colStarted'),
       dataIndex: 'started_at',
       key: 'started_at',
+      width: 110,
+      minWidth: 80,
       render: (v: string) => (
         <Tooltip title={formatReportTime(v, true)}>
           <span>{elapsed(v)}</span>
@@ -173,7 +179,10 @@ export default function ChatAdminPage() {
     {
       title: '',
       key: 'actions',
-      width: 48,
+      width: 64,
+      minWidth: 56,
+      fixed: 'right',
+      align: 'right',
       render: (_: unknown, r: ChatLiveTurn) => (
         <Confirm title={t('chatAdmin.stopConfirm')} onConfirm={() => stop(r.id)} okText={t('chatAdmin.stopAction')}>
           <Button size="small" type="text" danger icon={<StopOutlined />} title={t('chatAdmin.stop')} />
@@ -181,6 +190,40 @@ export default function ChatAdminPage() {
       ),
     },
   ]
+  const turnView = useTableView('chat-turns', columns, ['user', 'actions'])
+  const convColumns: ColumnsType<AdminConv> = [
+    { title: t('chatAdmin.colUser'), dataIndex: 'created_by', key: 'user', width: 140, minWidth: 90 },
+    { title: t('chatAdmin.colTarget'), dataIndex: 'target', key: 'target', width: 150, minWidth: 100 },
+    {
+      title: t('chatAdmin.colConversation'),
+      dataIndex: 'title',
+      key: 'title',
+      width: 240,
+      minWidth: 130,
+      render: (title: string, c: AdminConv) =>
+        title || <Typography.Text type="secondary">{c.started ? t('chat.untitled') : t('chatAdmin.notStarted')}</Typography.Text>,
+    },
+    {
+      title: t('chatAdmin.colUpdated'),
+      dataIndex: 'updated_at',
+      key: 'updated_at',
+      width: 168,
+      minWidth: 130,
+      render: (v: string) => <span style={{ fontSize: 12 }}>{formatReportTime(v, true)}</span>,
+    },
+    {
+      title: '',
+      key: 'actions',
+      width: 64,
+      minWidth: 56,
+      fixed: 'right',
+      align: 'right',
+      render: (_: unknown, c: AdminConv) => (
+        <Button size="small" type="text" icon={<EyeOutlined />} onClick={() => openConv(c)} title={t('chatAdmin.view')} />
+      ),
+    },
+  ]
+  const convView = useTableView('chat-conversations', convColumns, ['user', 'actions'])
 
   return (
     <>
@@ -232,10 +275,13 @@ export default function ChatAdminPage() {
         <CardTable
           size="small"
           rowKey="id"
-          columns={columns}
+          columns={turnView.columns}
+          components={turnView.components}
+          className={turnView.className}
+          tableLayout="fixed"
           dataSource={turns}
           pagination={false}
-          scroll={{ x: 560 }}
+          scroll={{ x: turnView.scroll.x }}
           loading={!liveLoaded && !cfgErr}
           locale={{
             emptyText: (
@@ -264,8 +310,12 @@ export default function ChatAdminPage() {
           size="small"
           rowKey="id"
           dataSource={filteredConvs}
+          columns={convView.columns}
+          components={convView.components}
+          className={convView.className}
+          tableLayout="fixed"
           pagination={{ pageSize: 15, size: 'small' }}
-          scroll={{ x: 560 }}
+          scroll={{ x: convView.scroll.x }}
           loading={!convsLoaded && !convsErr}
           filtered={!!convSearch.trim() && !convsErr}
           onClearFilters={() => setConvSearch('')}
@@ -276,30 +326,6 @@ export default function ChatAdminPage() {
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('chatAdmin.convEmpty')} />
             ),
           }}
-          columns={[
-            { title: t('chatAdmin.colUser'), dataIndex: 'created_by', width: 140 },
-            { title: t('chatAdmin.colTarget'), dataIndex: 'target', width: 150 },
-            {
-              title: t('chatAdmin.colConversation'),
-              dataIndex: 'title',
-              render: (title: string, c: AdminConv) =>
-                title || <Typography.Text type="secondary">{c.started ? t('chat.untitled') : t('chatAdmin.notStarted')}</Typography.Text>,
-            },
-            {
-              title: t('chatAdmin.colUpdated'),
-              dataIndex: 'updated_at',
-              width: 168,
-              render: (v: string) => <span style={{ fontSize: 12 }}>{formatReportTime(v, true)}</span>,
-            },
-            {
-              title: '',
-              key: 'view',
-              width: 48,
-              render: (_: unknown, c: AdminConv) => (
-                <Button size="small" type="text" icon={<EyeOutlined />} onClick={() => openConv(c)} title={t('chatAdmin.view')} />
-              ),
-            },
-          ]}
         />
       </Card>
       </SettingsPanel>

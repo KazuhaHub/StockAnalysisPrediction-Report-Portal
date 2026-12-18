@@ -15,6 +15,8 @@ import SettingsSaveBar from './SettingsSaveBar'
 import VendorSchedulePanel, { type VendorRatePolicy, type VendorScheduleStatus } from './VendorSchedulePanel'
 import QuoteTrafficPanel, { type QuoteDisplayTraffic } from './QuoteTrafficPanel'
 import CardTable from '../../components/CardTable'
+import type { ColumnsType } from 'antd/es/table'
+import { useTableView } from '../../components/TableView'
 import { notifyError } from '../../lib/notify'
 import StatusTag from '../../components/StatusTag'
 
@@ -435,11 +437,12 @@ export default function QuoteSourcesPage() {
     </div>
   )
 
-  const columns = [
+  const columns: ColumnsType<QuoteAdminSource> = [
     {
       key: 'drag',
       title: '',
       width: 44,
+      minWidth: 44,
       align: 'center' as const,
       // Ordering is the only mechanism here, so the handle carries dnd-kit's keyboard activator (see
       // dnd.tsx): the list is reorderable without a mouse, not merely announced as such.
@@ -448,6 +451,8 @@ export default function QuoteSourcesPage() {
     {
       key: 'source',
       title: t('quoteAdmin.sources'),
+      width: 200,
+      minWidth: 140,
       render: (_: unknown, r: QuoteAdminSource) => (
         <Space wrap size={6}>
           <Typography.Text strong>{sourceLabel(r.source)}</Typography.Text>
@@ -465,6 +470,7 @@ export default function QuoteSourcesPage() {
       key: 'enabled',
       title: t('quoteAdmin.enabled'),
       width: 90,
+      minWidth: 72,
       render: (_: unknown, r: QuoteAdminSource) => (
         <Switch
           checked={r.enabled}
@@ -478,6 +484,8 @@ export default function QuoteSourcesPage() {
     {
       key: 'markets',
       title: t('quoteAdmin.markets'),
+      width: 200,
+      minWidth: 120,
       render: (_: unknown, r: QuoteAdminSource) => (
         <div data-testid="quote-source-markets">
           <Space wrap size={4}>
@@ -491,6 +499,8 @@ export default function QuoteSourcesPage() {
     {
       key: 'capabilities',
       title: t('quoteAdmin.capabilities'),
+      width: 280,
+      minWidth: 200,
       // The markets column above answers "can this source PRICE this market"; these two answer
       // "and can it draw it, at which resolution". They are separate columns because the answers
       // differ, per market and per source, and the resolver acts on the pair rather than on the
@@ -517,6 +527,8 @@ export default function QuoteSourcesPage() {
     {
       key: 'lastSuccess',
       title: t('quoteAdmin.lastSuccess'),
+      width: 160,
+      minWidth: 120,
       render: (_: unknown, r: QuoteAdminSource) => {
         const at = stampOrNever(r.lastSuccess)
         return at ? <Typography.Text>{at}</Typography.Text> : <Typography.Text type="secondary">{t('quoteAdmin.never')}</Typography.Text>
@@ -526,6 +538,7 @@ export default function QuoteSourcesPage() {
       key: 'failures',
       title: t('quoteAdmin.failures'),
       width: 130,
+      minWidth: 90,
       render: (_: unknown, r: QuoteAdminSource) =>
         r.consecutiveFailures > 0 ? (
           <StatusTag tone="error">{r.consecutiveFailures}</StatusTag>
@@ -539,6 +552,8 @@ export default function QuoteSourcesPage() {
     {
       key: 'lastError',
       title: t('quoteAdmin.lastError'),
+      width: 240,
+      minWidth: 140,
       render: (_: unknown, r: QuoteAdminSource) => {
         if (!r.lastError) return null
         const at = stampOrNever(r.lastErrorAt)
@@ -564,6 +579,8 @@ export default function QuoteSourcesPage() {
       },
     },
   ]
+
+  const view = useTableView('quote-sources', columns, ['drag', 'source'], { drag: t('common.reorder') })
 
   const row = (label: string, control: React.ReactNode, hint?: string) => (
     <Space wrap>
@@ -631,13 +648,14 @@ export default function QuoteSourcesPage() {
                 size="small"
                 dataSource={rows}
                 pagination={false}
-                components={sortableTableComponents}
-                columns={columns}
-                // Wider than the 900 this table shipped with: it has gained columns of market tags,
-                // and columns that cram are how a row's two market lists start looking like one.
-                // Below this width the table scrolls. The vendor notices are NOT in here — they are
-                // alerts above the table, at the card's width, for exactly this reason.
-                scroll={{ x: 1100 }}
+                components={{ ...sortableTableComponents, ...view.components }}
+                columns={view.columns}
+                className={view.className}
+                tableLayout="fixed"
+                // The columns' minimum widths set the floor; below it the table scrolls. The vendor
+                // notices are NOT in here — they are alerts above the table, at the card's width,
+                // so a long licensing sentence never sets a row's height.
+                scroll={{ x: view.scroll.x }}
               />
             </SortableWrapper>
           </div>

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { api, errText } from '../../api/client'
 import type { UsersResp } from '../../api/types'
 import CardTable, { type CardColumn } from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
 import Confirm from '../../components/Confirm'
 import LoadGate from '../../components/LoadGate'
 import { notifyError } from '../../lib/notify'
@@ -55,6 +56,21 @@ export default function AppAdministratorsCard({ installation, adminPage = true }
     }
   }
 
+  const cols = [
+          { title: t('appAdmin.admins.user'), key: 'user', width: 240, minWidth: 140, render: (_: unknown, admin) => <div>
+            <div>{label(admin)}</div>
+            {label(admin) !== admin.username && <Typography.Text type="secondary">{admin.username}</Typography.Text>}
+          </div> },
+          { title: t('appAdmin.admins.grantedBy'), dataIndex: 'grantedBy', key: 'grantedBy', width: 180, minWidth: 110 },
+          { title: t('appAdmin.admins.grantedAt'), key: 'grantedAt', width: 190, minWidth: 140, render: (_: unknown, admin) => when(admin.grantedAt) },
+          { title: '', key: 'actions', fixed: 'right', align: 'right', width: 130, minWidth: 110, phoneLabel: t('appAdmin.admins.actions'), render: (_: unknown, admin) =>
+            <Confirm title={t('appAdmin.admins.removeTitle', { name: label(admin) })} description={t('appAdmin.admins.removeBody')}
+              okText={t('appAdmin.admins.removeAction')} onConfirm={() => remove(admin)}>
+              <Button size="small" danger loading={removing === admin.username} icon={<DeleteOutlined aria-hidden="true" />}>{t('appAdmin.admins.remove')}</Button>
+            </Confirm> },
+        ] as CardColumn<AppAdmin>[]
+  const view = useTableView('app-admins', cols, ['user', 'actions'], { actions: t('appAdmin.admins.actions') })
+
   return <Card title={t('appAdmin.admins.title')} extra={admins && adminPage
     ? <Button icon={<PlusOutlined aria-hidden="true" />} onClick={() => setAdding(true)}>{t('appAdmin.admins.add')}</Button>
     : undefined}>
@@ -63,19 +79,7 @@ export default function AppAdministratorsCard({ installation, adminPage = true }
     <LoadGate loading={admins === null && !error} error={error} onRetry={() => { setAdmins(null); setAttempt(value => value + 1) }} minHeight={120}>
       <CardTable<AppAdmin> rowKey="username" size="small" pagination={false} dataSource={admins ?? []}
         locale={{ emptyText: <Typography.Text type="secondary">{t('appAdmin.admins.empty')}</Typography.Text> }}
-        columns={([
-          { title: t('appAdmin.admins.user'), key: 'user', render: (_: unknown, admin) => <div>
-            <div>{label(admin)}</div>
-            {label(admin) !== admin.username && <Typography.Text type="secondary">{admin.username}</Typography.Text>}
-          </div> },
-          { title: t('appAdmin.admins.grantedBy'), dataIndex: 'grantedBy', key: 'grantedBy' },
-          { title: t('appAdmin.admins.grantedAt'), key: 'grantedAt', render: (_: unknown, admin) => when(admin.grantedAt) },
-          { title: '', key: 'actions', fixed: 'right', phoneLabel: t('appAdmin.admins.actions'), render: (_: unknown, admin) =>
-            <Confirm title={t('appAdmin.admins.removeTitle', { name: label(admin) })} description={t('appAdmin.admins.removeBody')}
-              okText={t('appAdmin.admins.removeAction')} onConfirm={() => remove(admin)}>
-              <Button size="small" danger loading={removing === admin.username} icon={<DeleteOutlined aria-hidden="true" />}>{t('appAdmin.admins.remove')}</Button>
-            </Confirm> },
-        ] as CardColumn<AppAdmin>[])} />
+        columns={view.columns} components={view.components} className={view.className} tableLayout="fixed" scroll={{ x: view.scroll.x }} />
     </LoadGate>
     {adding && <AddAdministrator url={url} existing={admins ?? []} onClose={() => setAdding(false)}
       onAdded={admin => { setAdmins(current => [...(current ?? []).filter(item => item.username !== admin.username), admin].sort((a, b) => a.username.localeCompare(b.username))); setAdding(false) }} />}
