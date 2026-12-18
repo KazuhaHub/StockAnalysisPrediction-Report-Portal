@@ -233,7 +233,7 @@ type ouGroupRow struct {
 	weight, urgent, allow, maxQueued, restricted, quota, totp, passkey, req sql.NullInt64
 	exportAllowed, exportMax, exportQuota                                   sql.NullInt64
 	shareAllowed, shareMaxDays, mcpTokenMaxDays                             sql.NullInt64
-	window, period, scope, priority, mcpAccess, mcpAuthMethods, apiAccess sql.NullString
+	window, period, scope, priority, mcpAccess, mcpAuthMethods, apiAccess   sql.NullString
 }
 
 func (r *ouGroupRow) dest() []any {

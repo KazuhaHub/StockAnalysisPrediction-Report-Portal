@@ -89,4 +89,6 @@ func surfacesOfToken(kind, stored string) surfaceSet {
 }
 
 // Carries reports whether the credential may be used on the surface.
-func (t AccountToken) Carries(surface string) bool { return surfacesOfToken(t.Kind, t.Surfaces)[surface] }
+func (t AccountToken) Carries(surface string) bool {
+	return surfacesOfToken(t.Kind, t.Surfaces)[surface]
+}

@@ -319,7 +319,7 @@ type mcpPolicy struct {
 	// lifetime bound and the sign-in methods are shared by both.
 	Access    string
 	APIAccess string
-	MaxDays int // longest credential lifetime in days; 0 is no limit
+	MaxDays   int // longest credential lifetime in days; 0 is no limit
 	// Methods is the sign-in methods the unit allows: token, oauth, both, or none for a value that cannot be read.
 	Methods string
 	OU      int64
