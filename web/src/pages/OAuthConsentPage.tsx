@@ -11,7 +11,8 @@ import ProofModal, { takeStepUpResume } from '../components/StepUpModal'
 import { hardNavigate } from '../lib/hardNavigate'
 import { mcpErrText } from '../lib/mcp'
 import { useLoadFailure } from '../lib/useOnReconnect'
-import { expandScopes, gridFromScopes, sameScopes, scopeSentence, scopesFromGrid } from '../lib/scopes'
+import { defaultScopesFor, expandScopes, gridFromScopes, sameScopes, scopeSentence, scopesFromGrid } from '../lib/scopes'
+import { useScopes } from '../lib/useScopes'
 
 // The page an MCP client sends a person to (ADR 0050, phase 3): who is asking, what it may do, and Allow or
 // Deny. It is written for someone who has never heard of OAuth: the app's name, where it will be sent back
@@ -71,6 +72,7 @@ export default function OAuthConsentPage() {
   const [leaving, setLeaving] = useState(false)
   const [proofOpen, setProofOpen] = useState(false)
   const [actionError, setActionError] = useState('')
+  const registry = useScopes(!!request).info
 
   const load = useCallback(async () => {
     if (!request) return
@@ -161,9 +163,12 @@ export default function OAuthConsentPage() {
   const named = !!info?.scopes_named
   const listed = info ? expandScopes(named ? (info.requested_scopes ?? []) : (info.allowed_scopes ?? [])) : []
   const allowedSet = new Set(info?.allowed_scopes ?? [])
+  // What the backend issues at a level when no grant is named: GET /api/scopes carries it. The page holds no
+  // default of its own, so what is ticked is what the approval gets.
   const levelDefault = (l: McpTokenLevel | ''): string[] => {
     if (!info) return []
     if (l === info.default_level) return info.default_scopes ?? []
+    if (registry && l) return defaultScopesFor(registry, l)
     return (info.allowed_scopes ?? []).filter((s) => l === 'account' || isRead(s))
   }
   // The scopes to send: always for a named request, otherwise only once the person changed what is ticked.

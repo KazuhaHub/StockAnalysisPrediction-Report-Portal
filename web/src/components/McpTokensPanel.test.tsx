@@ -39,6 +39,11 @@ const res = (name: string, over: Record<string, unknown> = {}) => ({ name, level
 const RESOURCES = [res('reports'), res('tracking'), res('predictions', { levels: ['read'] }), res('runs', { machine: '' }), res('schedules', { machine: '' }), res('notifications', { levels: ['write'], machine: '', account: '' }), res('extensions', { machine: '', account: '' })]
 let scopesInfo: Record<string, unknown>
 const FULL = ['reports:read', 'reports:write', 'tracking:read', 'tracking:write', 'predictions:read', 'runs:read', 'runs:write', 'schedules:read', 'schedules:write']
+// What the backend gives a token that names no grant (GET /api/scopes, account.defaults): the library's reads at
+// the read level, everything grantable at the account level. The panel must tick exactly this.
+const READ_DEFAULT = ['reports:read', 'tracking:read', 'predictions:read']
+const accountInfo = (grantable: string[], defaults?: { read: string[]; account: string[] }) =>
+  ({ level: 'account', enabled: true, grantable, defaults: defaults ?? { read: READ_DEFAULT.filter((s) => grantable.includes(s)), account: grantable } })
 const cell = (resource: string, level: string) => screen.getByLabelText(`scopes.resource.${resource} scopes.level.${level}`) as HTMLInputElement
 const mount = () => render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel /></App></ConfigProvider></MemoryRouter>)
 const mountFor = (id: string) => render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel client={mcpClientById(id)} /></App></ConfigProvider></MemoryRouter>)
@@ -81,7 +86,7 @@ describe('McpTokensPanel', () => {
   beforeEach(() => {
     authMock.totpEnabled = false
     list = { enabled: true, policy: { access: 'account', max_days: 90, ou: 1 }, tokens: [tok({ id: 1 }), tok({ id: 2, name: 'ended', status: 'expired', effective_level: '' })] }
-    scopesInfo = { levels: ['read', 'write'], resources: RESOURCES, machine_presets: [], account: { level: 'account', enabled: true, grantable: FULL } }
+    scopesInfo = { levels: ['read', 'write'], resources: RESOURCES, machine_presets: [], account: accountInfo(FULL) }
     apiMock.get.mockReset().mockImplementation((url: string) =>
       Promise.resolve(url === '/api/account/stepup/policy' ? { password: true, sso: false } : url === '/api/scopes' ? scopesInfo : list))
     apiMock.post.mockReset().mockResolvedValue({ ok: true })
@@ -309,6 +314,27 @@ describe('McpTokensPanel', () => {
       expect(await submit()).toEqual({ name: 'grid', level: 'read', days: 30 })
     })
 
+    it('ticks the backend default at the read level, which leaves out the run and schedule reads, and sends a grant once it differs', async () => {
+      mount()
+      await openForm()
+      // The account may grant runs:read, but a token that names no grant does not hold it: the grid must not
+      // show it ticked, or the token would get less than the grid said.
+      expect(cell('runs', 'none').checked).toBe(true)
+      expect(cell('schedules', 'none').checked).toBe(true)
+      fireEvent.click(cell('runs', 'read'))
+      expect(await submit()).toEqual({ name: 'grid', level: 'read', days: 30, scopes: ['reports:read', 'tracking:read', 'predictions:read', 'runs:read'] })
+    })
+
+    it('shows exactly the backend default whatever it is: the grid holds no default of its own', async () => {
+      scopesInfo.account = accountInfo(FULL, { read: ['reports:read', 'runs:read'], account: FULL })
+      mount()
+      await openForm()
+      expect(cell('reports', 'read').checked).toBe(true)
+      expect(cell('runs', 'read').checked).toBe(true)
+      expect(cell('tracking', 'none').checked).toBe(true)
+      expect(await submit()).toEqual({ name: 'grid', level: 'read', days: 30 })
+    })
+
     it('offers the write cells and ticks everything grantable when the level is account', async () => {
       mount()
       await openForm()
@@ -319,7 +345,7 @@ describe('McpTokensPanel', () => {
     })
 
     it('disables what the account cannot grant', async () => {
-      scopesInfo.account = { level: 'account', enabled: true, grantable: ['reports:read', 'reports:write'] }
+      scopesInfo.account = accountInfo(['reports:read', 'reports:write'])
       mount()
       await openForm()
       await accountLevel()
@@ -342,7 +368,7 @@ describe('McpTokensPanel', () => {
     })
 
     it('refuses to create a token with nothing granted', async () => {
-      scopesInfo.account = { level: 'account', enabled: true, grantable: ['reports:read'] }
+      scopesInfo.account = accountInfo(['reports:read'])
       mount()
       await openForm()
       fireEvent.click(cell('reports', 'none'))

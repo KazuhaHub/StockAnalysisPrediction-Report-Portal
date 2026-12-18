@@ -30,7 +30,8 @@ func (s *Server) apiScopes(w http.ResponseWriter, _ *http.Request, user string) 
 	for _, p := range machineScopePresets {
 		presets = append(presets, map[string]any{"key": p.Key, "scopes": p.Scopes})
 	}
-	acct := map[string]any{"level": mcpLevelOff, "grantable": []string{}, "enabled": s.mcpEnabled()}
+	acct := map[string]any{"level": mcpLevelOff, "grantable": []string{}, "enabled": s.mcpEnabled(),
+		"defaults": map[string][]string{mcpLevelRead: {}, mcpLevelAccount: {}}}
 	pol, err := s.mcpPolicyFor(user)
 	if err != nil {
 		log.Printf("scopes: policy for %s: %v", user, err)
@@ -47,6 +48,20 @@ func (s *Server) apiScopes(w http.ResponseWriter, _ *http.Request, user string) 
 			}
 		}
 		acct["grantable"] = grantable
+		// What a credential that names no grant holds at each level, as the backend will give it. The
+		// forms tick exactly this and send a grant only when the person changed it, so what is shown is
+		// what is issued.
+		defaults := map[string][]string{}
+		for _, lv := range []string{mcpLevelRead, mcpLevelAccount} {
+			held := []string{}
+			for _, sc := range accountGrant("", lv).Expanded() {
+				if p.can(sc) {
+					held = append(held, sc)
+				}
+			}
+			defaults[lv] = held
+		}
+		acct["defaults"] = defaults
 	}
 	writeJSON(w, map[string]any{"levels": []string{"read", "write"}, "resources": resources, "machine_presets": presets, "account": acct})
 }

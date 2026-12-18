@@ -41,10 +41,17 @@ const mount = (search = '?request=req123') => render(
 
 const SCOPED = {
   allowed_scopes: ['reports:read', 'reports:write', 'tracking:read', 'tracking:write', 'predictions:read', 'runs:read', 'runs:write'],
-  default_scopes: ['reports:read', 'tracking:read', 'predictions:read', 'runs:read'],
-  requested_scopes: ['reports:read', 'tracking:read', 'predictions:read', 'runs:read'],
+  // What the backend ticks for a client that named nothing: the library's reads, not the run reads.
+  default_scopes: ['reports:read', 'tracking:read', 'predictions:read'],
+  requested_scopes: ['reports:read', 'tracking:read', 'predictions:read'],
   scopes_named: false,
 }
+// GET /api/scopes: the backend's default grant per level, which the page ticks when the person changes the level.
+const BACKEND_DEFAULTS = {
+  read: ['reports:read', 'tracking:read', 'predictions:read'],
+  account: ['reports:read', 'reports:write', 'tracking:read', 'tracking:write', 'predictions:read', 'runs:read', 'runs:write'],
+}
+const scopesAnswer = { levels: ['read', 'write'], resources: [], machine_presets: [], account: { level: 'account', enabled: true, grantable: BACKEND_DEFAULTS.account, defaults: BACKEND_DEFAULTS } }
 const box = (scope: string) => screen.getByRole('checkbox', { name: `scopes.word.${scope.replace(':', '.')}` }) as HTMLInputElement
 const allowButton = () => screen.getByRole('button', { name: 'oauth.consent.allow' })
 
@@ -53,7 +60,8 @@ describe('OAuthConsentPage scopes', () => {
     sessionStorage.clear()
     navMock.mockReset()
     current = info({ recent_signin: true, ...SCOPED })
-    apiMock.get.mockReset().mockImplementation((url: string) => Promise.resolve(url === '/api/account/stepup/policy' ? { password: true, sso: false } : current))
+    apiMock.get.mockReset().mockImplementation((url: string) =>
+      Promise.resolve(url === '/api/account/stepup/policy' ? { password: true, sso: false } : url === '/api/scopes' ? scopesAnswer : current))
     apiMock.post.mockReset().mockResolvedValue({ redirect: 'https://claude.ai/cb?code=c' })
     apiMock.stepUp.mockReset()
   })
@@ -64,8 +72,21 @@ describe('OAuthConsentPage scopes', () => {
     await screen.findByRole('checkbox', { name: 'scopes.word.reports.read' })
     expect(box('reports:read').checked).toBe(true)
     expect(box('reports:write').checked).toBe(false)
-    expect(box('runs:read').checked).toBe(true)
+    expect(box('runs:read').checked).toBe(false)
     expect(box('predictions:read').checked).toBe(true)
+  })
+
+  it('ticks the backend default for the level the person picks, and sends no scopes while it is unchanged', async () => {
+    mount()
+    await screen.findByRole('checkbox', { name: 'scopes.word.reports.read' })
+    fireEvent.click(await screen.findByLabelText('oauth.consent.level.account'))
+    await waitFor(() => expect(box('runs:write').checked).toBe(true))
+    // Back to read: the read default again, without the run reads the account could also grant.
+    fireEvent.click(await screen.findByLabelText('oauth.consent.level.read'))
+    await waitFor(() => expect(box('runs:read').checked).toBe(false))
+    expect(box('tracking:read').checked).toBe(true)
+    fireEvent.click(allowButton())
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/api/oauth/requests/req123/decision', { allow: true, level: 'read' }))
   })
 
   it('sends only the level when the boxes were left alone, as before the registry', async () => {
@@ -78,9 +99,9 @@ describe('OAuthConsentPage scopes', () => {
   it('sends the scopes that stay ticked when the person unticks one', async () => {
     mount()
     await screen.findByRole('checkbox', { name: 'scopes.word.runs.read' })
-    fireEvent.click(box('runs:read'))
+    fireEvent.click(box('tracking:read'))
     fireEvent.click(allowButton())
-    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/api/oauth/requests/req123/decision', { allow: true, level: 'read', scopes: ['reports:read', 'tracking:read', 'predictions:read'] }))
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/api/oauth/requests/req123/decision', { allow: true, level: 'read', scopes: ['reports:read', 'predictions:read'] }))
   })
 
   it('ticks read with write, and unticks write with read', async () => {
@@ -137,7 +158,7 @@ describe('OAuthConsentPage scopes', () => {
   it('does not allow an approval with nothing ticked', async () => {
     mount()
     await screen.findByRole('checkbox', { name: 'scopes.word.reports.read' })
-    for (const s of ['reports:read', 'tracking:read', 'predictions:read', 'runs:read']) fireEvent.click(box(s))
+    for (const s of ['reports:read', 'tracking:read', 'predictions:read']) fireEvent.click(box(s))
     expect((allowButton() as HTMLButtonElement).disabled).toBe(true)
   })
 

@@ -159,6 +159,11 @@ No new table. The unit's `mcp_access` column keeps its name; only its label chan
   (none / read / write), with three presets: "Dify ingest" (today's `ingest`), "Read only" (today's
   `query`) and "Everything". Scopes a machine token cannot hold are not offered.
 - **Personal tokens** (Personal settings): the same grid, offering only what the account can use now.
+- **Defaults are the backend's.** `GET /api/scopes` carries what a credential that names no grant holds at
+  each level (`account.defaults.read`, `account.defaults.account`). The personal token form and the consent
+  page tick exactly that and send `scopes` only when the person changed it, so what the grid shows is what is
+  issued. The read default stays the library's reads (reports, tracking, forecasts); run and schedule reads
+  are a choice, never a default.
 - **OAuth consent page:** lists the scopes the client asked for, in words, and the account may untick any.
   A client asking for nothing gets today's default, with only the `read` scopes ticked when the unit's
   level is `read`.

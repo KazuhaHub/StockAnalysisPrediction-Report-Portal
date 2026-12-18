@@ -23,7 +23,13 @@ export interface ScopesInfo {
   levels: Array<'read' | 'write'>
   resources: ScopeResource[]
   machine_presets: Array<{ key: 'ingest' | 'read_only' | 'everything'; scopes: string[] }>
-  account: { level: 'off' | 'read' | 'account'; enabled: boolean; grantable: string[] }
+  account: {
+    level: 'off' | 'read' | 'account'
+    enabled: boolean
+    grantable: string[]
+    /** What a credential that names no grant holds at each token level: the backend's own default, never a copy of it here. */
+    defaults?: { read: string[]; account: string[] }
+  }
 }
 
 /** One resource's chosen level; a resource that is absent holds none. */
@@ -167,3 +173,9 @@ export function scopeSentence(t: Translate, scope: string): string {
   const [name, level] = split(scope)
   return t(`scopes.word.${name}.${level}`)
 }
+
+/**
+ * What a new personal token or an approval holds at a level until the grid is changed: the backend's own
+ * default (GET /api/scopes). A server that sends none leaves the grid empty rather than guessing one.
+ */
+export const defaultScopesFor = (info: ScopesInfo, level: 'read' | 'account'): string[] => info.account.defaults?.[level] ?? []

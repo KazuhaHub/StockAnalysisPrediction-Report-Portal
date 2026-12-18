@@ -6,7 +6,7 @@ import { api } from '../api/client'
 import { useAuth } from '../auth'
 import { MCP_DAYS_CEILING, MCP_DEFAULT_DAYS, MCP_NO_LIMIT, MCP_TOKEN_NAME_MAX, mcpRank, methodAllows, type McpToken, type McpTokenCreate, type McpTokenCreated, type McpTokenLevel } from '../api/mcp'
 import { copyText, mcpEndpoint, mcpErrText } from '../lib/mcp'
-import { accountLimits, gridFromScopes, sameScopes, scopesFromGrid, type ScopeGridValue, type ScopesInfo } from '../lib/scopes'
+import { accountLimits, defaultScopesFor, gridFromScopes, sameScopes, scopesFromGrid, type ScopeGridValue, type ScopesInfo } from '../lib/scopes'
 import { useScopes } from '../lib/useScopes'
 import ScopeGrid from './ScopeGrid'
 import { clientName, tokenSnippets, type McpClient } from '../lib/mcpClients'
@@ -42,9 +42,9 @@ function draftBody(v: FormValues, info: ScopesInfo | null): McpTokenCreate {
   return sameScopes(chosen, defaultGrant(info, v.level)) ? base : { ...base, scopes: chosen }
 }
 
-/** Everything the account may grant at a level: what a new token holds until the grid is changed. */
+/** What a new token holds at a level until the grid is changed: the backend's own default, so the grid shows what is issued. */
 function defaultGrant(info: ScopesInfo, level: McpTokenLevel): string[] {
-  return info.account.grantable.filter((s) => level === 'account' || s.endsWith(':read'))
+  return defaultScopesFor(info, level)
 }
 
 /** The grid of the create form, a form field. It cannot offer what the account lacks or what the level excludes. */
