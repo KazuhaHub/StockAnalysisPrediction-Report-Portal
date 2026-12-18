@@ -1368,7 +1368,8 @@ func (s *Server) apiSymbols(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	// A browser session is owner-scoped to the viewer; a machine Bearer(query) caller has no session
 	// so currentActiveUser is "" → viewerScope nil → unscoped (internal machine surface).
-	list := s.st.ListSymbols(strings.TrimSpace(q.Get("q")), limit, s.viewerScope(s.currentActiveUser(r)))
+	user := s.currentActiveUser(r)
+	list := s.st.ListSymbols(strings.TrimSpace(q.Get("q")), limit, s.viewerScope(user))
 	out := make([]map[string]any, 0, len(list))
 	for _, si := range list {
 		name := si.Name // name from the DB (stocks); fall back to the in-memory map if absent
@@ -1377,7 +1378,12 @@ func (s *Server) apiSymbols(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, map[string]any{"symbol": si.Symbol, "name": name, "count": si.Count, "latest": si.Latest})
 	}
-	writeJSON(w, map[string]any{"count": len(out), "symbols": out})
+	resp := map[string]any{"count": len(out), "symbols": out}
+	// A person's suggestions show what their home cards show; a machine caller gets the list alone.
+	if user != "" {
+		s.attachSymbolCards(r, user, out, resp)
+	}
+	writeJSON(w, resp)
 }
 
 func repInList(reps []Rep, id int64) bool {

@@ -1632,6 +1632,68 @@ body {
 .rp-report-keydata .ant-collapse-header {
   padding-inline: 0 !important;
 }
+/* Omnibox suggestions (ADR 0052): the code and name, the first card entries in fixed slots sized
+   before any value arrives, then the count and date. On a phone the entries take a second line. */
+.rp-omni-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.rp-omni-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-omni-cards {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 12px;
+  min-width: 0;
+}
+.rp-omni-slot {
+  display: block;
+  flex: 0 1 176px;
+  width: 176px;
+  min-width: 0;
+}
+.rp-omni-slot--quote {
+  display: flex;
+  flex: 0 0 auto;
+  width: 120px;
+  align-items: baseline;
+  gap: 6px;
+  height: 22px;
+  line-height: 22px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.rp-omni-price {
+  font-size: 14px;
+  font-weight: 600;
+}
+.rp-omni-pct {
+  font-size: 13px;
+}
+.rp-omni-meta {
+  flex: none;
+  white-space: nowrap;
+}
+.rp-omni-row--stacked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+}
+.rp-omni-row--stacked .rp-omni-cards {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.rp-omni-row--stacked .rp-omni-slot:not(.rp-omni-slot--quote) {
+  flex: 1 1 auto;
+  width: auto;
+}
 .rp-card-kv--more .rp-card-kv__label {
   color: var(--ant-color-text-tertiary);
 }
