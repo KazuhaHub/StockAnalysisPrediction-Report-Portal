@@ -32,16 +32,26 @@ func mcpRefusal(w http.ResponseWriter, status int, code string) {
 }
 
 // mcpTokenJSON is one credential as a response shows it: never the value, never the hash. effective is the
-// level it acts at right now (the lower of its own and its OU's), and is empty once it has ended or is suspended
-// (its unit has switched its sign-in method off).
+// highest level it acts at right now on any surface it carries (the lower of its own and its OU's for that
+// surface), and is empty once it has ended or is suspended (its unit has switched its sign-in method off).
+// effective_levels is the same per surface.
 func mcpTokenJSON(t AccountToken, pol mcpPolicy, now time.Time) map[string]any {
 	status := t.StatusFor(now, pol)
 	maxDays := pol.MaxDays
 	effective := ""
+	levels := map[string]string{}
 	if status == "active" {
-		effective = minMCPLevel(t.Level, pol.Access)
+		effective = mcpLevelOff
+		for _, sf := range surfacesOfToken(t.Kind, t.Surfaces).List() {
+			lv := minMCPLevel(t.Level, pol.accessFor(sf))
+			levels[sf] = lv
+			if mcpLevelRank(lv) > mcpLevelRank(effective) {
+				effective = lv
+			}
+		}
 	}
 	return map[string]any{
+		"surfaces": surfacesOfToken(t.Kind, t.Surfaces).List(), "effective_levels": levels,
 		"id": t.ID, "username": t.Username, "name": t.Name, "kind": t.Kind, "prefix": t.Prefix, "level": t.Level,
 		"effective_level": effective, "client_id": t.ClientID, "status": status,
 		"created_at": t.CreatedAt, "expires_at": t.ExpiresAt, "effective_expires_at": t.EffectiveExpiry(maxDays),
@@ -69,18 +79,26 @@ func storedScopeList(stored string) any {
 // own listing, not for a page of everyone's.
 func (s *Server) mcpTokenView(t AccountToken, pol mcpPolicy, now time.Time) map[string]any {
 	m := mcpTokenJSON(t, pol, now)
-	eff := []string{}
+	held := scopeGrant{}
 	if m["status"] == "active" {
-		p := s.newPrincipal(&principal{kind: credAccount, user: t.Username, tokenID: t.ID,
-			grant: accountGrant(t.Scopes, minMCPLevel(t.Level, pol.Access))})
-		eff = p.effective()
+		// What it may do somewhere: the union over the surfaces it carries, each under that surface's level.
+		for _, sf := range surfacesOfToken(t.Kind, t.Surfaces).List() {
+			level := minMCPLevel(t.Level, pol.accessFor(sf))
+			if mcpLevelRank(level) == 0 {
+				continue
+			}
+			p := s.newPrincipal(&principal{kind: credAccount, user: t.Username, tokenID: t.ID, grant: accountGrant(t.Scopes, level)})
+			for _, sc := range p.effective() {
+				held.add(sc)
+			}
+		}
 	}
-	m["effective_scopes"] = eff
+	m["effective_scopes"] = held.List()
 	return m
 }
 
 func mcpPolicyJSON(p mcpPolicy) map[string]any {
-	return map[string]any{"access": p.Access, "max_days": p.MaxDays, "auth_methods": p.Methods, "ou": p.OU}
+	return map[string]any{"access": p.Access, "api_access": p.APIAccess, "max_days": p.MaxDays, "auth_methods": p.Methods, "ou": p.OU}
 }
 
 // ---------- the account's own credentials ----------
@@ -105,7 +123,7 @@ func (s *Server) apiMCPTokenList(w http.ResponseWriter, _ *http.Request, user st
 	for _, t := range toks {
 		out = append(out, s.mcpTokenView(t, pol, now))
 	}
-	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "public_url": s.publicBaseURL(), "policy": mcpPolicyJSON(pol), "tokens": out})
+	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "api_enabled": s.apiEnabled(), "public_url": s.publicBaseURL(), "policy": mcpPolicyJSON(pol), "tokens": out})
 }
 
 type mcpTokenInput struct {
@@ -114,7 +132,9 @@ type mcpTokenInput struct {
 	// Scopes is the grant the token is created with, resource:level each (ADR 0054). Left out, the token
 	// names no grant and holds whatever its account, role and unit allow.
 	Scopes *[]string `json:"scopes"`
-	Days   *int      `json:"days"`
+	// Surfaces is where the token may be used: mcp, api or both. Left out it is mcp only.
+	Surfaces *[]string `json:"surfaces"`
+	Days     *int      `json:"days"`
 	// Never asks for a permanent credential; only an OU with no lifetime limit allows it.
 	Never bool `json:"never"`
 }
@@ -147,6 +167,14 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 			return
 		}
 	}
+	surfaces := surfaceSet{surfaceMCP: true}
+	if in.Surfaces != nil {
+		var err error
+		if surfaces, err = parseSurfaceList(*in.Surfaces); err != nil {
+			mcpRefusal(w, http.StatusBadRequest, "invalid_surface")
+			return
+		}
+	}
 	level := in.Level
 	if level == "" {
 		level = mcpLevelRead
@@ -168,15 +196,21 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 		jsonError(w, http.StatusInternalServerError, "database error")
 		return
 	}
-	if mcpLevelRank(pol.Access) == 0 {
-		mcpRefusal(w, http.StatusForbidden, "mcp_off")
-		return
+	// A token is made for the surfaces it names, and the account must be allowed on every one of them: the
+	// unit's level on each surface is a ceiling on the token's own level and on its grant.
+	ceiling := mcpLevelAccount
+	for _, sf := range surfaces.List() {
+		if mcpLevelRank(pol.accessFor(sf)) == 0 {
+			mcpRefusal(w, http.StatusForbidden, surfaceOffCode(sf))
+			return
+		}
+		ceiling = minMCPLevel(ceiling, pol.accessFor(sf))
 	}
 	if !pol.allows(mcpKindPersonal) {
 		mcpRefusal(w, http.StatusForbidden, "mcp_token_method_off")
 		return
 	}
-	if mcpLevelRank(level) > mcpLevelRank(pol.Access) {
+	if mcpLevelRank(level) > mcpLevelRank(ceiling) {
 		mcpRefusal(w, http.StatusForbidden, "mcp_level_over_policy")
 		return
 	}
@@ -209,7 +243,9 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 	// A scope the account cannot use now is refused, not stored: a grant wider than the account would be a
 	// promise the credential could never keep, and would start to hold the moment the account gained it.
 	if grant != nil {
-		if over := s.scopesAccountLacks(user, grant, pol); len(over) > 0 {
+		capped := pol
+		capped.Access = ceiling
+		if over := s.scopesAccountLacks(user, grant, capped); len(over) > 0 {
 			writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "scope_not_allowed", "code": "scope_not_allowed", "scopes": over})
 			return
 		}
@@ -225,7 +261,7 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 		expiresAt = mcpNeverExpires
 	}
 	tok := AccountToken{Username: user, Name: name, Kind: mcpKindPersonal, Prefix: prefix, Level: level,
-		CreatedAt: mcpInstant(now), ExpiresAt: expiresAt}
+		CreatedAt: mcpInstant(now), ExpiresAt: expiresAt, Surfaces: surfaces.String()}
 	if grant != nil {
 		tok.Scopes = grant.String()
 	}
@@ -246,7 +282,7 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 		auditDays = "never" // a permanent credential is recorded as such, not as a number of days
 	}
 	s.recordChange(r, user, AuditMCPTokenCreate, "mcp_token", itoa64(id),
-		map[string]any{"name": name, "kind": tok.Kind, "level": level, "days": auditDays, "expires_at": tok.ExpiresAt, "scopes": tok.Scopes})
+		map[string]any{"name": name, "kind": tok.Kind, "level": level, "days": auditDays, "expires_at": tok.ExpiresAt, "scopes": tok.Scopes, "surfaces": tok.Surfaces})
 	w.Header().Set("Cache-Control", "no-store")
 	body := s.mcpTokenView(tok, pol, now)
 	body["token"] = raw // shown once; every later read shows the prefix
@@ -315,7 +351,7 @@ func (s *Server) apiAdminMCPUserTokens(w http.ResponseWriter, r *http.Request, _
 	for _, t := range toks {
 		out = append(out, mcpTokenJSON(t, pol, now))
 	}
-	writeJSON(w, map[string]any{"username": name, "enabled": s.mcpEnabled(), "policy": mcpPolicyJSON(pol), "tokens": out})
+	writeJSON(w, map[string]any{"username": name, "enabled": s.mcpEnabled(), "api_enabled": s.apiEnabled(), "policy": mcpPolicyJSON(pol), "tokens": out})
 }
 
 // DELETE /api/admin/users/{name}/mcp/tokens/{id}
@@ -410,13 +446,13 @@ func (s *Server) apiAdminMCPTokens(w http.ResponseWriter, r *http.Request, _ str
 	items := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		// The level a credential acts at needs its OU's current value, which differs per row.
-		pol := mcpPolicy{Access: mcpLevelOff, MaxDays: 1, Methods: mcpAuthNone}
+		pol := mcpPolicy{Access: mcpLevelOff, APIAccess: mcpLevelOff, MaxDays: 1, Methods: mcpAuthNone}
 		leaf := row.OU
 		if leaf == 0 {
 			leaf = snap.graph.defaultID
 		}
 		if p, rerr := snap.resolve(leaf); rerr == nil {
-			pol = mcpPolicy{Access: p.MCPAccess.Effective, MaxDays: p.MCPTokenMaxDays.Effective,
+			pol = mcpPolicy{Access: p.MCPAccess.Effective, APIAccess: p.APIAccess.Effective, MaxDays: p.MCPTokenMaxDays.Effective,
 				Methods: normalizeMCPAuthMethods(p.MCPAuthMethods.Effective), OU: leaf}
 		}
 		item := mcpTokenJSON(row.AccountToken, pol, f.Now)
@@ -438,6 +474,7 @@ type mcpPolicyEntry struct {
 	ParentID     int64                  `json:"parent_id"`
 	IsDefault    bool                   `json:"is_default"`
 	Access       ouPolicyResult[string] `json:"access"`
+	APIAccess    ouPolicyResult[string] `json:"api_access"`
 	TokenMaxDays ouPolicyResult[int]    `json:"token_max_days"`
 	AuthMethods  ouPolicyResult[string] `json:"auth_methods"`
 	LiveTokens   int                    `json:"live_tokens"`
@@ -450,7 +487,7 @@ func mcpPolicyEntries(snap ouPolicySnapshot, counts map[int64]int) []mcpPolicyEn
 	for id, node := range snap.graph.nodes {
 		e := mcpPolicyEntry{ID: id, Name: node.name, ParentID: node.parent, IsDefault: node.isDefault}
 		if p, err := snap.resolve(id); err == nil {
-			e.Access, e.TokenMaxDays, e.AuthMethods = p.MCPAccess, p.MCPTokenMaxDays, p.MCPAuthMethods
+			e.Access, e.APIAccess, e.TokenMaxDays, e.AuthMethods = p.MCPAccess, p.APIAccess, p.MCPTokenMaxDays, p.MCPAuthMethods
 		}
 		if sub, err := snap.graph.subtree(id); err == nil {
 			for _, n := range sub {
@@ -522,6 +559,7 @@ func (s *Server) apiAdminMCPPolicy(w http.ResponseWriter, _ *http.Request, _ str
 
 type mcpPolicyInput struct {
 	Access       json.RawMessage `json:"access"`
+	APIAccess    json.RawMessage `json:"api_access"`
 	TokenMaxDays json.RawMessage `json:"token_max_days"`
 	AuthMethods  json.RawMessage `json:"auth_methods"`
 }
@@ -547,6 +585,20 @@ func parseMCPPolicyInput(in mcpPolicyInput, isDefault bool) (changes []mcpPolicy
 				return nil, "mcp_access_value"
 			}
 			changes = append(changes, mcpPolicyChange{"access", "mcp_access", v})
+		}
+	}
+	if len(in.APIAccess) > 0 {
+		if isJSONNull(in.APIAccess) {
+			if isDefault {
+				return nil, "default_cannot_inherit"
+			}
+			changes = append(changes, mcpPolicyChange{"api_access", "api_access", nil})
+		} else {
+			var v string
+			if json.Unmarshal(in.APIAccess, &v) != nil || (v != mcpLevelOff && v != mcpLevelRead && v != mcpLevelAccount) {
+				return nil, "api_access_value"
+			}
+			changes = append(changes, mcpPolicyChange{"api_access", "api_access", v})
 		}
 	}
 	if len(in.TokenMaxDays) > 0 {
@@ -588,6 +640,10 @@ func mcpPolicyFrom(v ouPolicyValues, field string) any {
 		if v.mcpAccess != nil {
 			return *v.mcpAccess
 		}
+	case "api_access":
+		if v.apiAccess != nil {
+			return *v.apiAccess
+		}
 	case "token_max_days":
 		if v.mcpTokenMaxDay != nil {
 			return *v.mcpTokenMaxDay
@@ -618,6 +674,7 @@ func mcpChangedDescendants(before, after ouPolicySnapshot, ou int64, field strin
 			continue
 		}
 		if (field == "access" && a.MCPAccess.Effective != b.MCPAccess.Effective) ||
+			(field == "api_access" && a.APIAccess.Effective != b.APIAccess.Effective) ||
 			(field == "token_max_days" && a.MCPTokenMaxDays.Effective != b.MCPTokenMaxDays.Effective) ||
 			(field == "auth_methods" && a.MCPAuthMethods.Effective != b.MCPAuthMethods.Effective) {
 			n++
@@ -681,7 +738,7 @@ func (s *Server) apiAdminMCPPolicySave(w http.ResponseWriter, r *http.Request, u
 			if _, err := e.exec(`UPDATE user_groups SET `+c.column+`=? WHERE id=?`, c.value, ou); err != nil {
 				return err
 			}
-			audits = append(audits, audit{field: c.field, detail: map[string]any{"field": "mcp_" + c.field, "from": from, "to": c.value}})
+			audits = append(audits, audit{field: c.field, detail: map[string]any{"field": c.column, "from": from, "to": c.value}})
 		}
 		after, err = s.st.loadOUPolicySnapshotFrom(e.ex)
 		return err
@@ -725,26 +782,34 @@ func (s *Server) mcpSettingsView(r *http.Request) map[string]any {
 	if u, err := url.Parse(issuer); err == nil {
 		insecure = u.Scheme == "http" && !oauthLoopbackHost(u.Hostname())
 	}
-	return map[string]any{"enabled": s.mcpEnabled(), "path": "/mcp", "public_url": s.publicBaseURL(), "issuer": issuer, "issuer_insecure": insecure}
+	return map[string]any{"enabled": s.mcpEnabled(), "api_enabled": s.apiEnabled(), "path": "/mcp", "public_url": s.publicBaseURL(), "issuer": issuer, "issuer_insecure": insecure}
 }
 
 // PUT /api/admin/mcp/settings
 func (s *Server) apiAdminMCPSettingsSave(w http.ResponseWriter, r *http.Request, user string) {
 	var in struct {
-		Enabled *bool `json:"enabled"`
+		Enabled    *bool `json:"enabled"`
+		APIEnabled *bool `json:"api_enabled"`
 	}
-	if err := readJSON(r, &in); err != nil || in.Enabled == nil {
+	if err := readJSON(r, &in); err != nil || (in.Enabled == nil && in.APIEnabled == nil) {
 		mcpRefusal(w, http.StatusBadRequest, "bad_request")
 		return
 	}
-	from := s.mcpEnabled()
-	if *in.Enabled != from {
-		if err := s.st.SetSetting(setMCPEnabled, strconv.FormatBool(*in.Enabled)); err != nil {
+	// Each switch is saved and audited on its own; one the body does not name is left as it is.
+	for _, sw := range []struct {
+		key  string
+		want *bool
+		from bool
+	}{{setMCPEnabled, in.Enabled, s.mcpEnabled()}, {setAPIEnabled, in.APIEnabled, s.apiEnabled()}} {
+		if sw.want == nil || *sw.want == sw.from {
+			continue
+		}
+		if err := s.st.SetSetting(sw.key, strconv.FormatBool(*sw.want)); err != nil {
 			jsonError(w, http.StatusInternalServerError, "database error")
 			return
 		}
-		s.recordChange(r, user, AuditPolicyChange, "settings", setMCPEnabled,
-			map[string]any{"field": setMCPEnabled, "from": from, "to": *in.Enabled})
+		s.recordChange(r, user, AuditPolicyChange, "settings", sw.key,
+			map[string]any{"field": sw.key, "from": sw.from, "to": *sw.want})
 	}
 	writeJSON(w, s.mcpSettingsView(r))
 }

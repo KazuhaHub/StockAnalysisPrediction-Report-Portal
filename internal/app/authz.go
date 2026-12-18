@@ -204,7 +204,7 @@ func (s *Server) credential(r *http.Request, need string) (*principal, *authFail
 	if raw != "" {
 		switch {
 		case strings.HasPrefix(raw, mcpTokenPrefix):
-			a, fail := s.accountAuth(r, raw)
+			a, fail := s.accountAuth(r, raw, surfaceAPI)
 			if fail != nil {
 				return nil, &authFail{status: fail.status, code: v1AccountCode(fail.code), msg: fail.msg, retry: fail.retryAfter}
 			}
@@ -232,12 +232,12 @@ func (s *Server) sessionPrincipal(user string) *principal {
 	return s.newPrincipal(&principal{kind: credSession, user: user, grant: grantableTo(credSession)})
 }
 
-// v1AccountCode renames the refusals whose MCP names say MCP.
+// v1AccountCode renames the refusals whose names say MCP or the API switch.
 func v1AccountCode(code string) string {
 	switch code {
 	case "invalid_token":
 		return "unauthorized"
-	case "mcp_off":
+	case "mcp_off", "api_off":
 		return "access_off"
 	}
 	return code

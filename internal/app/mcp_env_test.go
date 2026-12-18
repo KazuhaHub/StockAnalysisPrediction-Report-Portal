@@ -51,8 +51,13 @@ func newMCPEnvOn(t *testing.T, st *Store) *mcpEnv {
 		t.Fatal(err)
 	}
 	// A shared Postgres database keeps the previous test's settings and Default OU values.
-	mustExec(t, st, `UPDATE user_groups SET mcp_access='off',mcp_token_max_days=90,mcp_auth_methods='both' WHERE is_default=1`)
+	mustExec(t, st, `UPDATE user_groups SET mcp_access='off',api_access='off',mcp_token_max_days=90,mcp_auth_methods='both' WHERE is_default=1`)
 	if err := st.SetSetting(setMCPEnabled, "true"); err != nil {
+		t.Fatal(err)
+	}
+	// The REST API has its own switch, off by default (ADR 0054); the tests of the shared behaviour run with
+	// it on, and the tests of the separation switch it back.
+	if err := st.SetSetting(setAPIEnabled, "true"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DeleteSetting(setAPIV1RatePerMin); err != nil {
@@ -86,12 +91,26 @@ func setMCPPassword(t *testing.T, s *Server, name string) {
 	mustExec(t, s.st, `UPDATE users SET password_hash=? WHERE username=?`, string(h), name)
 }
 
-// setUnit writes the test unit's own MCP policy (nil is NULL, inherit).
+// setUnit writes the test unit's own policy (nil is NULL, inherit): the MCP level and, the same, the API
+// level, so a test of behaviour the two surfaces share needs no second call. setUnitAPI and setOUAPI
+// then give the API a level of its own.
 func (e *mcpEnv) setUnit(access, maxDays any) { e.setOU(e.ou, access, maxDays) }
 
 func (e *mcpEnv) setOU(ou int64, access, maxDays any) {
 	e.t.Helper()
-	mustExec(e.t, e.s.st, `UPDATE user_groups SET mcp_access=?,mcp_token_max_days=? WHERE id=?`, access, maxDays, ou)
+	mustExec(e.t, e.s.st, `UPDATE user_groups SET mcp_access=?,api_access=?,mcp_token_max_days=? WHERE id=?`, access, access, maxDays, ou)
+}
+
+// setUnitAPI writes only the test unit's API level (nil is NULL, inherit).
+func (e *mcpEnv) setUnitAPI(access any) {
+	e.t.Helper()
+	mustExec(e.t, e.s.st, `UPDATE user_groups SET api_access=? WHERE id=?`, access, e.ou)
+}
+
+// setUnitMCP writes only the test unit's MCP level (nil is NULL, inherit).
+func (e *mcpEnv) setUnitMCP(access any) {
+	e.t.Helper()
+	mustExec(e.t, e.s.st, `UPDATE user_groups SET mcp_access=? WHERE id=?`, access, e.ou)
 }
 
 // seedReport ingests one report. Distinct titles are distinct reports; a version is the written form.
@@ -155,10 +174,22 @@ func wantCode(t *testing.T, w *httptest.ResponseRecorder, status int, code strin
 	}
 }
 
-// mint creates a personal token for user through the account API and returns its raw value.
+// mint creates a personal token for user through the account API and returns its raw value. It is made for
+// both surfaces, so a test of what a credential may do reaches it on /mcp and on /api/v1 alike; mintFor
+// names the surfaces.
 func (e *mcpEnv) mint(user, level string, days int) string {
 	e.t.Helper()
-	body, _ := json.Marshal(map[string]any{"name": "test " + level, "level": level, "days": days})
+	return e.mintFor(user, level, days, "mcp", "api")
+}
+
+// mintFor is mint for the named surfaces (none sends no field, which is mcp only).
+func (e *mcpEnv) mintFor(user, level string, days int, surfaces ...string) string {
+	e.t.Helper()
+	req := map[string]any{"name": "test " + level, "level": level, "days": days}
+	if len(surfaces) > 0 {
+		req["surfaces"] = surfaces
+	}
+	body, _ := json.Marshal(req)
 	w := e.doWith(user, "POST", "/api/me/mcp/tokens", string(body), map[string]string{stepUpHeader: mcpPassword(user)})
 	if w.Code != http.StatusOK {
 		e.t.Fatalf("mint %s/%s: %d %s", user, level, w.Code, w.Body.String())

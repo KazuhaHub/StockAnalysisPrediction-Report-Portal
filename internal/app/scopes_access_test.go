@@ -10,7 +10,7 @@ import (
 // ADR 0054 test 5, in full. On /api/v1 an account token is refused exactly where /mcp refuses it, and it never
 // sees the pipeline-internal reports the browser and /mcp hide. A machine token is a different credential and
 // keeps reading everything.
-func TestAccountTokenOnV1IsRefusedWhereMCPRefusesAndHidesInternalReports(t *testing.T) {
+func TestAccountTokenOnV1IsRefusedWhereTheAPIIsOffAndHidesInternalReports(t *testing.T) {
 	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
 		st := e.s.st
 		sym := fmt.Sprintf("6%05d", time.Now().UnixNano()%100000)
@@ -79,22 +79,32 @@ func TestAccountTokenOnV1IsRefusedWhereMCPRefusesAndHidesInternalReports(t *test
 				t.Fatalf("method back on: %d", w.Code)
 			}
 		})
-		t.Run("API and MCP switch off", func(t *testing.T) {
+		t.Run("API switch off", func(t *testing.T) {
 			tok := e.mint("alice", "read", 5)
-			if err := st.SetSetting(setMCPEnabled, "false"); err != nil {
+			if err := st.SetSetting(setAPIEnabled, "false"); err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = st.SetSetting(setMCPEnabled, "true") })
+			t.Cleanup(func() { _ = st.SetSetting(setAPIEnabled, "true") })
 			wantV1Error(t, e.bearer(tok, "GET", search, ""), 403, "access_off")
 			// The switch governs account tokens only: a machine token is not an account's access.
 			if got := count(machine); got != 2 {
 				t.Fatalf("a machine token with the switch off finds %d", got)
 			}
-			if err := st.SetSetting(setMCPEnabled, "true"); err != nil {
+			if err := st.SetSetting(setAPIEnabled, "true"); err != nil {
 				t.Fatal(err)
 			}
 			if w := e.bearer(tok, "GET", search, ""); w.Code != http.StatusOK {
 				t.Fatalf("switch back on: %d", w.Code)
+			}
+		})
+		t.Run("MCP switch off leaves the API alone", func(t *testing.T) {
+			tok := e.mint("alice", "read", 5)
+			if err := st.SetSetting(setMCPEnabled, "false"); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = st.SetSetting(setMCPEnabled, "true") })
+			if w := e.bearer(tok, "GET", search, ""); w.Code != http.StatusOK {
+				t.Fatalf("the API with the MCP switch off: %d %s", w.Code, w.Body.String())
 			}
 		})
 	})

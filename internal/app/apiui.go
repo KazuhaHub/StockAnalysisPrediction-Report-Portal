@@ -352,9 +352,12 @@ func (s *Server) meJSON(user string) map[string]any {
 
 		"password_recovery": s.passwordRecoveryEnabled(),
 
-		// Whether MCP is usable by this account right now (portal switch on and the OU level above off).
+		// Whether MCP is usable by this account right now (MCP switch on and the OU's MCP level above off).
 		// The SPA shows every MCP surface of the account, and only those, behind this one flag.
 		"mcp_available": mustEnrolErr == nil && s.mcpAvailableFor(user, mustEnrol),
+		// The same for the REST API, which has its own portal switch and unit level (ADR 0054): the switch is
+		// on, the unit's API level is above off and personal tokens are an allowed way in.
+		"api_available": mustEnrolErr == nil && s.apiAvailableFor(user, mustEnrol),
 	}
 }
 

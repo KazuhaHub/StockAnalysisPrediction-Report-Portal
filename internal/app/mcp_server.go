@@ -26,8 +26,8 @@ import (
 // decides what the call may do is resolved again on every request, never remembered: the credential
 // (revoked, expired), the account (disabled, expired, held at the enrolment wall) and the OU's access level.
 
-// setMCPEnabled is the portal-wide switch (a meta key). Off, the endpoint answers 404 like any
-// unrouted path.
+// setMCPEnabled is the portal-wide MCP switch (a meta key). Off, the endpoint answers 404 like any
+// unrouted path. The REST API has a switch of its own (setAPIEnabled).
 const setMCPEnabled = "mcp_enabled"
 
 // mcpTokenRateDefault is how many calls a minute one credential may make. A tool-using assistant bursts a
@@ -157,7 +157,7 @@ func (s *Server) mcpAuthenticate(w http.ResponseWriter, r *http.Request) (*mcpCa
 		return nil, false
 	}
 	if strings.HasPrefix(raw, mcpTokenPrefix) {
-		a, fail := s.accountAuth(r, raw)
+		a, fail := s.accountAuth(r, raw, surfaceMCP)
 		if fail != nil {
 			fail.writeMCP(s, w, r)
 			return nil, false
@@ -188,10 +188,11 @@ func (s *Server) mcpAuthenticate(w http.ResponseWriter, r *http.Request) (*mcpCa
 
 // accountSession is an account credential that passed every check, with what the checks read.
 type accountSession struct {
-	tok   *AccountToken
-	user  *User
-	pol   mcpPolicy
-	level string // the credential's effective level: the lower of its own and the unit's, read now
+	tok     *AccountToken
+	user    *User
+	pol     mcpPolicy
+	surface string // the surface the request is on: mcp or api
+	level   string // the credential's effective level on that surface: the lower of its own and the unit's, read now
 }
 
 // accountFail is a refusal of an account credential, in a form each surface words its own way.
@@ -224,10 +225,11 @@ func bearerToken(r *http.Request) string {
 	return ""
 }
 
-// accountAuth is the one place an account credential is checked, for /mcp and for /api/v1. Everything it
-// decides is read again on every request, never remembered: the credential (revoked, expired), the account
-// (disabled, expired, held at the enrolment wall) and the unit's level and sign-in methods.
-func (s *Server) accountAuth(r *http.Request, raw string) (*accountSession, *accountFail) {
+// accountAuth is the one place an account credential is checked, for /mcp and for /api/v1; surface says which.
+// Everything it decides is read again on every request, never remembered: the credential (revoked, expired),
+// the account (disabled, expired, held at the enrolment wall), the surface's portal switch, whether the
+// credential carries the surface, and the unit's level for that surface and its sign-in methods.
+func (s *Server) accountAuth(r *http.Request, raw, surface string) (*accountSession, *accountFail) {
 	invalid := &accountFail{status: http.StatusUnauthorized, code: "invalid_token", errParam: "invalid_token", msg: "the access token is not valid", challenge: true}
 	tok, err := s.st.AccountTokenByHash(tokenDigest(raw))
 	if err != nil {
@@ -238,11 +240,17 @@ func (s *Server) accountAuth(r *http.Request, raw string) (*accountSession, *acc
 	if tok == nil || tok.Status(now) != "active" {
 		return nil, invalid
 	}
-	// The portal-wide "API and MCP access" switch governs every account credential on both surfaces (ADR 0054).
-	// It is read after the credential is known to be live, so a dead token is still a plain 401. Machine tokens
-	// are not an account's access and never come through here.
-	if !s.mcpEnabled() {
-		return nil, &accountFail{status: http.StatusForbidden, code: "mcp_off", errParam: "insufficient_scope", msg: "API and MCP access is switched off", challenge: true}
+	// Each surface has a portal-wide switch of its own (ADR 0054). It is read after the credential is known to
+	// be live, so a dead token is still a plain 401. Machine tokens are not an account's access and never come
+	// through here.
+	if !s.surfaceEnabled(surface) {
+		return nil, &accountFail{status: http.StatusForbidden, code: surfaceOffCode(surface), errParam: "insufficient_scope", msg: surfaceTitle(surface) + " access is switched off", challenge: true}
+	}
+	// A credential is used on the surfaces it was created for. The refusal has the shape of an off level and
+	// its own code, so a client can tell a token made for the other surface from a switch that is off.
+	if !tok.Carries(surface) {
+		return nil, &accountFail{status: http.StatusForbidden, code: "surface_not_allowed", errParam: "insufficient_scope",
+			msg: "this access token was not created for " + surfaceTitle(surface), challenge: true}
 	}
 	// The credential's own ceiling, after the credential is known to be a live one: a flood of unknown tokens
 	// is the per-source ceiling's business, and this one is for a credential that is working too hard.
@@ -280,21 +288,49 @@ func (s *Server) accountAuth(r *http.Request, raw string) (*accountSession, *acc
 	if !pol.allows(tok.Kind) {
 		return nil, invalid
 	}
-	level := minMCPLevel(tok.Level, pol.Access)
+	level := minMCPLevel(tok.Level, pol.accessFor(surface))
 	if mcpLevelRank(level) == 0 {
-		return nil, &accountFail{status: http.StatusForbidden, code: "mcp_off", errParam: "insufficient_scope", msg: "MCP access is not enabled for this account", challenge: true}
+		return nil, &accountFail{status: http.StatusForbidden, code: surfaceOffCode(surface), errParam: "insufficient_scope", msg: surfaceTitle(surface) + " access is not enabled for this account", challenge: true}
 	}
 	s.mcpTouch(tok, now, s.auditIP(r))
-	return &accountSession{tok: tok, user: u, pol: pol, level: level}, nil
+	return &accountSession{tok: tok, user: u, pol: pol, surface: surface, level: level}, nil
+}
+
+// surfaceOffCode is the refusal code of a surface that is off: mcp_off for /mcp, api_off for /api/v1 (which
+// the machine API words as access_off).
+func surfaceOffCode(surface string) string {
+	if surface == surfaceAPI {
+		return "api_off"
+	}
+	return "mcp_off"
+}
+
+// surfaceTitle names a surface in a refusal.
+func surfaceTitle(surface string) string {
+	if surface == surfaceAPI {
+		return "API"
+	}
+	return "MCP"
 }
 
 // mcpPolicy is what an account's OU grants right now.
 type mcpPolicy struct {
-	Access  string
+	// Access is the unit's level for account tokens on /mcp, APIAccess its level on /api/v1 (ADR 0054). The
+	// lifetime bound and the sign-in methods are shared by both.
+	Access    string
+	APIAccess string
 	MaxDays int // longest credential lifetime in days; 0 is no limit
 	// Methods is the sign-in methods the unit allows: token, oauth, both, or none for a value that cannot be read.
 	Methods string
 	OU      int64
+}
+
+// accessFor is the unit's level on one surface.
+func (p mcpPolicy) accessFor(surface string) string {
+	if surface == surfaceAPI {
+		return p.APIAccess
+	}
+	return p.Access
 }
 
 // allows reports whether a credential of this kind may be used under the unit's sign-in methods.
@@ -313,6 +349,17 @@ func (s *Server) mcpAvailableFor(username string, heldAtWall bool) bool {
 	return err == nil && mcpLevelRank(pol.Access) > 0 && pol.Methods != mcpAuthNone
 }
 
+// apiAvailableFor is mcpAvailableFor for the REST API: its portal switch is on, the account's unit grants
+// more than off on /api/v1, personal tokens are an allowed way in (an API caller has no OAuth client to
+// stand in for one), and the account is not held at the enrolment wall.
+func (s *Server) apiAvailableFor(username string, heldAtWall bool) bool {
+	if heldAtWall || !s.apiEnabled() {
+		return false
+	}
+	pol, err := s.mcpPolicyFor(username)
+	return err == nil && mcpLevelRank(pol.APIAccess) > 0 && pol.allows(mcpKindPersonal)
+}
+
 // mcpPolicyFor resolves the account's OU policy from the current tree, with the same resolver the other
 // OU policies use. An account that cannot be resolved is an error, never a default: a failure here must
 // refuse the call.
@@ -320,7 +367,7 @@ func (s *Server) mcpPolicyFor(username string) (mcpPolicy, error) {
 	sub, snap, err := s.st.loadOUPolicySubject(username)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return mcpPolicy{Access: mcpLevelOff, MaxDays: 1, Methods: mcpAuthNone}, nil
+			return mcpPolicy{Access: mcpLevelOff, APIAccess: mcpLevelOff, MaxDays: 1, Methods: mcpAuthNone}, nil
 		}
 		return mcpPolicy{}, err
 	}
@@ -328,7 +375,7 @@ func (s *Server) mcpPolicyFor(username string) (mcpPolicy, error) {
 	if err != nil {
 		return mcpPolicy{}, err
 	}
-	return mcpPolicy{Access: normalizeMCPLevel(p.MCPAccess.Effective), MaxDays: p.MCPTokenMaxDays.Effective,
+	return mcpPolicy{Access: normalizeMCPLevel(p.MCPAccess.Effective), APIAccess: normalizeMCPLevel(p.APIAccess.Effective), MaxDays: p.MCPTokenMaxDays.Effective,
 		Methods: normalizeMCPAuthMethods(p.MCPAuthMethods.Effective), OU: sub.EffectiveOU}, nil
 }
 
