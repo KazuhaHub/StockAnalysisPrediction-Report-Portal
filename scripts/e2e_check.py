@@ -1018,6 +1018,42 @@ def mcp_checks():
           sc == 200 and "search_reports" in mach_names
           and not any(n in mach_names for n in ("start_run", "cancel_run", "create_schedule")),
           f"{sc} {mach_names}")
+    # ADR 0054: the REST API is its own product, with a portal switch (off by default) and a unit level of its
+    # own, and a token is used on the surfaces it was made for. An account token on /api/v1:
+    def api_now(tok):
+        return Session().req("GET", "/api/v1/now", token=tok)
+
+    def v1_code(body):
+        err = body.get("error") if isinstance(body, dict) else None
+        return err.get("code") if isinstance(err, dict) else None
+
+    sc, sw = admin.req("GET", "/api/admin/mcp/settings")
+    check("M", "The API switch is off by default and apart from MCP's",
+          sc == 200 and sw.get("api_enabled") is False and sw.get("enabled") is True, f"{sc} {short(sw)}")
+    sc, body = api_now(token)
+    check("M", "With the API off an account token is refused on /api/v1", sc == 403 and v1_code(body) == "access_off", f"{sc} {short(body)}")
+    sc, sw = admin.req("PUT", "/api/admin/mcp/settings", {"api_enabled": True})
+    check("M", "An administrator switches the API on", sc == 200 and sw.get("api_enabled") is True and sw.get("enabled") is True, f"{sc} {short(sw)}")
+    sc, body = api_now(token)
+    check("M", "An mcp-only token is refused on /api/v1 even with the API on", sc == 403 and v1_code(body) == "surface_not_allowed", f"{sc} {short(body)}")
+    sc, refused = member.req("POST", "/api/me/mcp/tokens", {"name": "e2e-api", "level": "read", "days": 5, "surfaces": ["api"]},
+                             headers={"X-Step-Up-Proof": FC_PW})
+    check("M", "While the unit's API level is off an api token cannot be created", sc == 403 and code_of(refused) == "api_off", f"{sc} {short(refused)}")
+    sc, _ = admin.req("PUT", f"/api/admin/mcp/policy/{ou}", {"api_access": "read"})
+    check("M", "An administrator sets the unit's API level to read", sc == 200, f"{sc}")
+    sc, made_api = member.req("POST", "/api/me/mcp/tokens", {"name": "e2e-api", "level": "read", "days": 5, "surfaces": ["api"]},
+                              headers={"X-Step-Up-Proof": FC_PW})
+    api_token = made_api.get("token", "")
+    check("M", "An api token is created and lists its surface",
+          sc == 200 and api_token.startswith("rpm_") and made_api.get("item", {}).get("surfaces") == ["api"], f"{sc} {short(made_api)}")
+    sc, body = api_now(api_token)
+    check("M", "An api token works on /api/v1 when the API is on", sc == 200, f"{sc} {short(body)}")
+    sc, _ = rpc(api_token, "tools/list", {})
+    check("M", "An api token is refused on /mcp", sc == 403, f"{sc}")
+    sc, _ = member.req("DELETE", f"/api/me/mcp/tokens/{made_api.get('item', {}).get('id')}")
+    check("M", "The holder revokes the api token", sc == 200, f"{sc}")
+    sc, sw = admin.req("PUT", "/api/admin/mcp/settings", {"api_enabled": False})
+    check("M", "An administrator switches the API back off", sc == 200 and sw.get("api_enabled") is False, f"{sc} {short(sw)}")
     sc, _ = member.req("DELETE", f"/api/me/mcp/tokens/{made.get('item', {}).get('id')}")
     check("M", "The holder revokes the token", sc == 200, f"{sc}")
     sc, _ = rpc(token, "tools/list", {})

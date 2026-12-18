@@ -74,14 +74,11 @@ Administration (`/api/admin/*`) never becomes a scope (ADR 0050).
   (`run_batch` for `runs:write` and `schedules:*`, and the Scheduled tasks app open for `schedules:*`) ∩
   the unit's level. Data: exactly what the account reads in the browser, resolved on every request
   (ADR 0046).
-  - The unit's level keeps its three values and its column, and now covers both surfaces:
-    - `off`: no account token works on either surface;
+  - The unit's level keeps its three values (`off` / `read` / `account`), and there is one per surface: `mcp_access`
+    governs `/mcp` and `api_access` governs `/api/v1` (see "Separate switches"):
+    - `off`: no account token works on that surface;
     - `read`: only `:read` scopes;
     - `account`: whatever the role allows.
-
-    In the admin UI it becomes "API and MCP access". The portal-wide switch of the same name governs account
-    tokens on both surfaces: with it off, `/mcp` answers "not found" and `/api/v1` refuses an account token
-    with 403 `access_off`. Machine tokens are not an account's access and are not affected by it.
 - **App bridge token.** Identity: the account that opened the app. Grant: the manifest's scopes. Manifests
   may use the new names. The old names are accepted as aliases, so no published app breaks:
   - `query` → `reports:read tracking:read predictions:read`
@@ -98,6 +95,35 @@ Administration (`/api/admin/*`) never becomes a scope (ADR 0050).
   the bridge sends no cookie, so every read answers under that account's own scope; nothing outside its unit
   is visible. Before this ADR the token carried no account, and those scopes were withheld instead.
 - **Browser session cookie on `/api/v1`.** Unchanged: the account's full non-administrative permissions.
+
+### 3a. Separate switches
+
+The two surfaces share one vocabulary, one token store and one audit trail, but they are separate products and
+an administrator turns each on on its own. (An earlier draft gated both with one switch and one unit level,
+"API and MCP access"; that made it impossible to offer the assistant without also handing out scripted access,
+or the reverse.)
+
+- **Portal switches**, both in `meta`, both off by default: `mcp_enabled` for `/mcp` and `api_enabled` for account
+  tokens on `/api/v1`. With a switch off, `/mcp` answers 404; an account token on `/api/v1` is refused with 403
+  `access_off`. Machine tokens are not an account's access and answer to neither switch.
+- **Unit levels:** `user_groups.mcp_access` and `user_groups.api_access`. Same values, same strict reading (a
+  stored value outside the set is `off`), same inheritance (NULL inherits from the nearest unit that sets one;
+  the root default is `off`). The lifetime bound and the allowed sign-in methods stay shared: they describe a
+  credential, not a surface.
+- **Token surfaces:** `account_tokens.surfaces` holds `mcp`, `api` or `mcp,api`. NULL means `mcp` only, which is
+  what every token was before this ADR, so no existing token changes behaviour. An OAuth grant is always `mcp`
+  only; the store refuses to write anything else and the reader ignores any other stored value. A personal token
+  is created with `surfaces` (default `["mcp"]`); the account must be above `off` on every surface it names, and
+  the lowest of their levels caps the token's own level and its grant. A token used on a surface it does not
+  carry is refused with 403 `surface_not_allowed` (on `/api/v1`; `/mcp` gives the same code with its
+  `WWW-Authenticate` challenge).
+- **Effective grant** for an account token on `/api/v1`: token grant ∩ role ∩ the unit's `api_access`, gated by the
+  API switch and the token's surfaces. On `/mcp` the same with `mcp_access`, the MCP switch and the surfaces.
+  Internal reports stay hidden from account tokens on `/api/v1`.
+- **`/api/me`** carries `api_available` beside `mcp_available`: the API switch is on, the account's `api_access` is
+  above `off`, personal tokens are an allowed sign-in method and the account is not held at the enrolment wall.
+- **`GET /api/scopes`** describes each surface for the account (`account` is `/mcp`, `account.api` is `/api/v1`), so
+  a form offers a token for a surface only what that surface's level allows.
 
 ### 3. Both credential kinds work on both surfaces
 
@@ -161,7 +187,13 @@ Migration step **0034**, shaped like 0027 and 0033: nullable columns only, `rest
 - `account_tokens.scopes TEXT NULL`. NULL means "no narrowing", which is today's behaviour, so no
   backfill. New personal tokens and OAuth grants store what was chosen.
 
-No new table. The unit's `mcp_access` column keeps its name; only its label changes.
+Two more nullable TEXT columns join the same step (owner-approved 2026-12-18, while 0034 is unreleased; no new
+migration id): `account_tokens.surfaces` and `user_groups.api_access`. Neither is back-filled, because NULL is the
+intended meaning (mcp only; inherit, with the root `off`). The step's verification checks that all four columns are
+TEXT and nullable. An older dump restores as before; the Default OU's explicit `api_access = off` is written at boot
+and at the end of a restore, like the other unit defaults.
+
+No new table. The unit's `mcp_access` column keeps its name.
 
 ## Administration
 
@@ -187,7 +219,10 @@ No new table. The unit's `mcp_access` column keeps its name; only its label chan
   compare-and-swap on the current secret, so of two concurrent rotations the loser gets 409 `token_changed`.
   An expired token is refused with 409 `token_expired` until its expiry is extended. A token deleted
   meanwhile is 404 and writes no audit row. Audited as `token.rotate`, never with a secret.
-- **Personal tokens** (Personal settings): the same grid, offering only what the account can use now.
+- **Personal tokens** (Personal settings): the same grid, offering only what the account can use now. A token is made on the
+  Connect page (surface `mcp`) or the API access page (surface `api`), and either form may add the other surface; the
+  list shows each token's surfaces as tags.
+- **Portal and unit controls** (Settings → API and MCP access): one switch per surface, and a level per surface on each unit.
 - **Defaults are the backend's.** `GET /api/scopes` carries what a credential that names no grant holds at
   each level (`account.defaults.read`, `account.defaults.account`). The personal token form and the consent
   page tick exactly that and send `scopes` only when the person changed it, so what the grid shows is what is
@@ -217,6 +252,11 @@ No new table. The unit's `mcp_access` column keeps its name; only its label chan
     the step restores. A token created after the step is refused by the pre-step code path.
 11. Grids: a machine token cannot be saved with `runs:write`, and a personal token cannot be saved with a
     scope its account lacks.
+12. Separate switches: an account token on `/api/v1` is refused with 403 `access_off` while the API switch or the unit's
+    `api_access` is off, whatever `/mcp` allows, and the other way round. A token with NULL surfaces works on `/mcp` and is
+    refused on `/api/v1` with `surface_not_allowed`. An OAuth grant never carries `api`. Machine tokens answer to neither
+    switch. Step 0034 adds both new columns idempotently on SQLite and Postgres, and its verification catches a missing
+    or NOT NULL column.
 
 ## Consequences
 
