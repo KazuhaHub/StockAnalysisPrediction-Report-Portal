@@ -1,0 +1,182 @@
+# ADR 0054 — One permission model for the machine API and MCP
+
+**Status: Accepted** (owner, 2026-12-18). Revises [ADR 0050](0050-mcp-server.md) (MCP server: Q2, "machine tokens on `/mcp`")
+and the token scopes of the machine API (ADR 0002) and of app bridge tokens (ADR 0003). Uses a
+declared migration step (ADR 0035).
+
+## Context
+
+Three credential kinds each define their own idea of "what this caller may do":
+
+| Credential | Surface | Permission today | Data it sees |
+|---|---|---|---|
+| Machine token (`api_tokens`) | `/api/v1` | one of `all` / `ingest` / `query` | everything, every version |
+| Account token (`account_tokens`: personal and OAuth) | `/mcp` | the unit's MCP level (`off` / `read` / `account`) plus the role's permissions | exactly what the account sees in the browser |
+| App bridge token (in memory) | `/api/v1` through the host page | the manifest's scopes: `query`, `ingest`, `notify`, `extension.read`, `extension.manage` | the account that opened the app |
+
+The two surfaces have already drifted. MCP can start runs and manage scheduled runs, and `/api/v1` cannot.
+`/api/v1` can ingest, update tracking and read forecasts, and MCP cannot. Every new capability has to be
+designed twice. The three scopes are also too coarse: a `query` token reads forecasts as well as reports,
+and an `ingest` token can delete any report.
+
+### How others do it (read 2026-12-18)
+
+- **Linear:** the hosted MCP server takes the same OAuth tokens and API keys as the API. Read-only is a
+  scope (`read`), so "the underlying token can't reach write APIs". Members keep their existing permissions.
+- **Atlassian:** the remote MCP server uses OAuth 2.1, and every action respects the user's existing
+  permissions. An API token is the optional machine path.
+- **GitHub:** the MCP server takes the same PATs and OAuth tokens as the REST API. Fine-grained permissions
+  are named per resource (Issues, Contents, Actions…) with a `read` or `write` level.
+- **Stripe:** restricted keys set None / Read / Write per resource, and "write includes read". MCP takes
+  OAuth (acting as the user) or a restricted key. Stripe is moving machine access to MCP onto a dedicated
+  agent key type.
+
+The common pattern: **one credential system and one permission vocabulary, defined by the product, used by
+every surface.** A user credential acts within the user's own permissions. A machine credential is a
+separate kind with grants an administrator chose. The surface (REST or MCP) is only the transport.
+
+## Decision
+
+### 1. One scope vocabulary: resource and level
+
+Each resource has three levels: none, `read`, `write`. `write` includes `read`, as in GitHub and Stripe. A
+scope is written `resource:level`, and a grant is a space-separated set, as an OAuth `scope` parameter is.
+
+| Resource | `read` | `write` |
+|---|---|---|
+| `reports` | search, get, manifest, stock timeline, symbol lookup, `now` | ingest, delete |
+| `tracking` | list tracking items | update a tracking item |
+| `predictions` | read a report's forecast and the forecast list | — |
+| `runs` | list run targets, list one's own runs, read a run | start and cancel a run |
+| `schedules` | list and read scheduled runs | create, update, enable or disable, run now, delete |
+| `notifications` | — | publish a notification (apps only) |
+| `extensions` | read principals | send extension requests |
+
+The registry is one Go table (`internal/app/scopes.go`). Every `/api/v1` route and every MCP tool names the
+scope it needs in that table. A test fails if a route or a tool has none, so a new capability cannot reach
+either surface ungated. A route and a tool that do the same thing call the same service function, so the
+check exists in one place.
+
+Administration (`/api/admin/*`) never becomes a scope (ADR 0050).
+
+### 2. A credential is an identity plus a grant
+
+**Effective permission = grant ∩ what the identity may do.** Data visibility comes from the identity alone.
+
+- **Machine token.** Identity: the organization. Grant: the scopes an administrator ticked. Data: every
+  report and every version, as today, because Dify is a trusted system acting for the organization.
+  - Machine tokens cannot hold `runs:write` or `schedules:*`. A run needs an account: its quota, its
+    unit's priority, its notifications and its "started by". Allowing them needs a service-account
+    identity, which is out of scope here.
+  - `notifications` and `extensions` stay app-only.
+- **Account token** (personal or OAuth). Identity: the account. Grant: the scopes chosen when the token was
+  created or the OAuth consent was given. The effective set is the grant ∩ the role's permissions
+  (`run_batch` for `runs:write` and `schedules:*`, and the Scheduled tasks app open for `schedules:*`) ∩
+  the unit's level. Data: exactly what the account reads in the browser, resolved on every request
+  (ADR 0046).
+  - The unit's level keeps its three values and its column, and now covers both surfaces:
+    - `off`: no account token works on either surface;
+    - `read`: only `:read` scopes;
+    - `account`: whatever the role allows.
+
+    In the admin UI it becomes "API and MCP access".
+- **App bridge token.** Identity: the account that opened the app. Grant: the manifest's scopes. Manifests
+  may use the new names. The old names are accepted as aliases, so no published app breaks:
+  - `query` → `reports:read tracking:read predictions:read`
+  - `ingest` → `reports:write tracking:write`
+  - `notify` → `notifications:write`
+  - `extension.read` → `extensions:read`
+  - `extension.manage` → `extensions:write`
+- **Browser session cookie on `/api/v1`.** Unchanged: the account's full non-administrative permissions.
+
+### 3. Both credential kinds work on both surfaces
+
+This reverses ADR 0050's Q2. The surface is transport; the credential decides who and what.
+
+- An account token is accepted on `/api/v1`, scoped to the account. A personal script then sees what its
+  owner sees.
+- A machine token is accepted on `/mcp`. `tools/list` shows only the tools its grant covers, and reads are
+  organization-wide, as on `/api/v1`. Dify's agent nodes can then use the MCP server with the same token
+  they already hold.
+
+The MCP rule "a tool the caller cannot use is absent from `tools/list`" (ADR 0050) is kept and now reads
+from the registry.
+
+### 4. `/api/v1` gains what MCP already has
+
+These endpoints are added, each calling the service function the MCP tool already calls:
+
+- `GET /api/v1/run-targets`, `POST /api/v1/runs`, `GET /api/v1/runs/{id}`, `POST /api/v1/runs/{id}/cancel`.
+  The existing `GET /api/v1/runs` keeps its meaning (batch labels). An account's own runs are
+  `GET /api/v1/runs?mine=1`.
+- `GET/POST /api/v1/schedules`, `GET/PATCH/DELETE /api/v1/schedules/{id}`,
+  `POST /api/v1/schedules/{id}/run`.
+
+A run started this way records `via = api` (the column added for the run queue in migration 0033).
+
+### 5. Existing credentials keep working unchanged
+
+| Old | New |
+|---|---|
+| machine `query` | `reports:read tracking:read predictions:read` |
+| machine `ingest` | `reports:write tracking:write` |
+| machine `all` | `reports:write tracking:write predictions:read` |
+| account token | no stored grant means "everything the unit's level and the role allow", which is today's behaviour |
+
+The old `all` covered every machine operation, so mapping it to every machine-grantable scope changes
+nothing. Machine tokens could never start runs, and still cannot.
+
+## Data model (approved by the owner 2026-12-18)
+
+Migration step **0034**, shaped like 0027 and 0033: nullable columns only, `restoreRule{olderDumpOK: true}`.
+
+- `api_tokens.scopes TEXT NULL` holds the canonical sorted grant.
+  - The step backfills it from `scope` with the table above, inside the step's transaction.
+  - `scope` is kept and no longer read once `scopes` is set. A token created after this step writes
+    `scope = 'custom'`, so an older binary restored over this database refuses it (fail closed) instead of
+    guessing.
+  - Dropping `scope` is a later baseline decision, not part of this step.
+- `account_tokens.scopes TEXT NULL`. NULL means "no narrowing", which is today's behaviour, so no
+  backfill. New personal tokens and OAuth grants store what was chosen.
+
+No new table. The unit's `mcp_access` column keeps its name; only its label changes.
+
+## Administration
+
+- **Machine tokens** (Settings → API tokens): the scope dropdown becomes a resource × level grid
+  (none / read / write), with three presets: "Dify ingest" (today's `ingest`), "Read only" (today's
+  `query`) and "Everything". Scopes a machine token cannot hold are not offered.
+- **Personal tokens** (Personal settings): the same grid, offering only what the account can use now.
+- **OAuth consent page:** lists the scopes the client asked for, in words, and the account may untick any.
+  A client asking for nothing gets today's default, with only the `read` scopes ticked when the unit's
+  level is `read`.
+- The `x-scope` markers in `openapi.json`, and the Dify tool schemas derived from it, carry the new names.
+
+## Tests (each must fail before the code exists)
+
+1. Every `/api/v1` route and every MCP tool declares a registered scope; an undeclared one fails the build test.
+2. A machine `query` token after migration reads reports and forecasts, and gets 403 on ingest and delete.
+   A machine `ingest` token ingests and updates tracking, and gets 403 on forecast reads.
+3. A machine token with `reports:read` only is refused `GET /api/v1/predictions` with 403 `insufficient_scope`.
+4. A machine token on `/mcp` lists only the read tools its grant covers, never `start_run` or a schedule tool.
+5. An account token on `/api/v1` sees exactly what the account sees in the browser. A report outside its
+   unit is 404, as in the browser.
+6. An account token whose unit level is `read` is refused every `:write` scope on both surfaces, whatever
+   its grant.
+7. A personal token granted `reports:read` only cannot start a run over `/api/v1` or `/mcp`, even when the
+   account can.
+8. An app whose manifest says `query` gets the same answers as before the change (alias table).
+9. `POST /api/v1/runs` records `via = api`; the same run started over MCP records `mcp`.
+10. Migration 0034 maps `all`/`ingest`/`query` as tabled above, on SQLite and Postgres. A dump from before
+    the step restores. A token created after the step is refused by the pre-step code path.
+11. Grids: a machine token cannot be saved with `runs:write`, and a personal token cannot be saved with a
+    scope its account lacks.
+
+## Consequences
+
+- One table decides what every credential may do on both surfaces. A new capability is one registry entry
+  plus its service function, then exposed by a route, a tool or both.
+- ADR 0050's "MCP is for accounts only" is withdrawn. The OU's level still gates account tokens, and
+  machine tokens on `/mcp` are opt-in per token through their grant.
+- Runs by machine tokens stay impossible until service accounts exist; this ADR names that as the next
+  step rather than inventing a half identity.
