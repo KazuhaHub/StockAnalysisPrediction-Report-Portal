@@ -494,6 +494,9 @@ func (s *Server) v1QueryReports(w http.ResponseWriter, r *http.Request) {
 		Symbol: symbol, Q: kw, Kind: q.Get("kind"), RType: subtype,
 		Source: strings.TrimSpace(q.Get("source")), RunID: runID, Since: since, Until: until,
 		Limit: limit, Offset: offset, WithBody: withBody,
+		// An account reads what it reads in the browser and over /mcp, which leaves out the pipeline's own
+		// plumbing. A machine token is the producing workflow and reads its cache back, as it always did.
+		ExcludeInternal: p.kind == credAccount,
 	}, s.scopeOf(p))
 	if err != nil {
 		log.Printf("v1 query db error: %v", err)
@@ -522,7 +525,7 @@ func (s *Server) v1GetReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rep := s.v1ReportByPathID(r.PathValue("id"), s.scopeOf(p))
-	if rep == nil {
+	if rep == nil || (p.kind == credAccount && isInternalReport(*rep)) {
 		v1err(w, http.StatusNotFound, "not_found", "no report with that id")
 		return
 	}

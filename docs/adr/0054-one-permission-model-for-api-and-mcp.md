@@ -79,7 +79,9 @@ Administration (`/api/admin/*`) never becomes a scope (ADR 0050).
     - `read`: only `:read` scopes;
     - `account`: whatever the role allows.
 
-    In the admin UI it becomes "API and MCP access".
+    In the admin UI it becomes "API and MCP access". The portal-wide switch of the same name governs account
+    tokens on both surfaces: with it off, `/mcp` answers "not found" and `/api/v1` refuses an account token
+    with 403 `access_off`. Machine tokens are not an account's access and are not affected by it.
 - **App bridge token.** Identity: the account that opened the app. Grant: the manifest's scopes. Manifests
   may use the new names. The old names are accepted as aliases, so no published app breaks:
   - `query` → `reports:read tracking:read predictions:read`

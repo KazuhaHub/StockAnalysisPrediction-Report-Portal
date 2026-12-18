@@ -226,6 +226,12 @@ func (s *Server) accountAuth(r *http.Request, raw string) (*accountSession, *acc
 	if tok == nil || tok.Status(now) != "active" {
 		return nil, invalid
 	}
+	// The portal-wide "API and MCP access" switch governs every account credential on both surfaces (ADR 0054).
+	// It is read after the credential is known to be live, so a dead token is still a plain 401. Machine tokens
+	// are not an account's access and never come through here.
+	if !s.mcpEnabled() {
+		return nil, &accountFail{status: http.StatusForbidden, code: "mcp_off", errParam: "insufficient_scope", msg: "API and MCP access is switched off", challenge: true}
+	}
 	// The credential's own ceiling, after the credential is known to be a live one: a flood of unknown tokens
 	// is the per-source ceiling's business, and this one is for a credential that is working too hard.
 	limit := s.mcpRatePerMin
