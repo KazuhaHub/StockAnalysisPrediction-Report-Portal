@@ -56,6 +56,7 @@ const SiteSettingsPage = lazyRetry(() => import('./pages/manage/SiteSettingsPage
 const AnnouncementPage = lazyRetry(() => import('./pages/manage/AnnouncementPage'))
 const EmailPage = lazyRetry(() => import('./pages/manage/EmailPage'))
 const TokensPage = lazyRetry(() => import('./pages/manage/TokensPage'))
+const TokenEditorPage = lazyRetry(() => import('./pages/manage/TokenEditorPage'))
 const ApiDocPage = lazyRetry(() => import('./pages/manage/ApiDocPage'))
 const BatchAdminPage = lazyRetry(() => import('./pages/manage/BatchAdminPage'))
 const RunQueueSettingsPage = lazyRetry(() => import('./pages/manage/RunQueueSettingsPage'))
@@ -280,6 +281,8 @@ function AppRoutes() {
           <Route path="sso" element={<SSOPage />} />
           <Route path="security" element={<SecurityPage />} />
           <Route path="tokens" element={<TokensPage />} />
+          <Route path="tokens/new" element={<TokenEditorPage />} />
+          <Route path="tokens/:id/edit" element={<TokenEditorPage />} />
           <Route path="shares" element={<SharesPage />} />
           <Route path="mcp" element={<McpPage />} />
           <Route path="batch" element={<BatchAdminPage />} />

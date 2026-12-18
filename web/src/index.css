@@ -4008,3 +4008,43 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 .rp-scope-grid .ant-table-cell { padding-inline: 6px; }
 .rp-scope-grid .rp-scope-cell { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; }
 .rp-scope-grid .ant-radio-wrapper { margin: 0; }
+
+/* The API token pages (create and edit): one column of readable width, the permission list as lines of
+   resource, level and remove, and the template list as a title and line with its button. */
+.rp-token-flow { max-width: 720px; }
+.rp-token-steps { margin-block: 4px 20px; }
+.rp-token-form { display: grid; gap: 16px; }
+.rp-token-form .ant-form-item:last-child { margin-bottom: 0; }
+.rp-token-actions { margin-top: 20px; }
+.rp-token-form > .rp-token-actions { margin-top: 4px; }
+.rp-token-rows { display: grid; gap: 12px; justify-items: start; }
+.rp-token-rows > .rp-fold { width: 100%; }
+.rp-token-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 200px) auto;
+  gap: 4px 8px;
+  align-items: center;
+}
+.rp-token-row .ant-select { width: 100%; }
+.rp-token-row__hint { grid-column: 1 / -1; font-size: 12px; }
+@media (max-width: 575px) {
+  .rp-token-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .rp-token-row__resource { grid-column: 1 / -1; }
+}
+.rp-token-templates { list-style: none; margin: 0; padding: 0; }
+.rp-token-template { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; padding-block: 12px; border-bottom: 1px solid var(--ant-color-split); }
+.rp-token-template:first-child { padding-top: 0; }
+.rp-token-template:last-child { padding-bottom: 0; border-bottom: 0; }
+.rp-token-template__text { display: grid; gap: 4px; flex: 1 1 280px; min-width: 0; }
+.rp-token-summary-list { margin: 0; padding-inline-start: 18px; }
+.rp-token-summary .ant-descriptions-item-label { width: 140px; }
+.rp-token-step .ant-result { padding-inline: 0; }
+.rp-token-step .rp-code { margin: 0; }
+.rp-token-step .ant-result { padding-block: 8px 0; }
+.rp-token-step .ant-result-icon { margin-bottom: 12px; }
+.rp-token-step .ant-result-icon > .anticon { font-size: 48px; }
+.rp-token-step .ant-result-content { padding: 16px; margin-top: 16px; }
+@media (max-width: 575px) {
+  .rp-token-summary .ant-descriptions-item-label { width: 96px; }
+  .rp-token-step .ant-result-content { padding: 12px; }
+}
