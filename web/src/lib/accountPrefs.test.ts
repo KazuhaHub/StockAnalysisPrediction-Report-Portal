@@ -114,4 +114,16 @@ describe('account preferences', () => {
     await flush()
     expect(applied).toEqual([])
   })
+
+  // A personal key (the home view) belongs to the reader, not the browser: the next person at a shared
+  // browser must not inherit it when their account holds none.
+  it('forgets a personal key the account does not hold, and on sign-out', async () => {
+    const forgot: string[] = []
+    unregister.push(registerPreferenceApplier('home.view', () => {}, () => forgot.push('home.view')))
+    apiMock.get.mockResolvedValue({ preferences: { theme: 'dark' } })
+    await syncAccountPreferences('bob')
+    expect(forgot).toEqual(['home.view'])
+    await syncAccountPreferences('')
+    expect(forgot).toEqual(['home.view', 'home.view'])
+  })
 })

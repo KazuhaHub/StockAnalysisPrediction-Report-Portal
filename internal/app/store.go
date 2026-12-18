@@ -1564,7 +1564,10 @@ func (s *Store) DiscoveredTypes() []string {
 // Filters holds the filter conditions for lists/grouping.
 type Filters struct {
 	Q, Scope, Symbol, RType string
-	Kind                    string // 大类 (top-level category) filter, matched against reports.kind
+	// RTypes narrows to any of several report types (the home view's type filter, ADR 0055); it is
+	// ANDed with RType when both are set.
+	RTypes []string
+	Kind   string // top-level category filter, matched against reports.kind
 	// Version narrows to one written form (ADR 0024) — which is also how "show me only the reports
 	// people wrote by hand" is expressed, since those are exactly the manual version (ADR 0026).
 	// A version nobody may read still cannot be seen through it: the row filter is ANDed with the
@@ -1608,6 +1611,12 @@ func (s *Store) newReportFilter(f Filters, sc *ownerScope) (string, []any) {
 	if f.RType != "" {
 		where = append(where, "r.rtype = ?")
 		args = append(args, f.RType)
+	}
+	if len(f.RTypes) > 0 {
+		where = append(where, "r.rtype IN ("+strings.TrimSuffix(strings.Repeat("?,", len(f.RTypes)), ",")+")")
+		for _, rt := range f.RTypes {
+			args = append(args, rt)
+		}
 	}
 	if f.Kind != "" {
 		where = append(where, "r.kind = ?")

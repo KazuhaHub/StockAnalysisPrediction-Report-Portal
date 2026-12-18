@@ -1426,38 +1426,278 @@ body {
 .rp-home-search-row {
   width: min(780px, 100%);
   margin: 0 auto;
-}.rp-home-search-row__input {
+}
+.rp-home-search-row__input {
   width: 100%;
 }
-.rp-home-search-row__advanced.ant-btn {
-  height: 30px;
-  padding-inline: 10px 6px;
-  color: var(--ant-color-text-secondary);
-}
-.rp-home-search-row__advanced.ant-btn:hover,
-.rp-home-search-row__advanced.ant-btn:focus-visible {
-  color: var(--ant-color-primary);
-}
-.rp-home-advanced-popover {
-  width: min(620px, calc(100vw - 48px));
-  max-height: calc(100vh - 180px);
-  overflow-y: auto;
-  /* The form row's gutter reaches 8px past the edge; with overflow-y set, that would scroll sideways. */
-  overflow-x: hidden;
-  padding-top: 4px;
-}
-.rp-home-advanced-popover .ant-form-item {
-  margin-bottom: 16px;
-}
-.rp-home-advanced-popover__actions {
+/* The home view (ADR 0055): mode switch, basic filters, chips, table and compact list. */
+.rp-home-viewbar {
   display: flex;
-  justify-content: flex-end;
-  width: 100%;
+  flex-direction: column;
+  gap: 10px;
 }
-@media (max-width: 520px) {
-  .rp-home-search-row__advanced-label {
+.rp-home-viewbar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rp-home-viewbar__spacer {
+  flex: 1 1 0;
+}
+.rp-home-filter--on.ant-btn {
+  color: var(--ant-color-primary);
+  border-color: var(--ant-color-primary);
+}
+.rp-home-caret {
+  font-size: 10px;
+  color: var(--ant-color-text-tertiary);
+}
+.rp-home-type-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  max-width: min(420px, calc(100vw - 64px));
+  max-height: 320px;
+  overflow-y: auto;
+}
+.rp-home-date-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(300px, calc(100vw - 64px));
+}
+.rp-home-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rp-home-chip.ant-tag {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border-radius: 999px;
+  padding-inline: 10px 6px;
+  background: var(--ant-color-primary-bg);
+  border-color: var(--ant-color-primary-border);
+  color: var(--ant-color-primary-text);
+  animation: rp-home-chip-in 180ms ease-out;
+}
+.rp-home-chip__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+@keyframes rp-home-chip-in {
+  from { opacity: 0; transform: scale(0.92); }
+}
+.rp-home-results {
+  animation: rp-fade-in 0.2s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-home-chip.ant-tag,
+  .rp-home-results {
+    animation: none;
+  }
+}
+.rp-home-name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.rp-home-name__link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.rp-home-code.ant-typography {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.rp-home-row {
+  cursor: pointer;
+}
+.rp-home-value,
+.rp-home-price,
+.rp-home-change {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rp-home-value__note {
+  margin-inline-start: 4px;
+  font-size: 11px;
+}
+.rp-home-quote {
+  display: inline-flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.rp-home-price {
+  font-weight: 600;
+}
+.rp-home-noquote.ant-typography {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.rp-home-cell-pending {
+  display: inline-block;
+  width: 40px;
+  height: 10px;
+  border-radius: var(--ant-border-radius-sm);
+  background: var(--ant-color-fill-secondary);
+}
+.rp-home-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-bg-container);
+  overflow: hidden;
+}
+.rp-home-list__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  transition: background-color 0.15s ease;
+}
+/* The stretched link: the row opens its stock from anywhere on it. */
+.rp-home-list__link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.rp-home-list__row:focus-within {
+  background: var(--ant-color-fill-quaternary);
+}
+.rp-home-list__fav {
+  position: relative;
+  z-index: 1;
+}
+.rp-home-list__row + .rp-home-list__row {
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+.rp-home-list__row:hover {
+  background: var(--ant-color-fill-quaternary);
+}
+.rp-home-list__fav {
+  flex: none;
+  width: 24px;
+  display: inline-flex;
+  justify-content: center;
+}
+.rp-home-list__name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.rp-home-list__items {
+  display: inline-flex;
+  gap: 16px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.rp-home-list__item {
+  display: inline-flex;
+  justify-content: space-between;
+  gap: 6px;
+  align-items: baseline;
+  /* A fixed width, so the same item lines up from row to row. */
+  width: 168px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.rp-home-list__item .rp-home-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rp-home-list__label {
+  font-size: 12px;
+  color: var(--ant-color-text-tertiary);
+}
+.rp-home-list__quote {
+  flex: none;
+  min-width: 132px;
+  text-align: end;
+}
+.rp-home-list__go {
+  flex: none;
+  font-size: 11px;
+  color: var(--ant-color-text-quaternary);
+}
+@media (max-width: 575px) {
+  .rp-home-list__row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .rp-home-list__name {
+    flex: 1 1 0;
+  }
+  .rp-home-list__quote {
+    min-width: 0;
+  }
+  .rp-home-list__items {
+    order: 5;
+    flex: 1 1 100%;
+    padding-inline-start: 36px;
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .rp-home-list__item {
+    width: auto;
+    justify-content: flex-start;
+  }
+  .rp-home-list__go {
     display: none;
   }
+}
+.rp-home-drawer__sec {
+  padding-block: 10px;
+}
+.rp-home-drawer__sec + .rp-home-drawer__sec {
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+.rp-home-drawer__sec h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ant-color-text-secondary);
+}
+.rp-home-drawer__sec--inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.rp-home-drawer__sec--inline h4 {
+  margin: 0;
+}
+.rp-home-drawer__sec .rp-home-type-list,
+.rp-home-drawer__sec .rp-home-date-body {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+}
+.rp-home-drawer__sec .ant-select,
+.rp-home-drawer__sec .rp-home-sort {
+  width: 100%;
+}
+.rp-home-drawer__footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rp-home-drawer__footer .ant-btn-primary {
+  flex: 1;
 }
 
 /* Keep the symbol on the card's trailing edge until its quick action is relevant. Hover or

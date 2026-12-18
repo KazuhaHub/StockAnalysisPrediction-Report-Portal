@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import type { ReactNode } from 'react'
 import HomePage from './HomePage'
 import { ReaderMarketColorsContext } from '../lib/useMarketTone'
 import type { Group, HomeResp } from '../api/types'
+import { DEFAULT_VIEW, rememberHomeView, resetRememberedHomeView } from '../lib/homeView'
 
 // The browse feed's version filter (ADR 0024) is how the reports people wrote by hand become a set
 // you can ask for rather than something you find one at a time (ADR 0026). What is worth pinning is
@@ -175,14 +176,15 @@ function renderHome(path = '/') {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <HomePage />
+      <SearchProbe />
     </MemoryRouter>,
   )
 }
 
-// The filters live in the popover opened from the main search field's trailing control.
-async function openFilters() {
-  await userEvent.click(await screen.findByText('home.advanced'))
+function SearchProbe() {
+  return <div data-testid="search" hidden>{useLocation().search}</div>
 }
+const address = () => new URLSearchParams(screen.getByTestId('search').textContent ?? '')
 
 beforeEach(() => {
   state.resp = { ...base }
@@ -190,83 +192,162 @@ beforeEach(() => {
   state.quotes = []
   state.directory = { items: [], nextCursor: '' }
   access.isOpen = () => true
+  resetRememberedHomeView()
 })
 
 afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('the advanced filters', () => {
-  it('opens from inside the main search field without reserving separate width', async () => {
-    renderHome()
-    await waitFor(() => expect(state.urls.length).toBeGreaterThan(0))
-
-    const trigger = await screen.findByRole('button', { name: 'home.advanced' })
-    const searchRow = trigger.closest('.rp-home-search-row') as HTMLElement
-    expect(searchRow).toBeTruthy()
-    expect(within(screen.getByTestId('omnibox')).getByRole('button', { name: 'home.advanced' })).toBe(trigger)
-    expect(document.querySelector('.ant-collapse')).toBeNull()
-
-    await userEvent.click(trigger)
-    expect(screen.getAllByText('home.category').length).toBeGreaterThan(0)
-  })
-
-  it('shows how many advanced conditions remain active while the popover is closed', async () => {
-    renderHome('/?kind=k&date_from=2026-09-01&date_to=2026-09-09')
-    await waitFor(() => expect(state.urls.length).toBeGreaterThan(0))
-
-    const trigger = await screen.findByRole('button', { name: 'home.advanced (2)' })
-    expect(trigger.closest('.ant-badge')?.textContent).toContain('2')
-  })
-})
+const homeUrls = () => state.urls.filter((u) => u.startsWith('/api/home'))
+const lastHome = () => homeUrls()[homeUrls().length - 1] ?? ''
 
 describe('the version filter', () => {
   it('is absent while there is only one written form', async () => {
     renderHome()
     await waitFor(() => expect(state.urls.length).toBeGreaterThan(0))
-    await openFilters()
-    // The other filters are there; this one is not, because every setting of it would mean the same.
-    // getAllByText: each filter's key renders twice, as the label and as the placeholder.
-    expect(screen.getAllByText('home.category').length).toBeGreaterThan(0)
-    expect(screen.queryAllByText('home.version')).toHaveLength(0)
+    expect(await screen.findByRole('button', { name: /home.type/ })).toBeTruthy()
+    expect(screen.queryByRole('combobox', { name: 'home.version' })).toBeNull()
   })
 
-  it('offers the written forms the server says are visible, by their labels', async () => {
+  it('offers the written forms the server says are visible, by their labels, and asks for the chosen one', async () => {
     state.resp = { ...base, versions: twoVersions }
     renderHome()
-    await waitFor(() => expect(state.urls.length).toBeGreaterThan(0))
-    await openFilters()
-    expect((await screen.findAllByText('home.version')).length).toBeGreaterThan(0)
-
-    // The options are the server's labels, not the internal names: "人工" is what an author reads.
-    await userEvent.click(document.querySelector('#version') as HTMLElement)
-    expect(await screen.findByTitle('人工')).toBeTruthy()
-    expect(screen.getByTitle('versions.default')).toBeTruthy()
-  })
-
-  it('asks the server for the chosen version', async () => {
-    state.resp = { ...base, versions: twoVersions }
-    renderHome()
-    await waitFor(() => expect(state.urls.length).toBeGreaterThan(0))
-    await openFilters()
-
-    const select = document.querySelector('#version') as HTMLElement
-    expect(select).toBeTruthy()
+    const select = await screen.findByRole('combobox', { name: 'home.version' })
     await userEvent.click(select)
+    expect(await screen.findByTitle('versions.default')).toBeTruthy()
     await userEvent.click(await screen.findByTitle('人工'))
-    await userEvent.click(screen.getByText('home.search'))
-
-    await waitFor(() => expect(state.urls.some((u) => u.includes('version=manual'))).toBe(true))
+    await waitFor(() => expect(lastHome()).toContain('version=manual'))
+    // And a chip says so, by the label.
+    expect(screen.getByText('home.version: 人工')).toBeTruthy()
   })
 
   it('comes back selected when the URL already carries it', async () => {
     state.resp = { ...base, versions: twoVersions }
     renderHome('/?version=manual')
-    // The very first request already carries it: the URL is the source of truth, not the form.
-    await waitFor(() => expect(state.urls.find((u) => u.startsWith('/api/home'))).toContain('version=manual'))
-    await openFilters()
-    // And the control shows it, so the reader can see which filter is on and clear it.
-    expect(await screen.findByTitle('人工')).toBeTruthy()
+    // The very first request already carries it: the URL is the source of truth.
+    await waitFor(() => expect(homeUrls()[0]).toContain('version=manual'))
+    expect(await screen.findByText('home.version: 人工')).toBeTruthy()
+  })
+})
+
+describe('home views (ADR 0055)', () => {
+  const cardsPayload = {
+    items: [
+      { id: 'quote', builtin: 'quote' as const, hide: {} },
+      { id: 'tp', label: 'Target', formula: 'target_price', format: 'price' as const, hide: {} },
+    ],
+    keys: { target_price: { type: 'price' as const, source: 'ingest' as const } },
+    maxVisible: 4,
+    phoneMax: 2,
+    today: '2026-12-18',
+  }
+
+  it('switches to the table, whose columns are the card items, and keeps the mode in the address', async () => {
+    state.resp = { ...base, groups: [group('a', '600001')], totalRuns: 1, cards: cardsPayload }
+    renderHome()
+    await screen.findByText('N600001')
+    await userEvent.click(screen.getByTitle('homeView.mode.table'))
+    expect(await screen.findByRole('columnheader', { name: /Target/ })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: /homeView.col.price/ })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'N600001' }).getAttribute('href')).toContain('/stock/600001')
+    // A mode is not a filter: the server is not asked again for it.
+    expect(homeUrls().every((u) => !u.includes('mode='))).toBe(true)
+  })
+
+  it('opens the remembered view on a plain address, and the address wins over it', async () => {
+    rememberHomeView({ ...DEFAULT_VIEW, mode: 'list', filters: { ...DEFAULT_VIEW.filters, fav: true } })
+    state.resp = { ...base, groups: [group('a', '600001')], totalRuns: 1 }
+    renderHome()
+    await waitFor(() => expect(homeUrls()[0]).toContain('fav=1'))
+    await waitFor(() => expect(document.querySelector('.rp-home-list')).toBeTruthy())
+    cleanup()
+    state.urls = []
+    renderHome('/?rtype=X')
+    await waitFor(() => expect(homeUrls()[0]).toContain('rtype=X'))
+    expect(homeUrls()[0]).not.toContain('fav=1')
+  })
+
+  it('shows each filter as a removable chip and remembers the change', async () => {
+    renderHome()
+    await userEvent.click(await screen.findByRole('button', { name: /homeView.favOnly/ }))
+    await waitFor(() => expect(lastHome()).toContain('fav=1'))
+    const chip = (await screen.findAllByText('homeView.favOnly')).find((n) => n.closest('.rp-home-chip'))!
+    await userEvent.click(within(chip.closest('.rp-home-chip') as HTMLElement).getByLabelText(/homeView.chip.remove/))
+    await waitFor(() => expect(lastHome()).not.toContain('fav=1'))
+  })
+
+  // Two changes before the page re-renders (a quick second tap in the phone drawer) used to build the
+  // second on the view the page last drew, and the first was lost.
+  it('keeps both of two changes made before the page re-renders', async () => {
+    renderHome()
+    await userEvent.click(await screen.findByRole('button', { name: /homeView.date.label/ }))
+    const preset = (await screen.findAllByText('homeView.date.lastDays'))[0]
+    const fav = screen.getByRole('button', { name: /homeView.favOnly/ })
+    act(() => {
+      fireEvent.click(fav)
+      fireEvent.click(preset)
+    })
+    await waitFor(() => expect(lastHome()).toContain('days=7'))
+    expect(lastHome()).toContain('fav=1')
+  })
+
+  it('keeps every report type across a trip to the favourites tab', async () => {
+    renderHome('/?rtype=A&rtype=B')
+    await waitFor(() => expect(homeUrls()[0]).toContain('rtype=A&rtype=B'))
+    await userEvent.click(await screen.findByText(/favorite.title/))
+    await waitFor(() => expect(address().get('view')).toBe('favorites'))
+    expect(address().getAll('rtype')).toEqual(['A', 'B'])
+    await userEvent.click(await screen.findByText('favorite.reports'))
+    await waitFor(() => expect(address().get('view')).toBeNull())
+    expect(address().getAll('rtype')).toEqual(['A', 'B'])
+  })
+
+  it('keeps the page when only the display mode changes', async () => {
+    state.resp = { ...base, groups: [group('a', '600001')], totalRuns: 100, page: 3 }
+    renderHome('/?page=3')
+    await screen.findByText('N600001')
+    await userEvent.click(screen.getByTitle('homeView.mode.list'))
+    await waitFor(() => expect(document.querySelector('.rp-home-list')).toBeTruthy())
+    expect(address().get('page')).toBe('3')
+    await userEvent.click(screen.getByRole('button', { name: /homeView.favOnly/ }))
+    await waitFor(() => expect(address().get('fav')).toBe('1'))
+    expect(address().get('page')).toBeNull()
+  })
+
+  it('says it is the filters when nothing matches, and offers to clear them', async () => {
+    renderHome('/?fav=1&mode=table')
+    expect(await screen.findByText('table.noMatches')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'table.clearFilters' }))
+    await waitFor(() => expect(lastHome()).not.toContain('fav=1'))
+  })
+
+  it('sorts by a header click on the server for a stored column', async () => {
+    state.resp = { ...base, groups: [group('a', '600001')], totalRuns: 1, cards: cardsPayload }
+    renderHome('/?mode=table')
+    await userEvent.click(await screen.findByRole('columnheader', { name: /Target/ }))
+    await waitFor(() => expect(lastHome()).toContain('sort=item%3Atp'))
+    expect(lastHome()).toContain('dir=asc')
+  })
+
+  it('sorts a live column over the live range, says what it covers, and shows no price outside it', async () => {
+    const inside = [group('a', '600001'), group('b', '600002')]
+    const outside = group('c', '600003')
+    state.resp = { ...base, groups: [outside], totalRuns: 3, cards: cardsPayload, liveRange: { groups: inside, days: 90, max: 500 } }
+    renderHome('/?mode=table&sort=price&dir=desc')
+    await screen.findByText('N600003')
+    expect(screen.getByText('homeView.liveNote')).toBeTruthy()
+    const batch = await waitFor(() => {
+      const d = state.quotes.find((q) => q.url.includes('600001'))
+      expect(d).toBeTruthy()
+      return d!
+    })
+    // Only the range is quoted.
+    expect(batch.url).not.toContain('600003')
+    await settle(batch, quoteBody({ sh600001: [1000, 0, '0.00'], sh600002: [2000, 0, '0.00'] }))
+    const names = screen.getAllByRole('link').map((a) => a.textContent).filter((x) => x?.startsWith('N6'))
+    expect(names).toEqual(['N600002', 'N600001', 'N600003'])
+    expect(screen.getByText('homeView.noQuote')).toBeTruthy()
   })
 })
 
@@ -275,7 +356,8 @@ describe('the home content mode', () => {
     renderHome('/?view=favorites')
 
     expect(await screen.findByText('favorite.empty')).toBeTruthy()
-    expect(screen.queryByText('home.advanced')).toBeNull()
+    // The view bar belongs to the report list, not to the favourites.
+    expect(document.querySelector('.rp-home-viewbar')).toBeNull()
     await waitFor(() => expect(state.urls.some((url) => url.startsWith('/api/home'))).toBe(true))
     expect(state.urls.find((url) => url.startsWith('/api/home'))).not.toContain('view=')
   })
@@ -774,19 +856,6 @@ describe('the entry buttons', () => {
     renderHome()
     expect(await screen.findByText('nav.batch')).toBeTruthy()
     expect(screen.getByText('Research desk')).toBeTruthy()
-  })
-
-  // Clicking a Select inside the popover used to bubble to the search field, which took focus and
-  // closed the Select's dropdown at once; Enter in the keyword box reached the search field too.
-  it('keeps clicks and keys inside the popover from reaching the search field', async () => {
-    renderHome()
-    await waitFor(() => expect(state.urls.length).toBeGreaterThan(0))
-    await userEvent.click(await screen.findByRole('button', { name: 'home.advanced' }))
-    omniboxEvents.seen = []
-    const popover = document.querySelector('.rp-home-advanced-popover') as HTMLElement
-    await userEvent.click(within(popover).getAllByRole('combobox')[0])
-    await userEvent.type(within(popover).getByPlaceholderText('home.keyword'), 'x{Enter}')
-    expect(omniboxEvents.seen).toEqual([])
   })
 })
 

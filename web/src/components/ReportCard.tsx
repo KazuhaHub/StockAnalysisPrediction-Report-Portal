@@ -13,6 +13,7 @@ import type { CardQuote } from '../lib/useHomeQuotes'
 // with it on every seven-figure amount.
 import { fenToYuan, signedFenToYuan } from '../lib/money'
 import { CardItemGrid, evaluateItems, itemSources } from './CardItems'
+import { LIVE } from '../lib/cardFormula'
 import { FavoriteButton } from './FavoriteButton'
 import { QuotePhaseLabel } from './QuotePhaseLabel'
 import { useMarketTone } from '../lib/useMarketTone'
@@ -42,6 +43,7 @@ export default function ReportCard({
   cards = DEFAULT_CARDS,
   quotesAnswered = true,
   phone = false,
+  outsideLive = false,
 }: {
   g: Group
   kindColors?: Record<string, string>
@@ -53,6 +55,8 @@ export default function ReportCard({
   quotesAnswered?: boolean
   /** Phone width: fewer items before "+N", and no hover expansion to show the rest. */
   phone?: boolean
+  /** Outside the live range of a live sort (ADR 0055 section 3): no price is fetched for it. */
+  outsideLive?: boolean
 }) {
   const { t } = useTranslation()
   const { token } = theme.useToken()
@@ -130,8 +134,14 @@ export default function ReportCard({
 
   // A thematic card (no symbol) has no items: the server sends it no values.
   const items = useMemo(
-    () => (g.symbol ? evaluateItems(cards, g.fields, quote, quotesAnswered) : []),
-    [cards, g.symbol, g.fields, quote, quotesAnswered],
+    () =>
+      g.symbol
+        ? evaluateItems(cards, g.fields, quote, quotesAnswered).map((e) =>
+            // Outside a live sort's range no live figure is computed, as in the table and the list.
+            outsideLive && e.p.formula.refs.includes(LIVE) ? { ...e, d: { state: 'none' as const, reason: 'missing' as const } } : e,
+          )
+        : [],
+    [cards, g.symbol, g.fields, quote, quotesAnswered, outsideLive],
   )
   const visible = visibleCount(cards, phone)
   const sources = itemSources(items, (id) => members.find((m) => m.id === id)?.rtype)
@@ -212,6 +222,11 @@ export default function ReportCard({
       data-testid="card-quote-line"
       style={{ height: QUOTE_LINE_H, display: 'flex', alignItems: 'baseline', gap: 8, overflow: 'hidden' }}
     >
+      {outsideLive && (
+        <Typography.Text type="secondary" className="rp-home-noquote" title={t('homeView.noQuoteHint')}>
+          {t('homeView.noQuote')}
+        </Typography.Text>
+      )}
       {quote && (
         <>
           <span

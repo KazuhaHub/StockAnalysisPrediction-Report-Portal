@@ -77,6 +77,10 @@ When in doubt, look at how they solve it before inventing a pattern.
 - Every table is a `CardTable` (cards on phones, the antd table elsewhere). The one exception is
   the audit log, whose rows expand in place and which has its own phone card list; it should move
   onto `CardTable` rather than be copied.
+- A table whose point is comparing rows across columns stays a table on a phone:
+  `CardTable phoneLayout="table"`, scrolling sideways inside itself with the name column pinned
+  left and the actions pinned right. The home page's table view is the one such table (ADR 0055);
+  the page itself still never scrolls sideways.
 - List columns are headlines: what the row is about. Identifiers and parameters go behind the
   row's full-record view.
 - Column visibility, width-fit and order live in the header: a ⋮ at the end of the header row and a

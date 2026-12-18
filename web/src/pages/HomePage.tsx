@@ -1,30 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
-  Badge,
   Button,
   Col,
-  DatePicker,
   Empty,
-  Form,
-  Input,
   Modal,
   Pagination,
   Popover,
   Result,
   Row,
   Segmented,
-  Select,
   Space,
   Spin,
   theme,
   Typography,
 } from 'antd'
-import { DownOutlined, FilterOutlined, FolderOutlined } from '@ant-design/icons'
+import { DownOutlined, FolderOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import dayjs from 'dayjs'
-import { api, qs } from '../api/client'
+import { api } from '../api/client'
 import type { HomeResp, LinkItem } from '../api/types'
 import { SiteLogo, useSite } from '../site'
 import { useAuth } from '../auth'
@@ -44,8 +38,25 @@ import { useNarrow } from '../lib/useNarrow'
 import { versionLabel } from '../lib/versionLabel'
 import { useFavorites } from '../favorites'
 import FavoritesGrid from '../components/FavoritesGrid'
+import HomeViewBar from '../components/HomeViewBar'
+import { HomeList, HomeTable } from '../components/HomeResults'
+import { NoMatches } from '../components/CardTable'
+import {
+  DEFAULT_VIEW,
+  NO_FILTERS,
+  VIEW_PARAMS,
+  activeFilterCount,
+  homeViewFromSearch,
+  homeViewQuery,
+  homeViewToSearch,
+  rememberHomeView,
+  useRememberedHomeView,
+  type HomeView,
+} from '../lib/homeView'
+import { quoteKey, sortGroupsLive } from '../lib/homeSort'
 
-const { RangePicker } = DatePicker
+// The most codes a live sort asks the quote vendor about: the server's live range (ADR 0055).
+const LIVE_QUOTES_MAX = 500
 
 export default function HomePage() {
   const { t, i18n } = useTranslation()
@@ -79,32 +90,63 @@ export default function HomePage() {
   )
   const [loading, setLoading] = useState(true)
   const [loadErr, setLoadErr] = useState('')
-  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [openGroups, setOpenGroups] = useState<Record<number, boolean>>({}) // per-group reveal state (expand/modal/popover)
-  const [form] = Form.useForm()
   const favorites = useFavorites()
   const favoriteMode = sp.get('view') === 'favorites'
 
-  const params = useMemo(
-    () => ({
-      q: sp.get('q') || '',
-      kind: sp.get('kind') || '',
-      rtype: sp.get('rtype') || '',
-      version: sp.get('version') || '',
-      date_from: sp.get('date_from') || '',
-      date_to: sp.get('date_to') || '',
-      sort: sp.get('sort') || 'date_desc',
-      size: sp.get('size') || '30',
-      page: sp.get('page') || '1',
-    }),
-    [sp],
-  )
+  // The view (ADR 0055): the address bar names it; a plain address opens the one last used.
+  const remembered = useRememberedHomeView()
+  const urlView = useMemo(() => homeViewFromSearch(sp), [sp])
+  const view: HomeView = urlView ?? remembered ?? DEFAULT_VIEW
+  const keyword = sp.get('q') || ''
+  const size = sp.get('size') || '30'
+  const page = sp.get('page') || '1'
+  const query = useMemo(() => {
+    const q = homeViewQuery(view)
+    if (keyword) q.set('q', keyword)
+    q.set('size', size)
+    q.set('page', page)
+    return q.toString()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(view.filters), view.sort.key, view.sort.dir, keyword, size, page])
+
+  // The address keeps the keyword, size and favourites tab of the page it replaces; the page restarts.
+  const writeView = (next: HomeView, extra: Record<string, string | null> = {}) => {
+    const out = homeViewToSearch(next)
+    const keep: Record<string, string | null> = { q: keyword || null, size: sp.get('size'), view: sp.get('view'), ...extra }
+    for (const [k, v] of Object.entries(keep)) if (v) out.set(k, v)
+    // A view equal to the default still has to win over a remembered one, so it names its mode.
+    if (![...out.keys()].some((k) => (VIEW_PARAMS as readonly string[]).includes(k))) out.set('mode', next.mode)
+    setSp(out)
+  }
+  // The latest view asked for, ahead of the address bar catching up: a second change made before the
+  // page re-renders builds on the first instead of on the view the page last drew.
+  // It follows the address bar only when the address names a different view, so a render in between
+  // (a feed refresh) cannot take back a change still on its way to the address bar.
+  const latestView = useRef(view)
+  const viewKey = JSON.stringify(view)
+  const syncedKey = useRef(viewKey)
+  if (syncedKey.current !== viewKey) {
+    syncedKey.current = viewKey
+    latestView.current = view
+  }
+  const updateView = (update: (v: HomeView) => HomeView) => {
+    const prev = latestView.current
+    const next = update(prev)
+    latestView.current = next
+    rememberHomeView(next)
+    // A change of display mode alone keeps the page: the same cards, drawn another way.
+    const sameResults = JSON.stringify(next.filters) === JSON.stringify(prev.filters) && next.sort.key === prev.sort.key && next.sort.dir === prev.sort.dir
+    writeView(next, sameResults ? { page: sp.get('page') } : {})
+  }
+  const setView = (next: HomeView) => updateView(() => next)
+  const clearKeyword = () => writeView(latestView.current, { q: null })
 
   const load = () => {
     setLoading(true)
     setLoadErr('')
     return api
-      .get<HomeResp>(`/api/home${qs(params)}`)
+      .get<HomeResp>(`/api/home?${query}`)
       .then((r) => {
         setData(r)
         setLoadErr('')
@@ -120,7 +162,7 @@ export default function HomePage() {
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params])
+  }, [query])
 
   // Auto-refresh: silently refetch the current view (no spinner) on a gentle interval while
   // the tab is visible, and the moment it becomes visible again — new reports appear without a
@@ -133,7 +175,7 @@ export default function HomePage() {
     // been superseded, and left alone it would sit over a list that is once again current.
     const refetch = () =>
       api
-        .get<HomeResp>(`/api/home${qs(params)}`)
+        .get<HomeResp>(`/api/home?${query}`)
         .then((r) => {
           setData(r)
           setLoadErr('')
@@ -148,42 +190,16 @@ export default function HomePage() {
           if (!dataRef.current) setLoadErr(text)
         })
     return startVisiblePoll(refetch, 60000, { skipLeading: true })
-  }, [params])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query])
 
-  // Keep the form's initial values in sync with the URL
-  useEffect(() => {
-    form.setFieldsValue({
-      q: params.q,
-      kind: params.kind || undefined,
-      rtype: params.rtype || undefined,
-      version: params.version || undefined,
-      range: params.date_from && params.date_to ? [dayjs(params.date_from), dayjs(params.date_to)] : undefined,
-      sort: params.sort,
-    })
-  }, [params, form])
-
-  const applyFilters = () => {
-    const v = form.getFieldsValue()
-    const next: Record<string, string> = { size: params.size, page: '1' }
-    if (v.q) next.q = v.q
-    if (v.kind) next.kind = v.kind
-    if (v.rtype) next.rtype = v.rtype
-    if (v.version) next.version = v.version
-    if (v.range?.[0]) next.date_from = v.range[0].format('YYYY-MM-DD')
-    if (v.range?.[1]) next.date_to = v.range[1].format('YYYY-MM-DD')
-    if (v.sort && v.sort !== 'date_desc') next.sort = v.sort
-    setAdvancedOpen(false)
-    setSp(next)
-  }
-
-  const reset = () => {
-    form.resetFields()
-    setAdvancedOpen(false)
-    setSp({})
-  }
-
-  const changePage = (page: number, size: number) => {
-    setSp({ ...Object.fromEntries(sp), page: String(page), size: String(size) })
+  const changePage = (next: number, nextSize: number) => {
+    const out = new URLSearchParams(sp)
+    out.set('page', String(next))
+    out.set('size', String(nextSize))
+    if (!urlView) for (const [k, v] of homeViewToSearch(view)) out.append(k, v)
+    if (![...out.keys()].some((k) => (VIEW_PARAMS as readonly string[]).includes(k))) out.set('mode', view.mode)
+    setSp(out)
   }
 
   // The codes on THIS page of cards, not the whole feed: the feed is paginated and a filter change
@@ -206,26 +222,37 @@ export default function HomePage() {
   // Parsed once per feed, not once per card.
   const cards = useMemo(() => prepareCards(data?.cards), [data?.cards])
   const phone = useNarrow()
+  // A live sort (ADR 0055 section 3): the server answers the live range, every card a price can
+  // sort, and this page's share of the rest. The range is quoted whole and sorted here.
+  const liveRange = data?.liveRange
+  const quoteGroups = favoriteMode ? [] : liveRange ? liveRange.groups : data?.groups || []
   const { quotes, answered: quotesAnswered } = useHomeQuoteBatch(
-    favoriteMode
-      ? []
-      : (data?.groups || []).map((g) => (g.market && g.symbol ? `${g.market}:${g.symbol}` : '')).filter(Boolean),
-    cards.needsQuotes,
+    quoteGroups.map((g) => (g.market && g.symbol ? `${g.market}:${g.symbol}` : '')).filter(Boolean),
+    cards.needsQuotes || !!liveRange,
+    liveRange ? LIVE_QUOTES_MAX : undefined,
   )
+  // The size the server paged by (it accepts 15, 30 or 50), so the live slice matches its share of the rest.
+  const sizeN = data?.size || Number(size)
+  const pageN = data?.page ?? 1
+  const { rows, outsideLive } = useMemo(() => {
+    if (!data) return { rows: [], outsideLive: undefined }
+    if (!data.liveRange) return { rows: data.groups, outsideLive: undefined }
+    const sorted = sortGroupsLive(data.liveRange.groups, view.sort, cards, quotes, quotesAnswered)
+    const lo = (pageN - 1) * sizeN
+    const inPage = sorted.slice(lo, lo + sizeN)
+    return { rows: [...inPage, ...data.groups], outsideLive: new Set(data.groups.map((g) => g.key)) }
+  }, [data, view.sort, cards, quotes, quotesAnswered, pageN, sizeN])
+  const filtered = activeFilterCount(view) > 0 || !!keyword
+  const clearFilters = () => {
+    const next = { ...latestView.current, filters: NO_FILTERS }
+    latestView.current = next
+    rememberHomeView(next)
+    writeView(next, { q: null })
+  }
 
-  const kindOptions = (data?.kinds || []).map((x) => ({ value: x, label: x }))
-  const typeOptions = (data?.types || []).map((x) => ({ value: x, label: x }))
   // The server sends nothing here until a second written form exists, so the filter appears the day
-  // one does and never before. It is also how the reports people wrote by hand become a set you can
-  // ask for, rather than something you find one at a time.
+  // one does and never before.
   const versionOptions = (data?.versions || []).map((v) => ({ value: v.name, label: versionLabel(v.name, v.label, t) }))
-  const advancedFilterCount = [
-    params.kind,
-    params.rtype,
-    params.version,
-    params.date_from || params.date_to,
-    params.sort !== 'date_desc' ? params.sort : '',
-  ].filter(Boolean).length
 
   // Render one entry button. A shortcut link (url = "rp:<action>[:<target>]") triggers an
   // internal action, optionally pre-selected on a specific target; a shortcut whose target the
@@ -317,66 +344,6 @@ export default function HomePage() {
   // own line below), computed once so the triggers row only renders when there is at least one.
   const groupTriggers = linkGroups.filter((g) => g.mode !== 'row').map(renderTrigger).filter(Boolean)
 
-  // The popover hangs off the search field's suffix, so React events from its portal bubble into
-  // that antd Input, whose wrapper takes focus on any click inside it: a Select opened here lost
-  // focus at once and closed, and Enter in the keyword box reached the search field too.
-  const keepInPopover = (e: { stopPropagation: () => void }) => e.stopPropagation()
-  const advancedSearch = (
-    <div className="rp-home-advanced-popover">
-      <Form form={form} layout="vertical" onFinish={applyFilters} onClick={keepInPopover} onMouseDown={keepInPopover} onKeyDown={keepInPopover}>
-        <Row gutter={16}>
-          <Col xs={24} md={8}>
-            <Form.Item name="q" label={t('home.keyword')}>
-              <Input allowClear placeholder={t('home.keyword')} onPressEnter={applyFilters} />
-            </Form.Item>
-          </Col>
-          <Col xs={24} md={8}>
-            <Form.Item name="kind" label={t('home.category')}>
-              {/* Loading, not an empty list: the categories come from the same answer as the
-                  cards, and an empty dropdown reads as "there are none". */}
-              <Select allowClear showSearch loading={!data} options={kindOptions} placeholder={t('home.category')} />
-            </Form.Item>
-          </Col>
-          <Col xs={24} md={8}>
-            <Form.Item name="rtype" label={t('home.type')}>
-              <Select allowClear showSearch loading={!data} options={typeOptions} placeholder={t('home.type')} />
-            </Form.Item>
-          </Col>
-          {versionOptions.length > 0 && (
-            <Col xs={24} md={8}>
-              <Form.Item name="version" label={t('home.version')}>
-                <Select allowClear showSearch loading={!data} options={versionOptions} placeholder={t('home.version')} />
-              </Form.Item>
-            </Col>
-          )}
-          <Col xs={24} md={8}>
-            <Form.Item name="range" label={t('home.dateRange')}>
-              <RangePicker style={{ width: '100%' }} />
-            </Form.Item>
-          </Col>
-          <Col xs={24} md={8}>
-            <Form.Item name="sort" label={t('home.sort')}>
-              <Select
-                options={[
-                  { value: 'date_desc', label: t('sort.dateDesc') },
-                  { value: 'date_asc', label: t('sort.dateAsc') },
-                ]}
-              />
-            </Form.Item>
-          </Col>
-          <Col span={24}>
-            <Space className="rp-home-advanced-popover__actions">
-              <Button type="primary" htmlType="submit">
-                {t('home.search')}
-              </Button>
-              <Button onClick={reset}>{t('home.reset')}</Button>
-            </Space>
-          </Col>
-        </Row>
-      </Form>
-    </div>
-  )
-
   return (
     <Space orientation="vertical" size={24} style={{ width: '100%' }}>
       {/* Hero: main search */}
@@ -390,34 +357,7 @@ export default function HomePage() {
         </Typography.Title>
         <div className="rp-home-search-row">
           <div className="rp-home-search-row__input">
-            <Omnibox
-              initial={params.q}
-              suffix={!favoriteMode ? (
-                <Popover
-                  trigger="click"
-                  placement="bottomRight"
-                  open={advancedOpen}
-                  onOpenChange={setAdvancedOpen}
-                  destroyOnHidden
-                  title={t('home.advanced')}
-                  content={advancedSearch}
-                >
-                  <Badge count={advancedFilterCount} size="small">
-                    <Button
-                      type="text"
-                      size="small"
-                      className="rp-home-search-row__advanced"
-                      icon={<FilterOutlined />}
-                      aria-label={advancedFilterCount ? `${t('home.advanced')} (${advancedFilterCount})` : t('home.advanced')}
-                      aria-expanded={advancedOpen}
-                      title={t('home.advanced')}
-                    >
-                      <span className="rp-home-search-row__advanced-label">{t('home.advanced')}</span>
-                    </Button>
-                  </Badge>
-                </Popover>
-              ) : undefined}
-            />
+            <Omnibox initial={keyword} />
           </div>
         </div>
       </div>
@@ -488,9 +428,10 @@ export default function HomePage() {
             { label: `${t('favorite.title')} (${favorites.items.length})`, value: 'favorites' },
           ]}
           onChange={(value) => {
-            const next = Object.fromEntries(sp)
-            if (value === 'favorites') next.view = 'favorites'
-            else delete next.view
+            // A copy of the whole address: a repeated parameter (several report types) keeps every value.
+            const next = new URLSearchParams(sp)
+            if (value === 'favorites') next.set('view', 'favorites')
+            else next.delete('view')
             setSp(next)
           }}
         />
@@ -506,7 +447,23 @@ export default function HomePage() {
           onRetry={() => void favorites.ensureLoaded(true).catch(() => {})}
           onReorder={favorites.reorder}
         />
-      ) : <Spin spinning={loading}>
+      ) : <>
+      <HomeViewBar
+        view={view}
+        onChange={updateView}
+        types={data?.types || []}
+        kinds={data?.kinds || []}
+        versions={versionOptions}
+        cards={cards}
+        keyword={keyword}
+        onClearKeyword={clearKeyword}
+        onClearAll={clearFilters}
+        liveRange={liveRange ? { count: liveRange.groups.length, days: liveRange.days, max: liveRange.max } : null}
+        narrow={phone}
+        total={data?.totalRuns}
+      />
+      {/* A live sort is not an order until the prices answer: the range waits rather than jumping. */}
+      <Spin spinning={loading || (!!liveRange && !quotesAnswered)}>
         {/* A filter change that fails leaves the PREVIOUS answer on screen, which under the new
             filters is the wrong one. Say so above it rather than passing it off as the result. */}
         {loadErr && data && (
@@ -525,32 +482,57 @@ export default function HomePage() {
             subTitle={loadErr}
             extra={<Button onClick={load}>{t('common.retry')}</Button>}
           />
-        ) : data && data.groups.length === 0 ? (
+        ) : data && rows.length === 0 && !filtered ? (
           <Empty description={t('home.empty')} style={{ padding: '60px 0' }} />
+        ) : data && rows.length === 0 && view.mode !== 'table' ? (
+          <NoMatches onClear={clearFilters} />
         ) : (
-          <Row gutter={[16, 16]}>
-            {data?.groups.map((g) => (
-              <Col key={g.key} xs={24} sm={12} lg={8} xl={6}>
-                <ReportCard
-                  g={g}
-                  kindColors={data.kindColors}
-                  quote={quotes.get(`${g.market}${g.symbol}`)}
-                  cards={cards}
-                  quotesAnswered={quotesAnswered}
-                  phone={phone}
-                />
-              </Col>
-            ))}
-          </Row>
+          // Keyed by mode, so a switch fades the new layout in rather than snapping (guidelines: motion).
+          <div key={view.mode} className="rp-home-results">
+            {view.mode === 'table' ? (
+              <HomeTable
+                groups={rows}
+                cards={cards}
+                quotes={quotes}
+                quotesAnswered={quotesAnswered}
+                outsideLive={outsideLive}
+                kindColors={data?.kindColors}
+                sort={view.sort}
+                onSort={(sort) => updateView((v) => ({ ...v, sort }))}
+                loading={!data}
+                filtered={filtered}
+                onClearFilters={clearFilters}
+              />
+            ) : view.mode === 'list' ? (
+              <HomeList groups={rows} cards={cards} quotes={quotes} quotesAnswered={quotesAnswered} outsideLive={outsideLive} />
+            ) : (
+              <Row gutter={[16, 16]}>
+                {rows.map((g) => (
+                  <Col key={g.key} xs={24} sm={12} lg={8} xl={6}>
+                    <ReportCard
+                      g={g}
+                      kindColors={data?.kindColors}
+                      quote={outsideLive?.has(g.key) ? undefined : quotes.get(quoteKey(g))}
+                      cards={cards}
+                      quotesAnswered={quotesAnswered}
+                      phone={phone}
+                      outsideLive={!!outsideLive?.has(g.key)}
+                    />
+                  </Col>
+                ))}
+              </Row>
+            )}
+          </div>
         )}
-      </Spin>}
+      </Spin>
+      </>}
 
       {/* Pagination — flex-centered (textAlign doesn't center antd's flex Pagination) */}
       {!favoriteMode && !!data && data.totalRuns > 0 && (
         <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 8 }}>
           <Pagination
             current={data.page}
-            pageSize={Number(params.size)}
+            pageSize={sizeN}
             total={data.totalRuns}
             showSizeChanger
             pageSizeOptions={['15', '30', '50']}

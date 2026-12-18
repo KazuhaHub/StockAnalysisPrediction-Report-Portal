@@ -21,10 +21,14 @@ export const PREFERENCE_KEYS = [
   'reader.font_size',
   'reader.font_weight',
   'reader.wide',
+  'home.view',
 ] as const
 export type PreferenceKey = (typeof PREFERENCE_KEYS)[number]
 
 const appliers = new Map<PreferenceKey, (value: string) => void>()
+// Keys that belong to the reader rather than to the browser: when the account holds none (or nobody is
+// signed in) the browser's copy is dropped, so the next person at a shared browser does not inherit it.
+const personal = new Map<PreferenceKey, () => void>()
 // The value the account holds for each key, as far as this tab knows. A setter reporting a value the
 // account already holds sends nothing, which is how an applier calling the ordinary setter stays quiet.
 const known = new Map<PreferenceKey, string | null>()
@@ -38,10 +42,12 @@ let sending = false
 let user = ''
 let generation = 0
 
-export function registerPreferenceApplier(key: PreferenceKey, apply: (value: string) => void): () => void {
+export function registerPreferenceApplier(key: PreferenceKey, apply: (value: string) => void, forget?: () => void): () => void {
   appliers.set(key, apply)
+  if (forget) personal.set(key, forget)
   return () => {
     if (appliers.get(key) === apply) appliers.delete(key)
+    if (forget && personal.get(key) === forget) personal.delete(key)
   }
 }
 
@@ -93,7 +99,10 @@ export async function syncAccountPreferences(username: string): Promise<void> {
   known.clear()
   touched.clear()
   pending = {}
-  if (!username) return
+  if (!username) {
+    personal.forEach((forget) => forget())
+    return
+  }
   let saved: Record<string, unknown>
   try {
     const res = await api.get<{ preferences?: Record<string, unknown> }>('/api/me/preferences')
@@ -104,7 +113,11 @@ export async function syncAccountPreferences(username: string): Promise<void> {
   if (mine !== generation) return
   for (const key of PREFERENCE_KEYS) {
     const v = saved[key]
-    if (typeof v !== 'string' || touched.has(key)) continue
+    if (touched.has(key)) continue
+    if (typeof v !== 'string') {
+      personal.get(key)?.()
+      continue
+    }
     known.set(key, v)
     appliers.get(key)?.(v)
   }
