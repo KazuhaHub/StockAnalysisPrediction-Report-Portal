@@ -1,5 +1,5 @@
 import { App, Grid, theme } from 'antd'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CardItem, CardsPayload, SymbolInfo } from '../api/types'
@@ -105,7 +105,13 @@ beforeEach(() => {
   state.symbols = { symbols: [moutai], cards: payload([quoteItem, upside, rating]) }
   breakpoint = vi.spyOn(Grid, 'useBreakpoint').mockReturnValue({ xs: true, sm: true, md: true, lg: true })
 })
-afterEach(() => breakpoint.mockRestore())
+// Unmount before restoring the spy: a pending debounce or quote fetch that re-renders after the
+// restore would call the real useBreakpoint in place of the stub, a different hook list, and React
+// throws after the test has finished.
+afterEach(() => {
+  cleanup()
+  breakpoint.mockRestore()
+})
 
 describe('omniboxEntries', () => {
   it('takes the first entries in layout order, price line included', () => {
