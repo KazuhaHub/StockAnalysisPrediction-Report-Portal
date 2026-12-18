@@ -1503,6 +1503,32 @@ body {
 .rp-report-card-shell--expanded {
   z-index: 20;
 }
+/* The card is a column from the card down to its footer: a card stretched to its row's height
+   (the row's tallest card, or an expanded one) keeps the footer at the bottom instead of leaving
+   it mid-card under a short title with no fields. */
+.rp-report-card.ant-card {
+  display: flex;
+  flex-direction: column;
+}
+.rp-report-card > .ant-card-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.rp-report-card__body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.rp-report-card__footer {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .rp-report-card--expanded.ant-card {
   position: absolute;
   z-index: 1;
@@ -2465,38 +2491,36 @@ body {
     padding-right: 14px;
   }
 }
-/* The report card's header is one flex row: the title on the left, the report actions
-   (compare / export / reading settings) on the right. Below roughly 700px of reading column
-   the buttons win that fight — antd shrinks the title until only a character or two of it is
-   left ("6" of "688565重组综合决策") and the row still runs off the edge. Wrap the header
-   instead: the title keeps its own line and the buttons take the one below it.
-
-   A container query rather than a viewport one: until the reader is wide enough to float the
-   timeline as a side rail, the reading column IS the width of .rp-reader, and .rp-reader is
-   whatever the app shell left over after its own chrome — which a viewport query cannot see. */
-@container (max-width: 700px) {
-  /* Vertical padding as well: antd gives the header none, relying on a 56px min-height to
-     centre a single row inside. Two rows are taller than that, so without this the buttons sit
-     flush against the divider. */
+/* The report card's header is ONE row at every width: the title takes the width the actions leave
+   and wraps onto as many lines as it needs; the actions keep their size, top-aligned on the first
+   line. (An earlier version wrapped the actions under the title below 700px of reading column. A
+   long title then pushed them down at every width; on a phone the actions are icon-only
+   (ReportActions), so they fit beside the title.) */
+.rp-doc-card > .ant-card-head {
+  padding-block: 12px;
+}
+@media (max-width: 575px) {
   .rp-doc-card > .ant-card-head {
-    padding: 12px 14px;
+    padding-inline: 14px;
   }
-  .rp-doc-card > .ant-card-head .ant-card-head-wrapper {
-    flex-wrap: wrap;
-    row-gap: 8px;
-    padding-block: 0;
-  }
-  /* A report title is a sentence, and on its own line there is no reason to cut it short. */
-  .rp-doc-card > .ant-card-head .ant-card-head-title {
-    flex: 1 0 100%;
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
-  }
-  .rp-doc-card > .ant-card-head .ant-card-extra {
-    flex: 1 0 100%;
-    margin-inline-start: 0;
-  }
+}
+.rp-doc-card > .ant-card-head .ant-card-head-wrapper {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  padding-block: 0;
+}
+.rp-doc-card > .ant-card-head .ant-card-head-title {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.rp-doc-card > .ant-card-head .ant-card-extra {
+  flex: none;
+  max-width: none;
+  margin-inline-start: 0;
 }
 
 /* Chat: assistant "typing" indicator — three dots that pulse in sequence while a turn is

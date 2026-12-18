@@ -46,6 +46,13 @@ When in doubt, look at how they solve it before inventing a pattern.
   header, ranked by use: Share and Export named, reading settings as an icon, Compare and Edit behind
   More. Its triggers are borderless (`ActionTrigger`) and become icons on a phone; the buttons inside
   the dialogs they open keep their own look. A new report action joins this bar, usually in More.
+- **A report's header is one row.** The title takes the remaining width and wraps onto as many lines
+  as it needs; the actions keep their size and stay on the first line, top-aligned, at every width
+  (`.rp-doc-card` header rules). On a phone they are already icons, so they fit beside the title. A
+  long title never pushes the actions onto a line of their own (`cardFooterLayout.guard.test.ts`).
+- **A grid card's footer sits at the bottom.** Cards in a row stretch to the tallest one, so the card
+  body is a column and the footer takes `margin-top: auto`: footers line up across a row whatever
+  each card holds, including a card with no fields (`.rp-report-card__body` / `__footer`).
 - **Segmented controls fold on phones.** Below 768 px (`useNarrow`) a segmented choice of more than
   a few options becomes a small Select, and a labelled toggle becomes icon-only (name kept in
   `aria-label` and `title`), so a card header stays on one line.
