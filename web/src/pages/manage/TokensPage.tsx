@@ -14,6 +14,8 @@ import LoadGate from '../../components/LoadGate'
 import TokenSecret, { MONO } from '../../components/TokenSecret'
 import { grantOf } from './tokenDraft'
 import CardTable from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
+import type { ColumnsType } from 'antd/es/table'
 import { notifyError } from '../../lib/notify'
 
 // Bearer tokens for the machine API (/api/v1 and the legacy ingest/query routes).
@@ -83,6 +85,68 @@ export default function TokensPage() {
     load({ quiet: true })
   }
 
+  const cols: ColumnsType<TokenRow> = [
+        { title: t('settings.tokenName'), key: 'name', dataIndex: 'name', width: 200, minWidth: 140, ellipsis: true, render: (n: string) => n || '—' },
+        {
+          title: t('settings.tokenValue'),
+          key: 'prefix',
+          dataIndex: 'prefix',
+          width: 130, minWidth: 110,
+          render: (prefix: string) => (
+            <Typography.Text type="secondary" style={{ fontFamily: MONO }}>
+              {prefix}…
+            </Typography.Text>
+          ),
+        },
+        {
+          title: t('settings.tokenScope'),
+          key: 'scope',
+          dataIndex: 'scope',
+          width: 360, minWidth: 200,
+          render: (_: string, r: TokenRow) => {
+            const tags = grantTags(r)
+            if (tags.length === 0) return <Typography.Text type="secondary">{t('scopes.noGrant')}</Typography.Text>
+            return (
+              <Space size={[4, 4]} wrap>
+                {tags.map((x) => <Tag key={x.key} color={scopeRank(x.level) > 1 ? 'blue' : 'default'} style={{ marginInlineEnd: 0 }}>{x.text}</Tag>)}
+                {r.legacy_write_only && (
+                  <Tooltip title={t('scopes.legacyWriteOnlyHint')}>
+                    <Tag color="gold" style={{ marginInlineEnd: 0 }}>{t('scopes.legacyWriteOnly')}</Tag>
+                  </Tooltip>
+                )}
+              </Space>
+            )
+          },
+        },
+        { title: t('settings.tokenExpires'), key: 'expires', dataIndex: 'expires', width: 170, minWidth: 120, ellipsis: true, render: (e: string) => e || t('settings.tokenNeverExpires') },
+        { title: t('settings.tokenLastUsed'), key: 'lastUsed', dataIndex: 'lastUsed', width: 170, minWidth: 120, ellipsis: true, render: (e: string) => e || '—' },
+        {
+          title: '',
+          key: 'actions',
+          fixed: 'right',
+          width: 120, minWidth: 116,
+          align: 'right',
+          render: (_, r) => (
+            <Space size={4}>
+              <Tooltip title={t('common.edit')}>
+                <Button size="small" icon={<EditOutlined />} aria-label={t('common.edit')} onClick={() => navigate(`/manage/tokens/${r.id}/edit`)} />
+              </Tooltip>
+              <Confirm title={t('tokens.regenerateConfirm')} description={t('tokens.regenerateDescription')} onConfirm={() => regenerate(r.id)} okText={t('tokens.regenerateAction')}>
+                <Tooltip title={t('tokens.regenerate')}>
+                  <Button size="small" icon={<ReloadOutlined />} aria-label={t('tokens.regenerate')} />
+                </Tooltip>
+              </Confirm>
+              <Confirm title={t('common.deleteConfirm')} onConfirm={() => remove(r.id)} okText={t('tokens.deleteAction')} irreversible>
+                <Tooltip title={t('common.delete')}>
+                  <Button size="small" danger icon={<DeleteOutlined />} aria-label={t('common.delete')} />
+                </Tooltip>
+              </Confirm>
+            </Space>
+          ),
+        },
+  ]
+  const tableView = useTableView('tokens', cols, ['name', 'actions'])
+
   return (
     <LoadGate loading={loading && !loaded} error={loaded ? undefined : loadErr} onRetry={load}>
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
@@ -109,62 +173,12 @@ export default function TokensPage() {
         onClearFilters={() => setSearch('')}
         dataSource={tokens.filter((token) => `${token.name} ${token.scope} ${grantText(token)} ${token.prefix}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))}
         pagination={{ pageSize: 15, hideOnSinglePage: true, showSizeChanger: false }}
-        scroll={{ x: 'max-content' }}
+        scroll={{ x: tableView.scroll.x + 32 }}
         rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]) }}
-        columns={[
-          { title: t('settings.tokenName'), dataIndex: 'name', render: (n: string) => n || '—' },
-          {
-            title: t('settings.tokenValue'),
-            dataIndex: 'prefix',
-            render: (prefix: string) => (
-              <Typography.Text type="secondary" style={{ fontFamily: MONO }}>
-                {prefix}…
-              </Typography.Text>
-            ),
-          },
-          {
-            title: t('settings.tokenScope'),
-            dataIndex: 'scope',
-            render: (_: string, r: TokenRow) => {
-              const tags = grantTags(r)
-              if (tags.length === 0) return <Typography.Text type="secondary">{t('scopes.noGrant')}</Typography.Text>
-              return (
-                <Space size={[4, 4]} wrap>
-                  {tags.map((x) => <Tag key={x.key} color={scopeRank(x.level) > 1 ? 'blue' : 'default'} style={{ marginInlineEnd: 0 }}>{x.text}</Tag>)}
-                  {r.legacy_write_only && (
-                    <Tooltip title={t('scopes.legacyWriteOnlyHint')}>
-                      <Tag color="gold" style={{ marginInlineEnd: 0 }}>{t('scopes.legacyWriteOnly')}</Tag>
-                    </Tooltip>
-                  )}
-                </Space>
-              )
-            },
-          },
-          { title: t('settings.tokenExpires'), dataIndex: 'expires', render: (e: string) => e || t('settings.tokenNeverExpires') },
-          { title: t('settings.tokenLastUsed'), dataIndex: 'lastUsed', render: (e: string) => e || '—' },
-          {
-            title: '',
-            width: 120,
-            align: 'right',
-            render: (_, r) => (
-              <Space size={4}>
-                <Tooltip title={t('common.edit')}>
-                  <Button size="small" icon={<EditOutlined />} aria-label={t('common.edit')} onClick={() => navigate(`/manage/tokens/${r.id}/edit`)} />
-                </Tooltip>
-                <Confirm title={t('tokens.regenerateConfirm')} description={t('tokens.regenerateDescription')} onConfirm={() => regenerate(r.id)} okText={t('tokens.regenerateAction')}>
-                  <Tooltip title={t('tokens.regenerate')}>
-                    <Button size="small" icon={<ReloadOutlined />} aria-label={t('tokens.regenerate')} />
-                  </Tooltip>
-                </Confirm>
-                <Confirm title={t('common.deleteConfirm')} onConfirm={() => remove(r.id)} okText={t('tokens.deleteAction')} irreversible>
-                  <Tooltip title={t('common.delete')}>
-                    <Button size="small" danger icon={<DeleteOutlined />} aria-label={t('common.delete')} />
-                  </Tooltip>
-                </Confirm>
-              </Space>
-            ),
-          },
-        ]}
+        columns={tableView.columns}
+        components={tableView.components}
+        className={tableView.className}
+        tableLayout="fixed"
       />
 
     </Space>
