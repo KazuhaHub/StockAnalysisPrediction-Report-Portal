@@ -103,6 +103,31 @@ describe('ReportCard favorite action', () => {
   })
 })
 
+describe('ReportCard footer', () => {
+  // Cards in a grid row stretch to the tallest one. A card with no fields (a thematic report) is
+  // shorter inside, so its footer must be pinned to the bottom of the body column instead of
+  // following the last child. The pinning itself is the CSS in cardFooterLayout.guard.test.ts; this
+  // pins the structure it relies on: one column body whose last child is the footer.
+  it('makes the footer the last child of the body column, with and without items', () => {
+    const thematic: Group = { ...report, key: 'theme|2026-09-08', symbol: '', market: undefined, name: '', title: 'A long thematic title', n: 1 }
+    for (const g of [report, thematic]) {
+      const { unmount } = render(
+        <App>
+          <MemoryRouter>
+            <ReportCard g={g} />
+          </MemoryRouter>
+        </App>,
+      )
+      const body = document.querySelector('.rp-report-card__body')
+      expect(body).not.toBeNull()
+      const footer = body!.lastElementChild as HTMLElement
+      expect(footer.classList).toContain('rp-report-card__footer')
+      expect(footer.textContent).toContain('card.reports')
+      unmount()
+    }
+  })
+})
+
 describe('ReportCard market phase label', () => {
   // Before the A-share open the vendor answers last = previous close and change 0, which reads as a
   // broken feed. The label says what the number is.
