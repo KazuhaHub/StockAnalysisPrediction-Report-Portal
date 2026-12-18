@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/url"
 	"sort"
@@ -1806,8 +1807,32 @@ func (s *Store) TokenByID(id int64) (ApiToken, bool) {
 	return ApiToken{}, false
 }
 
+var (
+	// errTokenNotFound is a token edit or rotation that matched no row: it was deleted meanwhile.
+	errTokenNotFound = errors.New("token not found")
+	// errTokenChanged is a rotation that lost to another one: the secret it read is no longer current.
+	errTokenChanged = errors.New("token changed")
+)
+
+// tokenExpiryLayout is how api_tokens.expires_at is stored, and the only form the comparison understands.
+const tokenExpiryLayout = "2006-01-02 15:04:05"
+
+// tokenExpired reports whether a stored expiry has passed. Empty means never. A value that is not a time in
+// the stored layout counts as expired: a lexical comparison would read "tomorrow" as later than any date, so
+// an unreadable expiry must close the token rather than keep it alive forever.
+func tokenExpired(expires string, now time.Time) bool {
+	if expires == "" {
+		return false
+	}
+	if _, err := time.ParseInLocation(tokenExpiryLayout, expires, time.Local); err != nil {
+		return true
+	}
+	return expires < now.Format(tokenExpiryLayout)
+}
+
 // UpdateToken changes the fields that are non-nil; the secret is never touched. A non-nil grant is stored as
 // a grid grant, so the row's scope becomes "custom": that is what lifts the legacy write-only limit (ADR 0054).
+// errTokenNotFound says the row is gone.
 func (s *Store) UpdateToken(id int64, name, expires *string, grant scopeGrant) error {
 	var sets []string
 	var args []any
@@ -1821,19 +1846,58 @@ func (s *Store) UpdateToken(id int64, name, expires *string, grant scopeGrant) e
 		sets, args = append(sets, "scope=?", "scopes=?"), append(args, scopeCustom, grant.String())
 	}
 	if len(sets) == 0 {
+		if _, ok := s.TokenByID(id); !ok {
+			return errTokenNotFound
+		}
 		return nil
 	}
-	_, err := s.exec("UPDATE api_tokens SET "+strings.Join(sets, ",")+" WHERE id=?", append(args, id)...)
-	return err
+	res, err := s.exec("UPDATE api_tokens SET "+strings.Join(sets, ",")+" WHERE id=?", append(args, id)...)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return errTokenNotFound
+	}
+	return nil
 }
 
-// RotateToken replaces a token's secret with newSecret, stored hashed. The old secret stops authenticating
-// at once; id, name, grant and expiry stay, and last use starts over. A plaintext value left by an older
-// release is cleared too, since the old secret must not survive in any column.
-func (s *Store) RotateToken(id int64, newSecret string) error {
-	_, err := s.exec("UPDATE api_tokens SET token=NULL, token_hash=?, token_prefix=?, last_used_at=NULL WHERE id=?",
-		tokenDigest(newSecret), tokenPrefix(newSecret), id)
-	return err
+// TokenHash is the digest of a token's current secret, empty for a row that still holds only a plaintext
+// value from an older release. It is what RotateToken compares against.
+func (s *Store) TokenHash(id int64) (string, bool) {
+	var h string
+	if err := s.queryRow("SELECT COALESCE(token_hash,'') FROM api_tokens WHERE id=?", id).Scan(&h); err != nil {
+		return "", false
+	}
+	return h, true
+}
+
+// TokenIDFor is the id of the token holding this secret.
+func (s *Store) TokenIDFor(secret string) (int64, bool) {
+	var id int64
+	if err := s.queryRow("SELECT id FROM api_tokens WHERE token_hash=?", tokenDigest(secret)).Scan(&id); err != nil {
+		return 0, false
+	}
+	return id, true
+}
+
+// RotateToken replaces a token's secret with newSecret, stored hashed, provided its current digest is still
+// wasHash (a compare-and-swap, so two concurrent rotations cannot both succeed with different keys; the loser
+// gets errTokenChanged and the row keeps the winner's secret). The old secret stops authenticating at once;
+// id, name, grant and expiry stay, and last use starts over. A plaintext value left by an older release is
+// cleared too, since the old secret must not survive in any column.
+func (s *Store) RotateToken(id int64, wasHash, newSecret string) error {
+	res, err := s.exec("UPDATE api_tokens SET token=NULL, token_hash=?, token_prefix=?, last_used_at=NULL WHERE id=? AND COALESCE(token_hash,'')=?",
+		tokenDigest(newSecret), tokenPrefix(newSecret), id, wasHash)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		if _, ok := s.TokenHash(id); !ok {
+			return errTokenNotFound
+		}
+		return errTokenChanged
+	}
+	return nil
 }
 
 func (s *Store) DeleteToken(id int64) error {
@@ -1870,9 +1934,9 @@ func (s *Store) MachineTokenFor(token string) (*MachineToken, bool) {
 		return nil, false
 	}
 	now := time.Now()
-	nowText := now.Format("2006-01-02 15:04:05")
-	if expires.String != "" && expires.String < nowText {
-		return nil, false // expired
+	nowText := now.Format(tokenExpiryLayout)
+	if tokenExpired(expires.String, now) {
+		return nil, false // expired, or an expiry that cannot be read
 	}
 	last, parseErr := time.ParseInLocation("2006-01-02 15:04:05", lastUsed.String, time.Local)
 	if !lastUsed.Valid || lastUsed.String == "" || parseErr != nil || now.Sub(last) >= tokenLastUsedWriteInterval {

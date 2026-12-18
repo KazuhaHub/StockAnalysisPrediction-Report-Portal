@@ -227,3 +227,127 @@ func TestTokenEditAndRotateAreAdminOnly(t *testing.T) {
 		}
 	})
 }
+
+func TestTokenExpiryMustBeEmptyOrATimeInTheStoredFormat(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		_, row := createGridToken(t, e, "exp-"+randToken()[:8], "reports:read")
+		path := tokenPath(row, "")
+		for _, bad := range []string{"tomorrow", "2099-13-45", "2099-02-30", "2099-01-01 25:00:00", "2099-1-1", "2099-01-01T10:00:00Z", "99999-01-01"} {
+			wantCode(t, e.do("admin", "PATCH", path, fmt.Sprintf(`{"expires":%q}`, bad)), 400, "invalid_expires")
+			body, _ := json.Marshal(map[string]any{"name": "bad-exp", "scopes": []string{"reports:read"}, "expires": bad})
+			wantCode(t, e.do("admin", "POST", "/api/admin/tokens", string(body)), 400, "invalid_expires")
+			body, _ = json.Marshal(map[string]any{"name": "bad-exp", "scope": "query", "expires": bad})
+			wantCode(t, e.do("admin", "POST", "/api/admin/tokens", string(body)), 400, "invalid_expires")
+		}
+		if got := tokenRowByName(t, e, row["name"].(string))["expires"]; got != row["expires"] {
+			t.Fatalf("a refused edit changed the expiry: %v", got)
+		}
+		// A time of day survives, and a date alone means the end of that day.
+		if w := e.do("admin", "PATCH", path, `{"expires":"2097-01-01 09:00:00"}`); w.Code != 200 {
+			t.Fatalf("edit: %d %s", w.Code, w.Body.String())
+		}
+		if got := tokenRowByName(t, e, row["name"].(string))["expires"]; got != "2097-01-01 09:00:00" {
+			t.Fatalf("expiry = %v", got)
+		}
+		if w := e.do("admin", "PATCH", path, `{"expires":" 2096-02-03 "}`); w.Code != 200 {
+			t.Fatalf("edit: %d %s", w.Code, w.Body.String())
+		}
+		if got := tokenRowByName(t, e, row["name"].(string))["expires"]; got != "2096-02-03 23:59:59" {
+			t.Fatalf("expiry = %v", got)
+		}
+	})
+}
+
+func TestAStoredExpiryThatIsNotATimeNeverKeepsATokenAlive(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		raw := "junk-exp-" + randToken()
+		legacyMachineRow(t, e.s.st, raw, "all")
+		mustExec(t, e.s.st, `UPDATE api_tokens SET expires_at=? WHERE token_hash=?`, "tomorrow", tokenDigest(raw))
+		if w := e.bearer(raw, "GET", "/api/v1/now", ""); w.Code != 401 {
+			t.Fatalf("a token whose expiry cannot be read is live: %d", w.Code)
+		}
+	})
+}
+
+func TestTokenCreateAuditTargetsTheTokenID(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		name := "aud-" + randToken()[:8]
+		_, row := createGridToken(t, e, name, "reports:read")
+		id := fmt.Sprint(int64(row["id"].(float64)))
+		rows, total := e.s.st.ListAudit(AuditFilter{Action: AuditTokenCreate, TargetID: id})
+		if total != 1 {
+			t.Fatalf("create audit rows for target %s = %d", id, total)
+		}
+		if !strings.Contains(fmt.Sprint(rows[0].Detail), name) {
+			t.Fatalf("the name left the detail: %v", rows[0].Detail)
+		}
+	})
+}
+
+func TestEditingOrRotatingATokenThatIsGoneIsNotFoundAndNotAudited(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		_, row := createGridToken(t, e, "gone-"+randToken()[:8], "reports:read")
+		id := int64(row["id"].(float64))
+		name := "x"
+		if err := e.s.st.UpdateToken(999999, &name, nil, nil); err != errTokenNotFound {
+			t.Fatalf("update of a missing row = %v", err)
+		}
+		if err := e.s.st.RotateToken(999999, "", randToken()); err != errTokenNotFound {
+			t.Fatalf("rotate of a missing row = %v", err)
+		}
+		wantCode(t, e.do("admin", "PATCH", "/api/admin/tokens/999999", `{"name":"x"}`), 404, "")
+		wantCode(t, e.do("admin", "POST", "/api/admin/tokens/999999/rotate", ``), 404, "")
+		for _, a := range []string{AuditTokenUpdate, AuditTokenRotate} {
+			if _, total := e.s.st.ListAudit(AuditFilter{Action: a, TargetID: "999999"}); total != 0 {
+				t.Fatalf("%s was audited for a token that does not exist", a)
+			}
+		}
+		_ = id
+	})
+}
+
+func TestRotationIsACompareAndSwapOnTheCurrentSecret(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		old, row := createGridToken(t, e, "cas-"+randToken()[:8], "reports:write")
+		id := int64(row["id"].(float64))
+		seen, ok := e.s.st.TokenHash(id)
+		if !ok || seen != tokenDigest(old) {
+			t.Fatalf("hash = %q %v", seen, ok)
+		}
+		first, second := randToken(), randToken()
+		if err := e.s.st.RotateToken(id, seen, first); err != nil {
+			t.Fatalf("first rotate: %v", err)
+		}
+		// A second rotation that read the same state loses, and its key never becomes valid.
+		if err := e.s.st.RotateToken(id, seen, second); err != errTokenChanged {
+			t.Fatalf("second rotate = %v", err)
+		}
+		if w := e.bearer(first, "POST", "/api/v1/reports", modelIngestBody); w.Code != 200 {
+			t.Fatalf("the winner's key: %d", w.Code)
+		}
+		if w := e.bearer(second, "POST", "/api/v1/reports", modelIngestBody); w.Code != 401 {
+			t.Fatalf("the loser's key works: %d", w.Code)
+		}
+	})
+}
+
+func TestRotatingAnExpiredTokenAsksForANewExpiryFirst(t *testing.T) {
+	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		old, row := createGridToken(t, e, "stale-"+randToken()[:8], "reports:write")
+		path := tokenPath(row, "")
+		mustExec(t, e.s.st, `UPDATE api_tokens SET expires_at=? WHERE token_hash=?`, "2020-01-01 00:00:00", tokenDigest(old))
+		wantCode(t, e.do("admin", "POST", path+"/rotate", ``), 409, "token_expired")
+		if _, total := e.s.st.ListAudit(AuditFilter{Action: AuditTokenRotate, TargetID: fmt.Sprint(int64(row["id"].(float64)))}); total != 0 {
+			t.Fatal("a refused rotation was audited")
+		}
+		if h, _ := e.s.st.TokenHash(int64(row["id"].(float64))); h != tokenDigest(old) {
+			t.Fatal("a refused rotation changed the secret")
+		}
+		if w := e.do("admin", "PATCH", path, `{"expires":"2099-01-01"}`); w.Code != 200 {
+			t.Fatalf("extend: %d", w.Code)
+		}
+		if w := e.do("admin", "POST", path+"/rotate", ``); w.Code != 200 {
+			t.Fatalf("rotate after extending: %d %s", w.Code, w.Body.String())
+		}
+	})
+}

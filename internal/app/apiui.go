@@ -8,6 +8,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -1666,7 +1667,11 @@ func (s *Server) apiTokenAdd(w http.ResponseWriter, r *http.Request, user string
 		jsonError(w, http.StatusBadRequest, "bad json")
 		return
 	}
-	exp := normalizeTokenExpiry(in.Expires)
+	exp, validExpiry := normalizeTokenExpiry(in.Expires)
+	if !validExpiry {
+		mcpRefusal(w, http.StatusBadRequest, "invalid_expires")
+		return
+	}
 	name := strings.TrimSpace(in.Name)
 	token := randToken()
 	var grant scopeGrant
@@ -1713,20 +1718,34 @@ func (s *Server) apiTokenAdd(w http.ResponseWriter, r *http.Request, user string
 	if grant != nil {
 		granted = grant.List()
 	}
-	s.recordChange(r, user, AuditTokenCreate, "token", name,
-		map[string]any{"scope": in.Scope, "scopes": strings.Join(granted, " "), "expires": exp})
+	// The target is the token's id, as for update, rotate and delete; the name stays in the detail.
+	targetID := ""
+	if id, ok := s.st.TokenIDFor(token); ok {
+		targetID = itoa64(id)
+	}
+	s.recordChange(r, user, AuditTokenCreate, "token", targetID,
+		map[string]any{"name": name, "scope": in.Scope, "scopes": strings.Join(granted, " "), "expires": exp})
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{"ok": true, "token": token, "scopes": granted})
 }
 
-// normalizeTokenExpiry turns the date a form sends into the stored instant: a date alone expires at the end
-// of that day, and empty means the token never expires.
-func normalizeTokenExpiry(raw string) string {
+// normalizeTokenExpiry turns the value a form or script sends into the stored instant. Empty means the token
+// never expires, a date alone expires at the end of that day, and a full "YYYY-MM-DD HH:MM:SS" is kept as
+// given. Anything else is refused: the store compares expiry as text, so a value in another shape could sort
+// after every real time and never expire.
+func normalizeTokenExpiry(raw string) (string, bool) {
 	exp := strings.TrimSpace(raw)
+	if exp == "" {
+		return "", true
+	}
 	if len(exp) == 10 {
 		exp += " 23:59:59"
 	}
-	return exp
+	at, err := time.ParseInLocation(tokenExpiryLayout, exp, time.Local)
+	if err != nil {
+		return "", false
+	}
+	return at.Format(tokenExpiryLayout), true
 }
 
 // PATCH /api/admin/tokens/{id} — edit a machine token. Every field is optional and absent means unchanged;
@@ -1775,10 +1794,18 @@ func (s *Server) apiTokenEdit(w http.ResponseWriter, r *http.Request, user strin
 		name = &v
 	}
 	if in.Expires != nil {
-		v := normalizeTokenExpiry(*in.Expires)
+		v, ok := normalizeTokenExpiry(*in.Expires)
+		if !ok {
+			mcpRefusal(w, http.StatusBadRequest, "invalid_expires")
+			return
+		}
 		exp = &v
 	}
 	if err := s.st.UpdateToken(id, name, exp, grant); err != nil {
+		if errors.Is(err, errTokenNotFound) {
+			jsonError(w, http.StatusNotFound, "token not found")
+			return
+		}
 		jsonError(w, http.StatusInternalServerError, "could not update token")
 		return
 	}
@@ -1798,7 +1825,8 @@ func (s *Server) apiTokenEdit(w http.ResponseWriter, r *http.Request, user strin
 }
 
 // POST /api/admin/tokens/{id}/rotate — issue a new secret for a token. The old secret stops working at once;
-// the response carries the new one once, as create does. Creating a token asks nothing beyond the admin
+// the response carries the new one once, as create does. An expired token is refused (409 token_expired) until its
+// expiry is extended, and a rotation that lost a race to another one is refused (409 token_changed). Creating a token asks nothing beyond the admin
 // session, so neither does this.
 func (s *Server) apiTokenRotate(w http.ResponseWriter, r *http.Request, user string) {
 	id := pathID(r, "id")
@@ -1807,8 +1835,26 @@ func (s *Server) apiTokenRotate(w http.ResponseWriter, r *http.Request, user str
 		jsonError(w, http.StatusNotFound, "token not found")
 		return
 	}
+	// An expired token would come back with a key that is refused at once. Extending the expiry is a
+	// separate, deliberate edit, so ask for it rather than hand over a key that does not work.
+	if tokenExpired(cur.Expires, time.Now()) {
+		mcpRefusal(w, http.StatusConflict, "token_expired")
+		return
+	}
+	was, ok := s.st.TokenHash(id)
+	if !ok {
+		jsonError(w, http.StatusNotFound, "token not found")
+		return
+	}
 	token := randToken()
-	if err := s.st.RotateToken(id, token); err != nil {
+	switch err := s.st.RotateToken(id, was, token); {
+	case errors.Is(err, errTokenNotFound):
+		jsonError(w, http.StatusNotFound, "token not found")
+		return
+	case errors.Is(err, errTokenChanged):
+		mcpRefusal(w, http.StatusConflict, "token_changed")
+		return
+	case err != nil:
 		jsonError(w, http.StatusInternalServerError, "could not rotate token")
 		return
 	}

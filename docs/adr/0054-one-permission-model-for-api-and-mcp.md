@@ -144,7 +144,9 @@ its old behaviour: it ingests, deletes and updates tracking, reads nothing on `/
 This is decided in the one authorization entry point (the principal's scope check), not per route, so a new
 route or tool cannot forget it. A token granted through the grid stores `scope = 'custom'` and has the normal
 rule. The admin token list marks the limit (`legacy_write_only`) so an administrator can see which tokens
-still carry it, and lift it by creating a replacement with the grid.
+still carry it. The limit is lifted by saving a grant on the token itself (`PATCH /api/admin/tokens/{id}`
+with `scopes`, which stores `scope = 'custom'`), never by creating a replacement. A rename or an expiry change
+sends no `scopes` and leaves the token legacy, and rotating the secret keeps it legacy too.
 
 ## Data model (approved by the owner 2026-12-18)
 
@@ -166,6 +168,20 @@ No new table. The unit's `mcp_access` column keeps its name; only its label chan
 - **Machine tokens** (Settings → API tokens): the scope dropdown becomes a resource × level grid
   (none / read / write), with three presets: "Dify ingest" (today's `ingest`), "Read only" (today's
   `query`) and "Everything". Scopes a machine token cannot hold are not offered.
+- **Editing a machine token:** `PATCH /api/admin/tokens/{id}` takes any of `name`, `scopes` and `expires`;
+  an absent field is unchanged and `expires: ""` means never. `scopes` is validated as on create. A
+  notification publisher token (`notify:<name>`) is an identity, not a grant, so only its name and expiry
+  change (400 `notify_grant_fixed` otherwise). `expires` is empty or `YYYY-MM-DD` (end of that day) or
+  `YYYY-MM-DD HH:MM:SS`, on create as well as edit; anything else is 400 `invalid_expires`, because expiry is
+  compared as text and a value in another shape could outlive every real time. A stored expiry that is not a
+  time counts as expired. The dialog sends `scopes` only when the grid changed or, for a legacy write-only
+  token, when the administrator ticks the box that grants the access shown, and sends `expires` only when it
+  changed. Audited as `token.update`, with the token id as the target on every token action.
+- **Regenerating a key:** `POST /api/admin/tokens/{id}/rotate` issues a new secret, shown once, and the old
+  one stops at once. Name, grant, expiry and the legacy marker stay; last use starts over. The swap is
+  compare-and-swap on the current secret, so of two concurrent rotations the loser gets 409 `token_changed`.
+  An expired token is refused with 409 `token_expired` until its expiry is extended. A token deleted
+  meanwhile is 404 and writes no audit row. Audited as `token.rotate`, never with a secret.
 - **Personal tokens** (Personal settings): the same grid, offering only what the account can use now.
 - **Defaults are the backend's.** `GET /api/scopes` carries what a credential that names no grant holds at
   each level (`account.defaults.read`, `account.defaults.account`). The personal token form and the consent
