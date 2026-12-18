@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Alert, App, Button, DatePicker, Form, Input, Modal, Segmented, Space, Tag, Tooltip, Typography } from 'antd'
-import { CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons'
+import { CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
+import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
 import Confirm from '../../components/Confirm'
 import { api } from '../../api/client'
@@ -61,11 +62,15 @@ export default function TokensPage() {
   const [loadErr, setLoadErr] = useState('')
   const [search, setSearch] = useState('')
   const [creating, setCreating] = useState(false)
+  // The token whose dialog is open for editing; null when the dialog creates one.
+  const [editing, setEditing] = useState<TokenRow | null>(null)
   const [open, setOpen] = useState(false)
   const [selected, setSelected] = useState<number[]>([])
   const [form] = Form.useForm()
   const draft = useFormDraft(form, open, creating, () => setOpen(false))
-  const kind = Form.useWatch('kind', form)
+  const watchedKind = Form.useWatch('kind', form)
+  // An existing token keeps its kind, and the kind switch is not rendered for it, so the form has no kind to watch.
+  const kind = editing ? (editing.scope.startsWith('notify:') ? 'notify' : 'grant') : watchedKind
   const { info: scopes, error: scopesError, reload: reloadScopes } = useScopes()
 
   const load = (opts?: LoadOpts) => {
@@ -82,10 +87,37 @@ export default function TokensPage() {
   }, [retryKey])
 
   const openAdd = () => {
+    setEditing(null)
     form.resetFields()
     const everything = scopes?.machine_presets.find((p) => p.key === 'everything')
     form.setFieldsValue({ kind: 'grant', grid: gridFromScopes(everything?.scopes) })
     setOpen(true)
+  }
+
+  // The secret is shown exactly once, so this dialog is the only chance to get it out intact.
+  // It gets a read-only field rather than running text: a field never breaks the token across
+  // lines, selects itself on focus, and scrolls instead of wrapping when the modal is narrow.
+  const showSecret = (title: string, token: string) => {
+    modal.success({
+      title,
+      // Sized so all 48 monospace chars clear the copy button and the confirm icon's indent (~40px
+      // of slack measured against SF Mono, the widest of the stack). Should a font ever overrun it
+      // anyway, the field scrolls and Copy still yields the whole secret — it degrades, not breaks.
+      width: 640,
+      content: (
+        <Space orientation="vertical" size={12} style={{ width: '100%', marginTop: 8 }}>
+          <Space.Compact style={{ width: '100%' }}>
+            <Input readOnly value={token} onFocus={(e) => e.currentTarget.select()} style={{ fontFamily: MONO }} />
+            <Button icon={<CopyOutlined />} onClick={() => copyToken(token)}>
+              {t('common.copy')}
+            </Button>
+          </Space.Compact>
+          <Typography.Text type="warning" style={{ fontSize: 12 }}>
+            {t('settings.tokenCreatedHint')}
+          </Typography.Text>
+        </Space>
+      ),
+    })
   }
 
   const create = async () => {
@@ -99,29 +131,7 @@ export default function TokensPage() {
       ? { name: v.name || '', scope: `notify:${v.publisher || ''}`, expires }
       : { name: v.name || '', scopes: scopesFromGrid(v.grid ?? {}), expires })
     setOpen(false)
-    // The secret is shown exactly once, so this dialog is the only chance to get it out intact.
-    // It gets a read-only field rather than running text: a field never breaks the token across
-    // lines, selects itself on focus, and scrolls instead of wrapping when the modal is narrow.
-    modal.success({
-      title: t('settings.tokenCreated'),
-      // Sized so all 48 monospace chars clear the copy button and the confirm icon's indent (~40px
-      // of slack measured against SF Mono, the widest of the stack). Should a font ever overrun it
-      // anyway, the field scrolls and Copy still yields the whole secret — it degrades, not breaks.
-      width: 640,
-      content: (
-        <Space orientation="vertical" size={12} style={{ width: '100%', marginTop: 8 }}>
-          <Space.Compact style={{ width: '100%' }}>
-            <Input readOnly value={result.token} onFocus={(e) => e.currentTarget.select()} style={{ fontFamily: MONO }} />
-            <Button icon={<CopyOutlined />} onClick={() => copyToken(result.token)}>
-              {t('common.copy')}
-            </Button>
-          </Space.Compact>
-          <Typography.Text type="warning" style={{ fontSize: 12 }}>
-            {t('settings.tokenCreatedHint')}
-          </Typography.Text>
-        </Space>
-      ),
-    })
+    showSecret(t('settings.tokenCreated'), result.token)
     load({ quiet: true })
     } catch (e) { notifyError(mcpErrText(e, t)) } finally { setCreating(false) }
   }
@@ -143,6 +153,47 @@ export default function TokensPage() {
     return gridEntries(grid).map(([name, level]) => ({ key: name, text: scopeTagText(t, name, level), level }))
   }
   const grantText = (r: TokenRow) => grantTags(r).map((x) => x.text).join(' ')
+
+  const openEdit = (r: TokenRow) => {
+    setEditing(r)
+    form.resetFields()
+    const publisher = r.scope.startsWith('notify:')
+    form.setFieldsValue({
+      kind: publisher ? 'notify' : 'grant',
+      name: r.name,
+      grid: publisher ? undefined : gridFromScopes(grantOf(r)),
+      expires: r.expires ? dayjs(r.expires) : undefined,
+    })
+    setOpen(true)
+  }
+
+  // Saves the open dialog: PATCH for an existing token, POST for a new one. An edit sends the grant only when
+  // the grid changed, or for a legacy write-only token, whose grant is then stored as shown (ADR 0054).
+  const save = async () => {
+    if (!editing) return create()
+    let v: Awaited<ReturnType<typeof form.validateFields>>
+    try { v = await form.validateFields() } catch { return }
+    setCreating(true)
+    try {
+      const body: Record<string, unknown> = { name: v.name || '', expires: v.expires ? v.expires.format('YYYY-MM-DD') : '' }
+      if (!editing.scope.startsWith('notify:')) {
+        const next = scopesFromGrid(v.grid ?? {})
+        if (editing.legacy_write_only || !sameScopes(next, grantOf(editing))) body.scopes = next
+      }
+      await api.patch(`/api/admin/tokens/${editing.id}`, body)
+      setOpen(false)
+      message.success(t('common.done'))
+      load({ quiet: true })
+    } catch (e) { notifyError(mcpErrText(e, t)) } finally { setCreating(false) }
+  }
+
+  const regenerate = async (id: number) => {
+    try {
+      const result = await api.post<{ token: string }>(`/api/admin/tokens/${id}/rotate`)
+      showSecret(t('tokens.regenerated'), result.token)
+      load({ quiet: true })
+    } catch (e) { notifyError(mcpErrText(e, t)) }
+  }
 
   const remove = async (id: number) => {
     await api.del(`/api/admin/tokens/${id}`)
@@ -217,12 +268,24 @@ export default function TokensPage() {
           { title: t('settings.tokenLastUsed'), dataIndex: 'lastUsed', render: (e: string) => e || '—' },
           {
             title: '',
-            width: 60,
+            width: 120,
             align: 'right',
             render: (_, r) => (
-              <Confirm title={t('common.deleteConfirm')} onConfirm={() => remove(r.id)} okText={t('tokens.deleteAction')} irreversible>
-                <Button size="small" danger icon={<DeleteOutlined />} aria-label={t('common.delete')} />
-              </Confirm>
+              <Space size={4}>
+                <Tooltip title={t('common.edit')}>
+                  <Button size="small" icon={<EditOutlined />} aria-label={t('common.edit')} onClick={() => openEdit(r)} />
+                </Tooltip>
+                <Confirm title={t('tokens.regenerateConfirm')} description={t('tokens.regenerateDescription')} onConfirm={() => regenerate(r.id)} okText={t('tokens.regenerateAction')}>
+                  <Tooltip title={t('tokens.regenerate')}>
+                    <Button size="small" icon={<ReloadOutlined />} aria-label={t('tokens.regenerate')} />
+                  </Tooltip>
+                </Confirm>
+                <Confirm title={t('common.deleteConfirm')} onConfirm={() => remove(r.id)} okText={t('tokens.deleteAction')} irreversible>
+                  <Tooltip title={t('common.delete')}>
+                    <Button size="small" danger icon={<DeleteOutlined />} aria-label={t('common.delete')} />
+                  </Tooltip>
+                </Confirm>
+              </Space>
             ),
           },
         ]}
@@ -233,10 +296,10 @@ export default function TokensPage() {
         confirmLoading={creating}
         closable={!creating}
         maskClosable={!creating}
-        title={t('settings.tokens')}
-        onOk={create}
+        title={editing ? t('tokens.editTitle') : t('settings.tokens')}
+        onOk={save}
         onCancel={draft.close}
-        okText={t('common.add')}
+        okText={editing ? t('common.save') : t('common.add')}
         cancelText={t('common.cancel')}
         destroyOnHidden
       >
@@ -244,9 +307,10 @@ export default function TokensPage() {
           <Form.Item name="name" label={t('settings.tokenName')}>
             <Input placeholder={t('settings.tokenName')} />
           </Form.Item>
-          <Form.Item name="kind" label={t('tokens.kind')}>
+          {!editing && <Form.Item name="kind" label={t('tokens.kind')}>
             <Segmented block options={[{ value: 'grant', label: t('tokens.kind.grant') }, { value: 'notify', label: t('tokens.kind.notify') }]} />
-          </Form.Item>
+          </Form.Item>}
+          {editing?.legacy_write_only && <Alert type="warning" showIcon title={t('tokens.legacyRegrant')} />}
           {kind !== 'notify' && (
             <Form.Item
               name="grid"
@@ -257,7 +321,8 @@ export default function TokensPage() {
               <MachineGrant info={scopes} failed={scopesError} onRetry={reloadScopes} />
             </Form.Item>
           )}
-          {kind === 'notify' && <Form.Item name="publisher" label={t('notify.publisher')} extra={t('notify.publisherHelp')} rules={[{ required: true, pattern: /^[a-z][a-z0-9-]{0,47}$/ }]}><Input /></Form.Item>}
+          {editing && kind === 'notify' && <Alert type="info" showIcon title={t('tokens.notifyGrantFixed')} />}
+          {!editing && kind === 'notify' && <Form.Item name="publisher" label={t('notify.publisher')} extra={t('notify.publisherHelp')} rules={[{ required: true, pattern: /^[a-z][a-z0-9-]{0,47}$/ }]}><Input /></Form.Item>}
           <Form.Item name="expires" label={t('settings.tokenExpires')}>
             <DatePicker style={{ width: '100%' }} placeholder={t('settings.tokenNeverExpires')} />
           </Form.Item>

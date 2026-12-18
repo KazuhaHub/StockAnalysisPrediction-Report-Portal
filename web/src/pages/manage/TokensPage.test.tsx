@@ -5,7 +5,7 @@ import TokensPage from './TokensPage'
 import { ApiError } from '../../api/client'
 import { findFailure } from '../../test/notifications'
 
-const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), del: vi.fn() }))
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), del: vi.fn() }))
 vi.mock('../../api/client', async (orig) => ({ ...(await orig<typeof import('../../api/client')>()), api, errText: () => 'Offline' }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: Record<string, unknown>) => (o && typeof o === 'object' && !('defaultValue' in o) ? `${key}:${JSON.stringify(o)}` : key) }) }))
 
@@ -28,6 +28,7 @@ beforeEach(() => {
     { id: 2, name: 'Dashboard', prefix: 'def', scope: 'query', scopes: null, expires: '', lastUsed: '' },
   ] }))
   api.post.mockReset().mockResolvedValue({ ok: true, token: 'rp_secret', scopes: [] })
+  api.patch.mockReset().mockResolvedValue({ ok: true })
 })
 describe('Token directory', () => {
   it('searches names and scopes without creating or revealing a secret', async () => {
@@ -119,5 +120,100 @@ describe('Creating a token', () => {
     await open()
     fireEvent.click(within(document.querySelector('.ant-modal') as HTMLElement).getByRole('button', { name: /common.add$/ }))
     await findFailure('err.scope_not_allowed:{"scopes":"scopes.resource.runs·scopes.levelShort.write"}')
+  })
+})
+
+describe('Editing a token', () => {
+  const rows = (extra: Record<string, unknown>[] = []) => {
+    const answer = api.get.getMockImplementation()!
+    api.get.mockImplementation((url: string) => (url === '/api/admin/tokens'
+      ? Promise.resolve({ tokens: [
+        { id: 1, name: 'Warehouse', prefix: 'abc', scope: 'custom', scopes: ['reports:write', 'tracking:write'], expires: '2099-01-02 23:59:59', lastUsed: '' },
+        ...extra,
+      ] })
+      : answer(url)))
+  }
+  const modal = () => document.querySelector('.ant-modal') as HTMLElement
+  const edit = async (name: string) => {
+    render(<App><TokensPage /></App>)
+    await screen.findByText(name)
+    fireEvent.click(within(screen.getByText(name).closest('tr') as HTMLElement).getByRole('button', { name: 'common.edit' }))
+    await within(modal()).findByText('tokens.editTitle')
+  }
+  it('opens the create dialog prefilled with the token, and saves only through PATCH', async () => {
+    rows()
+    await edit('Warehouse')
+    expect((screen.getByPlaceholderText('settings.tokenName') as HTMLInputElement).value).toBe('Warehouse')
+    expect(cell('reports', 'write').checked).toBe(true)
+    expect(cell('tracking', 'write').checked).toBe(true)
+    expect(cell('predictions', 'none').checked).toBe(true)
+    // The kind switch belongs to creating; an existing token keeps its kind.
+    expect(within(modal()).queryByText('tokens.kind.grant')).toBeNull()
+    fireEvent.click(cell('predictions', 'read'))
+    fireEvent.change(screen.getByPlaceholderText('settings.tokenName'), { target: { value: 'Warehouse 2' } })
+    fireEvent.click(within(modal()).getByRole('button', { name: /common.save/ }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/1', { name: 'Warehouse 2', scopes: ['reports:write', 'tracking:write', 'predictions:read'], expires: '2099-01-02' }))
+    expect(api.post).not.toHaveBeenCalled()
+  })
+  it('refuses an empty grant when editing, as when creating', async () => {
+    rows()
+    await edit('Warehouse')
+    fireEvent.click(cell('reports', 'none'))
+    fireEvent.click(cell('tracking', 'none'))
+    fireEvent.click(within(modal()).getByRole('button', { name: /common.save/ }))
+    await screen.findByText('scopes.pickOne')
+    expect(api.patch).not.toHaveBeenCalled()
+  })
+  it('re-grants a legacy write-only token with what the dialog shows, and says so', async () => {
+    rows([{ id: 3, name: 'Old ingest', prefix: 'ghi', scope: 'ingest', scopes: ['reports:write', 'tracking:write'], legacy_write_only: true, expires: '', lastUsed: '' }])
+    await edit('Old ingest')
+    expect(within(modal()).getByText('tokens.legacyRegrant')).toBeTruthy()
+    fireEvent.click(within(modal()).getByRole('button', { name: /common.save/ }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/3', { name: 'Old ingest', scopes: ['reports:write', 'tracking:write'], expires: '' }))
+  })
+  it('sends no scopes for a token with a grant, unless its grid was touched', async () => {
+    rows()
+    await edit('Warehouse')
+    fireEvent.click(within(modal()).getByRole('button', { name: /common.save/ }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/1', { name: 'Warehouse', expires: '2099-01-02' }))
+  })
+  it('edits only the name and expiry of a notification publisher token', async () => {
+    rows([{ id: 4, name: 'Publisher', prefix: 'jkl', scope: 'notify:crm', scopes: [], expires: '', lastUsed: '' }])
+    await edit('Publisher')
+    expect(within(modal()).getByText('tokens.notifyGrantFixed')).toBeTruthy()
+    expect(screen.queryByLabelText('scopes.resource.reports scopes.level.write')).toBeNull()
+    fireEvent.click(within(modal()).getByRole('button', { name: /common.save/ }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/4', { name: 'Publisher', expires: '' }))
+  })
+})
+
+describe('Regenerating a key', () => {
+  const regenerate = async () => {
+    render(<App><TokensPage /></App>)
+    const row = (await screen.findByText('Warehouse')).closest('tr') as HTMLElement
+    fireEvent.click(within(row).getByRole('button', { name: 'tokens.regenerate' }))
+  }
+  it('asks first, saying the old key stops at once, and changes nothing until confirmed', async () => {
+    await regenerate()
+    await screen.findByText('tokens.regenerateConfirm')
+    expect(screen.getByText('tokens.regenerateDescription')).toBeTruthy()
+    expect(api.post).not.toHaveBeenCalled()
+  })
+  it('shows the new key once, with copy, like a created token', async () => {
+    api.post.mockResolvedValue({ ok: true, token: 'rp_fresh_key' })
+    await regenerate()
+    fireEvent.click(await screen.findByRole('button', { name: 'tokens.regenerateAction' }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/admin/tokens/1/rotate'))
+    expect((await screen.findAllByText('tokens.regenerated')).length).toBeGreaterThan(0)
+    expect((screen.getByDisplayValue('rp_fresh_key') as HTMLInputElement).readOnly).toBe(true)
+    expect(screen.getByRole('button', { name: /common.copy/ })).toBeTruthy()
+    expect(screen.getByText('settings.tokenCreatedHint')).toBeTruthy()
+  })
+  it('reports a refused rotation instead of showing a key', async () => {
+    api.post.mockRejectedValue(new ApiError(500, 'could not rotate token'))
+    await regenerate()
+    fireEvent.click(await screen.findByRole('button', { name: 'tokens.regenerateAction' }))
+    await waitFor(() => expect(api.post).toHaveBeenCalled())
+    expect(screen.queryByText('tokens.regenerated')).toBeNull()
   })
 })
