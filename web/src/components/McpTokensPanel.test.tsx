@@ -35,6 +35,11 @@ const tok = (over: Record<string, unknown>) => ({
   revoked_at: '', revoked_by: '', ...over,
 })
 let list: Record<string, unknown>
+const res = (name: string, over: Record<string, unknown> = {}) => ({ name, levels: ['read', 'write'], machine: 'write', account: 'write', app: 'write', needs_run: false, needs_recurring: false, ...over })
+const RESOURCES = [res('reports'), res('tracking'), res('predictions', { levels: ['read'] }), res('runs', { machine: '' }), res('schedules', { machine: '' }), res('notifications', { levels: ['write'], machine: '', account: '' }), res('extensions', { machine: '', account: '' })]
+let scopesInfo: Record<string, unknown>
+const FULL = ['reports:read', 'reports:write', 'tracking:read', 'tracking:write', 'predictions:read', 'runs:read', 'runs:write', 'schedules:read', 'schedules:write']
+const cell = (resource: string, level: string) => screen.getByLabelText(`scopes.resource.${resource} scopes.level.${level}`) as HTMLInputElement
 const mount = () => render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel /></App></ConfigProvider></MemoryRouter>)
 const mountFor = (id: string) => render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel client={mcpClientById(id)} /></App></ConfigProvider></MemoryRouter>)
 async function createToken() {
@@ -76,8 +81,9 @@ describe('McpTokensPanel', () => {
   beforeEach(() => {
     authMock.totpEnabled = false
     list = { enabled: true, policy: { access: 'account', max_days: 90, ou: 1 }, tokens: [tok({ id: 1 }), tok({ id: 2, name: 'ended', status: 'expired', effective_level: '' })] }
+    scopesInfo = { levels: ['read', 'write'], resources: RESOURCES, machine_presets: [], account: { level: 'account', enabled: true, grantable: FULL } }
     apiMock.get.mockReset().mockImplementation((url: string) =>
-      Promise.resolve(url === '/api/account/stepup/policy' ? { password: true, sso: false } : list))
+      Promise.resolve(url === '/api/account/stepup/policy' ? { password: true, sso: false } : url === '/api/scopes' ? scopesInfo : list))
     apiMock.post.mockReset().mockResolvedValue({ ok: true })
     apiMock.del.mockReset().mockResolvedValue({ ok: true })
     apiMock.stepUp.mockReset().mockResolvedValue({ ok: true, token: RAW, item: tok({ id: 3, name: 'work laptop' }) })
@@ -203,7 +209,7 @@ describe('McpTokensPanel', () => {
     const source = { data: { ...(list as object), tokens: [] } as never, error: '', loading: false, reload: vi.fn().mockResolvedValue(undefined) }
     render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel source={source} /></App></ConfigProvider></MemoryRouter>)
     expect(await screen.findByRole('button', { name: /mcp.me.create$/ })).toBeTruthy()
-    expect(apiMock.get).not.toHaveBeenCalled()
+    expect(apiMock.get.mock.calls.filter(([u]) => u === '/api/me/mcp/tokens')).toEqual([])
   })
 
   it('shows the assistant being set up its own configuration, with the token in it', async () => {
@@ -272,6 +278,97 @@ describe('McpTokensPanel', () => {
     await waitFor(() => { if (!document.querySelector('.ant-select-dropdown')) throw new Error('the list is not open') })
     expect(document.querySelector('.ant-select-item-option[title="mcp.level.read"]')).not.toBeNull()
     expect(document.querySelector('.ant-select-item-option[title="mcp.level.account"]')).toBeNull()
+  })
+
+  describe('the permission grid', () => {
+    const submit = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'mcp.me.createAction' }))
+      fireEvent.change(await proofInput(), { target: { value: 'pw' } })
+      fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+      await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalledTimes(1))
+      return apiMock.stepUp.mock.calls[0][3]
+    }
+    const openForm = async (name = 'grid') => {
+      fireEvent.click(await screen.findByRole('button', { name: /mcp.me.create$/ }))
+      fireEvent.change(await screen.findByPlaceholderText('mcp.me.namePlaceholder'), { target: { value: name } })
+      await screen.findByLabelText('scopes.resource.reports scopes.level.write')
+    }
+
+    const accountLevel = async () => {
+      fireEvent.mouseDown(within(dialog()).getAllByRole('combobox')[0])
+      await waitFor(() => { if (!document.querySelector('.ant-select-item-option[title="mcp.level.account"]')) throw new Error('the list is not open') })
+      fireEvent.click(document.querySelector('.ant-select-item-option[title="mcp.level.account"]')!)
+    }
+
+    it('starts on read of everything the account may grant at the read level, and names no grant when left alone', async () => {
+      mount()
+      await openForm()
+      expect(cell('reports', 'read').checked).toBe(true)
+      expect(cell('predictions', 'read').checked).toBe(true)
+      expect(cell('reports', 'write').disabled).toBe(true)
+      expect(await submit()).toEqual({ name: 'grid', level: 'read', days: 30 })
+    })
+
+    it('offers the write cells and ticks everything grantable when the level is account', async () => {
+      mount()
+      await openForm()
+      await accountLevel()
+      await waitFor(() => expect(cell('reports', 'write').checked).toBe(true))
+      expect(cell('runs', 'write').checked).toBe(true)
+      expect(cell('reports', 'write').disabled).toBe(false)
+    })
+
+    it('disables what the account cannot grant', async () => {
+      scopesInfo.account = { level: 'account', enabled: true, grantable: ['reports:read', 'reports:write'] }
+      mount()
+      await openForm()
+      await accountLevel()
+      await waitFor(() => expect(cell('reports', 'write').disabled).toBe(false))
+      expect(cell('tracking', 'read').disabled).toBe(true)
+      expect(cell('runs', 'write').disabled).toBe(true)
+      expect(cell('extensions', 'read').disabled).toBe(true)
+      expect(cell('reports', 'write').disabled).toBe(false)
+    })
+
+    it('sends the grant when it was narrowed', async () => {
+      mount()
+      await openForm()
+      await accountLevel()
+      await waitFor(() => expect(cell('runs', 'write').checked).toBe(true))
+      fireEvent.click(cell('runs', 'none'))
+      fireEvent.click(cell('schedules', 'none'))
+      fireEvent.click(cell('tracking', 'read'))
+      expect(await submit()).toEqual({ name: 'grid', level: 'account', days: 30, scopes: ['reports:write', 'tracking:read', 'predictions:read'] })
+    })
+
+    it('refuses to create a token with nothing granted', async () => {
+      scopesInfo.account = { level: 'account', enabled: true, grantable: ['reports:read'] }
+      mount()
+      await openForm()
+      fireEvent.click(cell('reports', 'none'))
+      fireEvent.click(screen.getByRole('button', { name: 'mcp.me.createAction' }))
+      expect(await screen.findByText('scopes.pickOne')).toBeTruthy()
+      expect(document.querySelector('input[type="password"]')).toBeNull()
+    })
+
+    it('shows what each listed token holds', async () => {
+      list.tokens = [tok({ id: 1, scopes: ['reports:write', 'tracking:read'] }), tok({ id: 2, name: 'open', scopes: null })]
+      mount()
+      await screen.findByText('laptop')
+      expect(screen.getByText('scopes.resource.reports·scopes.levelShort.write')).toBeTruthy()
+      expect(screen.getByText('scopes.resource.tracking·scopes.levelShort.read')).toBeTruthy()
+      expect(screen.getByText('scopes.accountDefault')).toBeTruthy()
+    })
+
+    it('says which scopes the server refused', async () => {
+      apiMock.stepUp.mockRejectedValue(new ApiErrorMock(403, 'no', 'scope_not_allowed', { scopes: ['runs:write'] }))
+      mount()
+      await openForm()
+      fireEvent.click(screen.getByRole('button', { name: 'mcp.me.createAction' }))
+      fireEvent.change(await proofInput(), { target: { value: 'pw' } })
+      fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+      expect(await findFailure('err.scope_not_allowed:{"scopes":"scopes.resource.runs·scopes.levelShort.write"}')).toBeTruthy()
+    })
   })
 
   it('refuses a blank name before asking for a proof', async () => {

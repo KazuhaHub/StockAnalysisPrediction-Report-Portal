@@ -28,6 +28,10 @@ export interface McpToken {
   /** The first characters of the value, enough to recognise it in a list. */
   prefix: string
   level: McpTokenLevel
+  /** The grant it was given (ADR 0054), canonical resource:level; null when it names none and holds whatever its account may. */
+  scopes?: string[] | null
+  /** What it may do right now: its grant narrowed by its unit's level and its account's role. Only on an account's own list. */
+  effective_scopes?: string[]
   /** The level it acts at now (the lower of its own and its unit's); empty once it has ended. */
   effective_level: McpLevel | ''
   client_id: string
@@ -74,6 +78,8 @@ export interface McpTokenCreate {
   days?: number
   /** A permanent token; only a unit with no lifetime limit allows it. */
   never?: boolean
+  /** The grant, canonical resource:level; left out, the token holds whatever its account, role and unit allow. */
+  scopes?: string[]
 }
 
 export interface McpTokenCreated {

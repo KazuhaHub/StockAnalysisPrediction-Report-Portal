@@ -6,6 +6,9 @@ import { api } from '../api/client'
 import { useAuth } from '../auth'
 import { MCP_DAYS_CEILING, MCP_DEFAULT_DAYS, MCP_NO_LIMIT, MCP_TOKEN_NAME_MAX, mcpRank, methodAllows, type McpToken, type McpTokenCreate, type McpTokenCreated, type McpTokenLevel } from '../api/mcp'
 import { copyText, mcpEndpoint, mcpErrText } from '../lib/mcp'
+import { accountLimits, gridFromScopes, sameScopes, scopesFromGrid, type ScopeGridValue, type ScopesInfo } from '../lib/scopes'
+import { useScopes } from '../lib/useScopes'
+import ScopeGrid from './ScopeGrid'
 import { clientName, tokenSnippets, type McpClient } from '../lib/mcpClients'
 import { useMcpTokenSource, type McpTokenSource } from '../lib/useMcpTokenSource'
 import { notifyError } from '../lib/notify'
@@ -30,8 +33,24 @@ function keepDraft(v: McpTokenCreate) {
   try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(v)) } catch { /* storage disabled: the trip still works, it just will not resume itself */ }
 }
 /** The request body for a form: a token that never expires carries no lifetime. */
-function draftBody(v: FormValues): McpTokenCreate {
-  return v.never ? { name: v.name.trim(), level: v.level, never: true } : { name: v.name.trim(), level: v.level, days: v.days }
+function draftBody(v: FormValues, info: ScopesInfo | null): McpTokenCreate {
+  const base: McpTokenCreate = v.never ? { name: v.name.trim(), level: v.level, never: true } : { name: v.name.trim(), level: v.level, days: v.days }
+  // A grid left on everything the account may grant at this level names no grant: the token then follows its
+  // account as it always did. Only a narrowed grid is a grant of its own.
+  if (!info || !v.grid) return base
+  const chosen = scopesFromGrid(v.grid)
+  return sameScopes(chosen, defaultGrant(info, v.level)) ? base : { ...base, scopes: chosen }
+}
+
+/** Everything the account may grant at a level: what a new token holds until the grid is changed. */
+function defaultGrant(info: ScopesInfo, level: McpTokenLevel): string[] {
+  return info.account.grantable.filter((s) => level === 'account' || s.endsWith(':read'))
+}
+
+/** The grid of the create form, a form field. It cannot offer what the account lacks or what the level excludes. */
+function AccountGrant({ info, level, value, onChange }: { info: ScopesInfo; level: McpTokenLevel; value?: ScopeGridValue; onChange?: (v: ScopeGridValue) => void }) {
+  const limits = useMemo(() => accountLimits(info.resources, info.account.grantable, level), [info, level])
+  return <ScopeGrid resources={info.resources} limits={limits} value={value ?? {}} onChange={(v) => onChange?.(v)} />
 }
 function dropDraft() {
   try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* nothing kept */ }
@@ -53,6 +72,7 @@ interface FormValues {
   level: McpTokenLevel
   days: number
   never?: boolean
+  grid?: ScopeGridValue
 }
 
 /**
@@ -65,6 +85,7 @@ export default function McpTokensPanel({ client, source }: { client?: McpClient;
   const { message } = App.useApp()
   const { totpEnabled } = useAuth()
   const own = useMcpTokenSource(!source)
+  const { info: scopes, error: scopesError, reload: reloadScopes } = useScopes()
   const { data, error, loading, reload: load } = source ?? own
   const [busy, setBusy] = useState(false)
 
@@ -98,6 +119,7 @@ export default function McpTokensPanel({ client, source }: { client?: McpClient;
   const [creating, setCreating] = useState(false)
   const [created, setCreated] = useState<McpTokenCreated | null>(null)
   const draft = useFormDraft(form, open, creating, () => setOpen(false))
+  const levelNow = Form.useWatch('level', form) as McpTokenLevel | undefined
 
   // The far side of a trip to the identity provider: the proof is a cookie the browser already carries, so the
   // interrupted creation runs with an empty typed proof.
@@ -114,7 +136,8 @@ export default function McpTokensPanel({ client, source }: { client?: McpClient;
   const levels = useMemo(() => (['read', 'account'] as McpTokenLevel[]).filter((level) => mcpRank(level) <= mcpRank(access)), [access])
   const openCreate = () => {
     form.resetFields()
-    form.setFieldsValue({ name: '', level: levels[0] ?? 'read', days: Math.min(MCP_DEFAULT_DAYS, maxDays), never: false })
+    const level = levels[0] ?? 'read'
+    form.setFieldsValue({ name: '', level, days: Math.min(MCP_DEFAULT_DAYS, maxDays), never: false, grid: scopes ? gridFromScopes(defaultGrant(scopes, level)) : undefined })
     setOpen(true)
   }
 
@@ -124,7 +147,7 @@ export default function McpTokensPanel({ client, source }: { client?: McpClient;
     // A field the form refuses already says why, beside the field.
     try { await form.validateFields() } catch { return }
     const v = form.getFieldsValue(true) as FormValues
-    keepDraft(draftBody(v))
+    keepDraft(draftBody(v, scopes))
     setProofOpen(true)
   }
   const create = async (proof: string, given?: McpTokenCreate) => {
@@ -133,7 +156,7 @@ export default function McpTokensPanel({ client, source }: { client?: McpClient;
     setCreating(true)
     try {
       const v = form.getFieldsValue(true) as FormValues
-      const body: McpTokenCreate = given ?? draftBody(v)
+      const body: McpTokenCreate = given ?? draftBody(v, scopes)
       const result = await api.stepUp<McpTokenCreated>('POST', '/api/me/mcp/tokens', proof, body)
       setOpen(false)
       setCreated(result)
@@ -197,8 +220,22 @@ export default function McpTokensPanel({ client, source }: { client?: McpClient;
             label={t('mcp.me.level')}
             extra={levels.map((level) => t(`mcp.levelHint.${level}`)).join(' ')}
           >
-            <Select options={levels.map((level) => ({ value: level, label: t(`mcp.level.${level}`) }))} />
+            <Select
+              options={levels.map((level) => ({ value: level, label: t(`mcp.level.${level}`) }))}
+              onChange={(level: McpTokenLevel) => { if (scopes) form.setFieldValue('grid', gridFromScopes(defaultGrant(scopes, level))) }}
+            />
           </Form.Item>
+          {scopesError && <Alert type="warning" showIcon title={t('scopes.loadFailed')} action={<Button size="small" onClick={reloadScopes}>{t('common.retry')}</Button>} />}
+          {scopes && (
+            <Form.Item
+              name="grid"
+              label={t('scopes.personalLabel')}
+              extra={t('scopes.personalHint')}
+              rules={[{ validator: (_, v: ScopeGridValue | undefined) => (scopesFromGrid(v ?? {}).length > 0 ? Promise.resolve() : Promise.reject(new Error(t('scopes.pickOne')))) }]}
+            >
+              <AccountGrant info={scopes} level={levelNow ?? 'read'} />
+            </Form.Item>
+          )}
           <Form.Item noStyle shouldUpdate={(a, b) => a.never !== b.never}>
             {({ getFieldValue }) => (
               <Form.Item name="days" label={t('mcp.me.days')} extra={noLimit ? undefined : t('mcp.me.daysHint', { count: maxDays })} rules={[{ required: !getFieldValue('never'), type: 'number', min: 1, max: maxDays }]}>

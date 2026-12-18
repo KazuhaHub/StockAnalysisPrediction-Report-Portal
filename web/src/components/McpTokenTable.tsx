@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { Button, Typography } from 'antd'
+import { Button, Space, Tag, Typography } from 'antd'
 import type { TablePaginationConfig } from 'antd'
 import type { ColumnType } from 'antd/es/table'
 import { useTranslation } from 'react-i18next'
@@ -10,6 +10,7 @@ import { useTableView } from './TableView'
 import { auditTime } from '../lib/auditTime'
 import { mcpStatusTone } from '../lib/mcp'
 import type { McpToken } from '../api/mcp'
+import { gridEntries, gridFromScopes, scopeRank, scopeTagText } from '../lib/scopes'
 
 /**
  * Account tokens as a table (cards on a phone): the one list behind the account page, an account's admin
@@ -76,6 +77,13 @@ export default function McpTokenTable({
       render: (_: string, token) => (
         <div>
           <span>{t(`mcp.level.${token.level}`)}</span>
+          <div>
+            {token.scopes
+              ? <Space size={[4, 4]} wrap>{gridEntries(gridFromScopes(token.scopes)).map(([name, level]) => (
+                <Tag key={name} color={scopeRank(level) > 1 ? 'blue' : 'default'} style={{ marginInlineEnd: 0 }}>{scopeTagText(t, name, level)}</Tag>
+              ))}</Space>
+              : <Typography.Text type="secondary">{t('scopes.accountDefault')}</Typography.Text>}
+          </div>
           {token.status === 'active' && token.effective_level && token.effective_level !== token.level && (
             <div><Typography.Text type="secondary">{t('mcp.effectiveAt', { level: t(`mcp.level.${token.effective_level}`) })}</Typography.Text></div>
           )}
