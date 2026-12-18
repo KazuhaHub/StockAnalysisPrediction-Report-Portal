@@ -1644,38 +1644,82 @@ func (s *Server) apiAdminTokens(w http.ResponseWriter, r *http.Request, user str
 	out := make([]map[string]any, 0, len(ts))
 	for _, t := range ts {
 		out = append(out, map[string]any{"id": t.ID, "prefix": t.Prefix, "name": t.Name,
-			"scope": t.Scope, "created": t.Created, "expires": t.Expires, "lastUsed": t.LastUsed})
+			"scope": t.Scope, "scopes": t.Scopes, "created": t.Created, "expires": t.Expires, "lastUsed": t.LastUsed})
 	}
 	writeJSON(w, map[string]any{"tokens": out})
 }
 
+// POST /api/admin/tokens — create a machine token.
+//
+// The grant is `scopes`, an array of resource:level (ADR 0054). The older single `scope` (all, ingest or
+// query, or notify:<service>) is still accepted and mapped through the registry's table; giving both is
+// refused. A machine token may hold only what the registry lets a machine hold, so runs, schedules,
+// notifications and extensions are refused here.
 func (s *Server) apiTokenAdd(w http.ResponseWriter, r *http.Request, user string) {
-	var in struct{ Name, Scope, Expires string }
+	var in struct {
+		Name    string
+		Scope   string
+		Scopes  *[]string
+		Expires string
+	}
 	if err := readJSON(r, &in); err != nil {
 		jsonError(w, http.StatusBadRequest, "bad json")
-		return
-	}
-	_, notificationScope := notificationServiceScope(in.Scope)
-	if in.Scope != "all" && in.Scope != "ingest" && in.Scope != "query" && !notificationScope {
-		jsonError(w, http.StatusBadRequest, "invalid token scope")
 		return
 	}
 	exp := strings.TrimSpace(in.Expires)
 	if len(exp) == 10 { // date only → expires at 23:59:59 that day
 		exp += " 23:59:59"
 	}
+	name := strings.TrimSpace(in.Name)
 	token := randToken()
-	if err := s.st.CreateToken(token, strings.TrimSpace(in.Name), in.Scope, exp); err != nil {
+	var grant scopeGrant
+	var err error
+	switch {
+	case in.Scopes != nil && in.Scope != "":
+		mcpRefusal(w, http.StatusBadRequest, "invalid_scope")
+		return
+	case in.Scopes != nil:
+		grant, err = parseScopeList(*in.Scopes)
+		if err != nil || len(grant) == 0 {
+			mcpRefusal(w, http.StatusBadRequest, "invalid_scope")
+			return
+		}
+		if !grantableTo(credMachine).covers(grant) {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "a machine token cannot hold these scopes", "code": "scope_not_allowed",
+				"scopes": grantBeyond(grant, grantableTo(credMachine))})
+			return
+		}
+		err = s.st.CreateMachineToken(token, name, grant, exp)
+	default:
+		if _, notificationScope := notificationServiceScope(in.Scope); notificationScope {
+			err = s.st.CreateToken(token, name, in.Scope, exp)
+			break
+		}
+		var ok bool
+		if in.Scope == "" {
+			in.Scope = "all"
+		}
+		if grant, ok = legacyTokenScope(in.Scope); !ok {
+			jsonError(w, http.StatusBadRequest, "invalid token scope")
+			return
+		}
+		err = s.st.CreateMachineToken(token, name, grant, exp)
+	}
+	if err != nil {
 		jsonError(w, http.StatusInternalServerError, "could not create token")
 		return
 	}
 	// The NAME, scope and expiry — never the token. A credential in an audit row is a
 	// credential in every backup of it, and the row exists to say one was minted, not to
 	// be a second place to find it.
-	s.recordChange(r, user, AuditTokenCreate, "token", strings.TrimSpace(in.Name),
-		map[string]any{"scope": in.Scope, "expires": exp})
+	granted := []string{}
+	if grant != nil {
+		granted = grant.List()
+	}
+	s.recordChange(r, user, AuditTokenCreate, "token", name,
+		map[string]any{"scope": in.Scope, "scopes": strings.Join(granted, " "), "expires": exp})
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{"ok": true, "token": token})
+	writeJSON(w, map[string]any{"ok": true, "token": token, "scopes": granted})
 }
 
 func (s *Server) apiTokenDelete(w http.ResponseWriter, r *http.Request, user string) {

@@ -47,7 +47,36 @@ func mcpTokenJSON(t AccountToken, pol mcpPolicy, now time.Time) map[string]any {
 		"created_at": t.CreatedAt, "expires_at": t.ExpiresAt, "effective_expires_at": t.EffectiveExpiry(maxDays),
 		"never_expires": isNeverExpires(t.ExpiresAt), "last_used_at": t.LastUsedAt, "last_used_ip": t.LastUsedIP,
 		"revoked_at": t.RevokedAt, "revoked_by": t.RevokedBy,
+		"scopes": storedScopeList(t.Scopes),
 	}
+}
+
+// storedScopeList is a credential's stored grant as the API shows it: the canonical list, or null when the
+// credential names none (no narrowing: everything its account and unit allow).
+func storedScopeList(stored string) any {
+	if stored == "" {
+		return nil
+	}
+	g, err := parseScopes(stored)
+	if err != nil {
+		return []string{}
+	}
+	return g.List()
+}
+
+// mcpTokenView is mcpTokenJSON plus effective_scopes: what the credential may do right now, which is its
+// grant narrowed by its unit's level and its account's role. It reads the role, so it is for one account's
+// own listing, not for a page of everyone's.
+func (s *Server) mcpTokenView(t AccountToken, pol mcpPolicy, now time.Time) map[string]any {
+	m := mcpTokenJSON(t, pol, now)
+	eff := []string{}
+	if m["status"] == "active" {
+		p := s.newPrincipal(&principal{kind: credAccount, user: t.Username, tokenID: t.ID,
+			grant: accountGrant(t.Scopes, minMCPLevel(t.Level, pol.Access))})
+		eff = p.effective()
+	}
+	m["effective_scopes"] = eff
+	return m
 }
 
 func mcpPolicyJSON(p mcpPolicy) map[string]any {
@@ -74,7 +103,7 @@ func (s *Server) apiMCPTokenList(w http.ResponseWriter, _ *http.Request, user st
 	now := time.Now()
 	out := make([]map[string]any, 0, len(toks))
 	for _, t := range toks {
-		out = append(out, mcpTokenJSON(t, pol, now))
+		out = append(out, s.mcpTokenView(t, pol, now))
 	}
 	writeJSON(w, map[string]any{"enabled": s.mcpEnabled(), "public_url": s.publicBaseURL(), "policy": mcpPolicyJSON(pol), "tokens": out})
 }
@@ -82,7 +111,10 @@ func (s *Server) apiMCPTokenList(w http.ResponseWriter, _ *http.Request, user st
 type mcpTokenInput struct {
 	Name  string `json:"name"`
 	Level string `json:"level"`
-	Days  *int   `json:"days"`
+	// Scopes is the grant the token is created with, resource:level each (ADR 0054). Left out, the token
+	// names no grant and holds whatever its account, role and unit allow.
+	Scopes *[]string `json:"scopes"`
+	Days   *int      `json:"days"`
 	// Never asks for a permanent credential; only an OU with no lifetime limit allows it.
 	Never bool `json:"never"`
 }
@@ -107,12 +139,27 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 		mcpRefusal(w, http.StatusBadRequest, "mcp_token_name")
 		return
 	}
+	var grant scopeGrant
+	if in.Scopes != nil {
+		var err error
+		if grant, err = parseScopeList(*in.Scopes); err != nil || len(grant) == 0 {
+			mcpRefusal(w, http.StatusBadRequest, "invalid_scope")
+			return
+		}
+	}
 	level := in.Level
 	if level == "" {
 		level = mcpLevelRead
+		if grant.hasWrite() {
+			level = mcpLevelAccount // a grant that writes is an account-level credential
+		}
 	}
 	if level != mcpLevelRead && level != mcpLevelAccount {
 		mcpRefusal(w, http.StatusBadRequest, "mcp_level_value")
+		return
+	}
+	if level == mcpLevelRead && grant.hasWrite() {
+		mcpRefusal(w, http.StatusBadRequest, "scope_over_level")
 		return
 	}
 	pol, err := s.mcpPolicyFor(user)
@@ -159,6 +206,14 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 			return
 		}
 	}
+	// A scope the account cannot use now is refused, not stored: a grant wider than the account would be a
+	// promise the credential could never keep, and would start to hold the moment the account gained it.
+	if grant != nil {
+		if over := s.scopesAccountLacks(user, grant, pol); len(over) > 0 {
+			writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "scope_not_allowed", "code": "scope_not_allowed", "scopes": over})
+			return
+		}
+	}
 	now := time.Now()
 	raw, hash, prefix, err := newMCPToken()
 	if err != nil {
@@ -171,6 +226,9 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 	}
 	tok := AccountToken{Username: user, Name: name, Kind: mcpKindPersonal, Prefix: prefix, Level: level,
 		CreatedAt: mcpInstant(now), ExpiresAt: expiresAt}
+	if grant != nil {
+		tok.Scopes = grant.String()
+	}
 	id, err := s.st.CreateAccountTokenCapped(tok, hash, now, mcpLiveTokensMax, pol.MaxDays, pol.Methods)
 	if errors.Is(err, errMCPTokenCap) {
 		mcpRefusal(w, http.StatusConflict, "mcp_too_many_tokens")
@@ -188,9 +246,9 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 		auditDays = "never" // a permanent credential is recorded as such, not as a number of days
 	}
 	s.recordChange(r, user, AuditMCPTokenCreate, "mcp_token", itoa64(id),
-		map[string]any{"name": name, "kind": tok.Kind, "level": level, "days": auditDays, "expires_at": tok.ExpiresAt})
+		map[string]any{"name": name, "kind": tok.Kind, "level": level, "days": auditDays, "expires_at": tok.ExpiresAt, "scopes": tok.Scopes})
 	w.Header().Set("Cache-Control", "no-store")
-	body := mcpTokenJSON(tok, pol, now)
+	body := s.mcpTokenView(tok, pol, now)
 	body["token"] = raw // shown once; every later read shows the prefix
 	writeJSON(w, map[string]any{"ok": true, "token": raw, "item": body})
 }
