@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Button, Card, Empty, Input, Pagination, Space, Tag, Typography } from 'antd'
+import { Button, Card, Empty, Input, Pagination, Space, Tag, Tooltip, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
 import Markdown from '../../components/Markdown'
 import { usePrefs } from '../../prefs'
+import { scopeWords } from '../../lib/scopes'
 import { specToEndpoints, type ApiEndpoint, type ApiParam, type ApiError } from './openapiDoc'
 import CardTable, { NoMatches } from '../../components/CardTable'
 import { LoadingPlaceholder } from '../../components/LoadGate'
@@ -28,7 +29,11 @@ function EndpointCard({ e }: { e: ApiEndpoint }) {
           <Typography.Text code copyable={{ text: e.path }} style={{ fontSize: 14 }}>
             {e.path}
           </Typography.Text>
-          <Tag>{t(`scope.${e.scope}`, { defaultValue: e.scope })}</Tag>
+          {e.scope && (
+            <Tooltip title={t('apidoc.scopeNeeded', { scope: scopeWords(t, e.scope) })}>
+              <Tag style={{ margin: 0 }}>{e.scope === 'public' ? scopeWords(t, e.scope) : <span style={{ fontFamily: 'monospace' }}>{e.scope}</span>}</Tag>
+            </Tooltip>
+          )}
         </Space>
         <Typography.Text type="secondary">{e.summary}</Typography.Text>
 
@@ -123,7 +128,7 @@ export default function ApiDocPage() {
   if (failed) return <Space orientation="vertical"><Typography.Text type="danger">{t('apidoc.loadFailed')}</Typography.Text><Button onClick={() => setRetry((v) => v + 1)}>{t('common.retry')}</Button></Space>
   if (!doc) return <LoadingPlaceholder minHeight="40vh" />
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
-  const endpoints = doc.endpoints.filter((e) => terms.every((term) => `${e.method} ${e.path} ${e.summary} ${e.scope}`.toLocaleLowerCase().includes(term)))
+  const endpoints = doc.endpoints.filter((e) => terms.every((term) => `${e.method} ${e.path} ${e.summary} ${e.scope} ${scopeWords(t, e.scope)}`.toLocaleLowerCase().includes(term)))
   const currentPage = Math.min(page, Math.max(1, Math.ceil(endpoints.length / 10)))
 
   return (
