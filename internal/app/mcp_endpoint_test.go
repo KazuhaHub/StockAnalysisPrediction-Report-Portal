@@ -409,7 +409,7 @@ func TestMCPOUPolicyLifecycle(t *testing.T) {
 		levels := map[string]string{}
 		for _, it := range list {
 			m := it.(map[string]any)
-			levels[m["level"].(string)] = m["effective_level"].(string)
+			levels[m["level"].(string)] = effLevel(m, "mcp").(string)
 		}
 		if levels["read"] != "read" || levels["account"] != "account" {
 			t.Fatalf("effective levels = %v", levels)

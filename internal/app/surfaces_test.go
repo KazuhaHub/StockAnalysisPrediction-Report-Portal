@@ -56,6 +56,7 @@ func (e *mcpEnv) setAPISwitch(on bool) {
 func TestSurfaceSwitchMatrix(t *testing.T) {
 	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
 		e.seedReport("600519", "Matrix report", "", "body")
+		e.setUnitAPI("account") // a token for the API is only made where the unit allows it
 		tokens := map[string]string{
 			"mcp":  e.mintFor("alice", "read", 5, "mcp"),
 			"api":  e.mintFor("alice", "read", 5, "api"),
@@ -143,15 +144,16 @@ func TestSurfaceSwitchMatrix(t *testing.T) {
 // level alone.
 func TestAPILevelCapsAnAccountTokenOnlyOnTheAPI(t *testing.T) {
 	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		e.setUnitAPI("account")
 		tok := e.mintFor("alice", "account", 5, "mcp", "api")
 		e.setUnitAPI("read")
 		if w := e.bearer(tok, "POST", "/api/v1/reports", modelIngestBody); w.Code != 403 {
 			t.Fatalf("a read API level must refuse a write on /api/v1: %d %s", w.Code, w.Body.String())
 		}
 		list := decodeMap(t, e.do("alice", "GET", "/api/me/mcp/tokens", ""))["tokens"].([]any)
-		levels := list[0].(map[string]any)["effective_levels"].(map[string]any)
-		if levels["api"] != "read" || levels["mcp"] != "account" {
-			t.Fatalf("effective levels = %v, want api read and mcp account", levels)
+		row := list[0].(map[string]any)
+		if effLevel(row, "api") != "read" || effLevel(row, "mcp") != "account" {
+			t.Fatalf("effective = %v, want api read and mcp account", row["effective"])
 		}
 	})
 }
@@ -405,6 +407,7 @@ func TestMeReportsAPIAvailableAndMCPAvailableIndependently(t *testing.T) {
 				t.Errorf("%s: api_available=%v mcp_available=%v, want %v %v", when, api, mcp, wantAPI, wantMCP)
 			}
 		}
+		e.setUnitAPI("account")
 		check("both on", true, true)
 		e.setAPISwitch(false)
 		check("API switch off", false, true)

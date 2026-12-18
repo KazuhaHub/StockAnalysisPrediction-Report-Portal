@@ -91,14 +91,17 @@ func setMCPPassword(t *testing.T, s *Server, name string) {
 	mustExec(t, s.st, `UPDATE users SET password_hash=? WHERE username=?`, string(h), name)
 }
 
-// setUnit writes the test unit's own policy (nil is NULL, inherit): the MCP level and, the same, the API
-// level, so a test of behaviour the two surfaces share needs no second call. setUnitAPI and setOUAPI
-// then give the API a level of its own.
-func (e *mcpEnv) setUnit(access, maxDays any) { e.setOU(e.ou, access, maxDays) }
+// setUnit writes the test unit's own MCP level and token lifetime (nil is NULL, inherit). The API level is
+// left alone, so a test never opens /api/v1 by accident; a test that needs it passes the level as the
+// optional last argument, or calls setUnitAPI.
+func (e *mcpEnv) setUnit(access, maxDays any, api ...any) { e.setOU(e.ou, access, maxDays, api...) }
 
-func (e *mcpEnv) setOU(ou int64, access, maxDays any) {
+func (e *mcpEnv) setOU(ou int64, access, maxDays any, api ...any) {
 	e.t.Helper()
-	mustExec(e.t, e.s.st, `UPDATE user_groups SET mcp_access=?,api_access=?,mcp_token_max_days=? WHERE id=?`, access, access, maxDays, ou)
+	mustExec(e.t, e.s.st, `UPDATE user_groups SET mcp_access=?,mcp_token_max_days=? WHERE id=?`, access, maxDays, ou)
+	if len(api) > 0 {
+		mustExec(e.t, e.s.st, `UPDATE user_groups SET api_access=? WHERE id=?`, api[0], ou)
+	}
 }
 
 // setUnitAPI writes only the test unit's API level (nil is NULL, inherit).
@@ -175,9 +178,16 @@ func wantCode(t *testing.T, w *httptest.ResponseRecorder, status int, code strin
 }
 
 // mint creates a personal token for user through the account API and returns its raw value. It is made for
-// both surfaces, so a test of what a credential may do reaches it on /mcp and on /api/v1 alike; mintFor
-// names the surfaces.
+// MCP only, as a token that names no surface is; mintAPI makes one for both surfaces, which needs the unit's
+// API level to be open, and mintFor names the surfaces.
 func (e *mcpEnv) mint(user, level string, days int) string {
+	e.t.Helper()
+	return e.mintFor(user, level, days)
+}
+
+// mintAPI is mint for both surfaces, so a test of what a credential may do reaches it on /mcp and on /api/v1
+// alike.
+func (e *mcpEnv) mintAPI(user, level string, days int) string {
 	e.t.Helper()
 	return e.mintFor(user, level, days, "mcp", "api")
 }

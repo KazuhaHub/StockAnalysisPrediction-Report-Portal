@@ -194,7 +194,7 @@ func TestMachineTokenOnMCPListsOnlyTheToolsItsGrantCovers(t *testing.T) {
 			t.Fatalf("a grant with no read tool sees %v", got)
 		}
 		// Reads are organization-wide, as on /api/v1, and the unit's level does not apply to a machine token.
-		e.setUnit("off", 30)
+		e.setUnit("off", 30, "off")
 		id := e.seedReport("600519", "Everything", "", "body")
 		var found mcpSearchOut
 		e.callOK(read, "search_reports", map[string]any{"symbol": "600519"}, &found)
@@ -216,8 +216,8 @@ func TestAccountTokenOnV1SeesWhatTheAccountSees(t *testing.T) {
 		st := e.s.st
 		sym := fmt.Sprintf("6%05d", time.Now().UnixNano()%100000)
 		ouA, ouB := seedOU(t, st, 0, nil), seedOU(t, st, 0, nil)
-		e.setOU(ouA, mcpLevelRead, 30)
-		e.setOU(ouB, mcpLevelRead, 30)
+		e.setOU(ouA, mcpLevelRead, 30, mcpLevelRead)
+		e.setOU(ouB, mcpLevelRead, 30, mcpLevelRead)
 		e.addReader("carol", ouA)
 		mustExec(t, st, `UPDATE users SET restricted=1 WHERE username='carol'`)
 		version := fmt.Sprintf("ext%d", time.Now().UnixNano()%1000000)
@@ -228,7 +228,7 @@ func TestAccountTokenOnV1SeesWhatTheAccountSees(t *testing.T) {
 			t.Fatal(err)
 		}
 		hidden := e.seedReport(sym, "External edition "+sym, version, "external body")
-		carol := e.mint("carol", "read", 5)
+		carol := e.mintAPI("carol", "read", 5)
 		machine := e.machineToken("reports:read")
 		count := func(tok string) int {
 			t.Helper()
@@ -269,7 +269,7 @@ func TestAccountTokenOnV1SeesWhatTheAccountSees(t *testing.T) {
 // its grant.
 func TestUnitAtReadLevelRefusesWriteScopesOnBothSurfaces(t *testing.T) {
 	forMCPRunEnvs(t, func(t *testing.T, e *mcpEnv) {
-		_, target := e.runner()
+		_, target := e.apiRunner()
 		wide := e.mustMintScoped("alice", "reports:read", "runs:read", "runs:write", "schedules:read", "schedules:write")
 		start := fmt.Sprintf(`{"target_id":%d,"rows":[{"code":"600519"}]}`, target)
 		if w := e.bearer(wide, "POST", "/api/v1/runs", start); w.Code != 201 {
@@ -278,7 +278,7 @@ func TestUnitAtReadLevelRefusesWriteScopesOnBothSurfaces(t *testing.T) {
 		if !slices.Contains(e.toolNames(wide), "start_run") {
 			t.Fatal("start_run missing while the unit allows it")
 		}
-		e.setUnit(mcpLevelRead, 30)
+		e.setUnit(mcpLevelRead, 30, mcpLevelRead)
 		wantV1Error(t, e.bearer(wide, "POST", "/api/v1/runs", start), 403, "insufficient_scope")
 		wantV1Error(t, e.bearer(wide, "POST", "/api/v1/schedules", `{}`), 403, "insufficient_scope")
 		wantV1Error(t, e.bearer(wide, "POST", "/api/v1/runs/1/cancel", ""), 403, "insufficient_scope")
@@ -306,7 +306,7 @@ func TestUnitAtReadLevelRefusesWriteScopesOnBothSurfaces(t *testing.T) {
 // account can.
 func TestPersonalTokenGrantedReadsOnlyCannotStartARun(t *testing.T) {
 	forMCPRunEnvs(t, func(t *testing.T, e *mcpEnv) {
-		full, target := e.runner()
+		full, target := e.apiRunner()
 		narrow := e.mustMintScoped("alice", "reports:read")
 		body := fmt.Sprintf(`{"target_id":%d,"rows":[{"code":"600519"}]}`, target)
 		if w := e.bearer(full, "POST", "/api/v1/runs", body); w.Code != 201 {
@@ -368,7 +368,7 @@ func TestAppManifestAliasesKeepTheirAnswers(t *testing.T) {
 // 9. POST /api/v1/runs records via = api; the same run started over MCP records mcp.
 func TestRunsStartedOverTheAPIRecordApi(t *testing.T) {
 	forMCPRunEnvs(t, func(t *testing.T, e *mcpEnv) {
-		tok, target := e.runner()
+		tok, target := e.apiRunner()
 		w := e.bearer(tok, "POST", "/api/v1/runs", fmt.Sprintf(`{"target_id":%d,"rows":[{"code":"600519"}]}`, target))
 		if w.Code != 201 {
 			t.Fatalf("start over the API: %d %s", w.Code, w.Body.String())
@@ -426,7 +426,7 @@ func TestRunsStartedOverTheAPIRecordApi(t *testing.T) {
 // Machine tokens cannot start runs: the scope is not theirs to hold, and a cookie session is not offered it.
 func TestMachineTokensAndCookiesAreRefusedRuns(t *testing.T) {
 	forMCPRunEnvs(t, func(t *testing.T, e *mcpEnv) {
-		_, target := e.runner()
+		_, target := e.apiRunner()
 		body := fmt.Sprintf(`{"target_id":%d,"rows":[{"code":"600519"}]}`, target)
 		machine := e.machineToken(grantableTo(credMachine).List()...)
 		wantV1Error(t, e.bearer(machine, "POST", "/api/v1/runs", body), 403, "insufficient_scope")
@@ -442,7 +442,7 @@ func TestMachineTokensAndCookiesAreRefusedRuns(t *testing.T) {
 // The schedule endpoints call the schedule tools' functions.
 func TestScheduleEndpointsRunTheToolFunctions(t *testing.T) {
 	forMCPScheduleEnvs(t, func(t *testing.T, e *mcpEnv) {
-		tok, target := e.runner()
+		tok, target := e.apiRunner()
 		create := fmt.Sprintf(`{"name":"daily","target_id":%d,"rows":[{"code":"600519"}],"freq":"daily","at_time":"09:30"}`, target)
 		w := e.bearer(tok, "POST", "/api/v1/schedules", create)
 		if w.Code != 201 {
@@ -562,6 +562,28 @@ func TestTokenGrantsBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	if !ok || mt.Grant.String() != "predictions:read reports:read tracking:read" {
 		t.Fatalf("restored query token = %+v", mt)
 	}
+	// A restored database opens nothing new: the Default OU has no API level of its own, so an account in it
+	// reads off, and an account token with no stored surfaces is for MCP only and is refused on /api/v1.
+	dst.EnsureDefaultGroup()
+	probe := &Server{st: dst}
+	mustAddUser(t, probe, "restored", false)
+	pol, err := probe.mcpPolicyFor("restored")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pol.APIAccess != mcpLevelOff {
+		t.Fatalf("the Default OU's effective api_access after a restore = %q, want off", pol.APIAccess)
+	}
+	e := newMCPEnvOn(t, dst)
+	e.setUnit(mcpLevelAccount, 30, mcpLevelAccount)
+	tok := e.mintFor("alice", "read", 5)
+	mustExec(t, dst, `UPDATE account_tokens SET surfaces=NULL WHERE token_hash=?`, tokenDigest(tok))
+	if status, code := e.apiStatus(tok); status != 403 || code != "surface_not_allowed" {
+		t.Fatalf("a restored NULL-surfaces token on /api/v1: %d %q", status, code)
+	}
+	if status, _ := e.mcpStatus(tok); status != 200 {
+		t.Fatalf("a restored NULL-surfaces token must still work on /mcp: %d", status)
+	}
 }
 
 func TestPostgresTokenGrantsStepMapsLegacyScopes(t *testing.T) {
@@ -586,6 +608,7 @@ func TestPostgresTokenGrantsStepMapsLegacyScopes(t *testing.T) {
 // scope its account lacks.
 func TestGrantsAreRefusedBeyondWhatTheCredentialMayHold(t *testing.T) {
 	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		e.setUnitAPI(mcpLevelAccount) // these tests are about /api/v1
 		post := func(body string) *httptest.ResponseRecorder { return e.do("admin", "POST", "/api/admin/tokens", body) }
 		for _, bad := range []string{"runs:write", "runs:read", "schedules:write", "notifications:write", "extensions:read"} {
 			w := post(fmt.Sprintf(`{"name":"m","scopes":["reports:read","%s"]}`, bad))
@@ -649,19 +672,19 @@ func TestGrantsAreRefusedBeyondWhatTheCredentialMayHold(t *testing.T) {
 		raw := e.mustMintScoped("alice", "runs:write", "reports:read")
 		list2 := decodeMap(t, e.do("alice", "GET", "/api/me/mcp/tokens", ""))["tokens"].([]any)
 		row := list2[0].(map[string]any)
-		if fmt.Sprint(row["scopes"]) != "[reports:read runs:write]" || fmt.Sprint(row["effective_scopes"]) != "[reports:read runs:write]" || row["level"] != "account" {
+		if fmt.Sprint(row["scopes"]) != "[reports:read runs:write]" || fmt.Sprint(effScopes(row, "mcp")) != "[reports:read runs:write]" || row["level"] != "account" {
 			t.Fatalf("listed personal token: %v", row)
 		}
 		if raw == "" {
 			t.Fatal("no token")
 		}
-		e.setUnit(mcpLevelRead, 30)
+		e.setUnit(mcpLevelRead, 30, mcpLevelRead)
 		_, w2 := e.mintScoped("alice", "runs:write")
 		if w2.Code != 403 {
 			t.Fatalf("a read-level unit saved a write scope: %d", w2.Code)
 		}
 		// A token that names no grant stays a grant of nothing narrower: today's behaviour.
-		if raw := e.mint("alice", "read", 5); e.tokenOf(raw).Scopes != "" {
+		if raw := e.mintAPI("alice", "read", 5); e.tokenOf(raw).Scopes != "" {
 			t.Fatal("a token made without scopes stored one")
 		}
 	})
@@ -695,12 +718,12 @@ func TestScopesEndpointDescribesTheRegistryAndTheAccount(t *testing.T) {
 				t.Errorf("an operator cannot grant %s: %v", want, acct["grantable"])
 			}
 		}
-		e.setUnit(mcpLevelRead, 30)
+		e.setUnit(mcpLevelRead, 30, mcpLevelRead)
 		acct = decodeMap(t, e.do("alice", "GET", "/api/scopes", ""))["account"].(map[string]any)
 		if slices.Contains(toStrings(acct["grantable"]), "runs:write") || acct["level"] != "read" {
 			t.Fatalf("a read-level unit's account = %v", acct)
 		}
-		e.setUnit("off", 30)
+		e.setUnit("off", 30, "off")
 		if g := decodeMap(t, e.do("alice", "GET", "/api/scopes", ""))["account"].(map[string]any)["grantable"]; len(toStrings(g)) != 0 {
 			t.Fatalf("a unit that is off grants %v", g)
 		}
@@ -825,6 +848,7 @@ func TestOAuthWithoutScopesKeepsTheLevelFlow(t *testing.T) {
 // everything else, or the scope's resource at a lower level, is.
 func TestEveryV1RouteEnforcesItsDeclaredScope(t *testing.T) {
 	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		e.setUnitAPI(mcpLevelAccount) // these tests are about /api/v1
 		e.setRole("alice", "operator")
 		machineAll, accountAll := grantableTo(credMachine), grantableTo(credAccount)
 		var checked int

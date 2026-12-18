@@ -246,12 +246,6 @@ func (s *Server) accountAuth(r *http.Request, raw, surface string) (*accountSess
 	if !s.surfaceEnabled(surface) {
 		return nil, &accountFail{status: http.StatusForbidden, code: surfaceOffCode(surface), errParam: "insufficient_scope", msg: surfaceTitle(surface) + " access is switched off", challenge: true}
 	}
-	// A credential is used on the surfaces it was created for. The refusal has the shape of an off level and
-	// its own code, so a client can tell a token made for the other surface from a switch that is off.
-	if !tok.Carries(surface) {
-		return nil, &accountFail{status: http.StatusForbidden, code: "surface_not_allowed", errParam: "insufficient_scope",
-			msg: "this access token was not created for " + surfaceTitle(surface), challenge: true}
-	}
 	// The credential's own ceiling, after the credential is known to be a live one: a flood of unknown tokens
 	// is the per-source ceiling's business, and this one is for a credential that is working too hard.
 	limit := s.mcpRatePerMin
@@ -287,6 +281,14 @@ func (s *Server) accountAuth(r *http.Request, raw, surface string) (*accountSess
 	// nothing about why: they still exist and work again when the method is switched back on.
 	if !pol.allows(tok.Kind) {
 		return nil, invalid
+	}
+	// A credential is used on the surfaces it was created for. This comes after the rate limit and every account
+	// check, so a call on the wrong surface never tells whether the credential is otherwise good, and it still
+	// counts against the credential's own ceiling. The refusal has its own code, so a client can tell a token
+	// made for the other surface from a switch that is off.
+	if !tok.Carries(surface) {
+		return nil, &accountFail{status: http.StatusForbidden, code: "surface_not_allowed", errParam: "insufficient_scope",
+			msg: "this access token was not created for " + surfaceTitle(surface), challenge: true}
 	}
 	level := minMCPLevel(tok.Level, pol.accessFor(surface))
 	if mcpLevelRank(level) == 0 {

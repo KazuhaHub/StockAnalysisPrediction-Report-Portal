@@ -256,8 +256,8 @@ func TestSuspendedCredentialsAreListedWithAStatusAndDoNotCount(t *testing.T) {
 			for _, x := range decodeMap(t, w)["tokens"].([]any) {
 				m := x.(map[string]any)
 				out[m["kind"].(string)] = m["status"].(string)
-				if m["status"] == "suspended" && m["effective_level"] != "" {
-					t.Errorf("a suspended credential reports effective level %v", m["effective_level"])
+				if m["status"] == "suspended" && len(m["effective"].(map[string]any)) != 0 {
+					t.Errorf("a suspended credential reports an effective grant %v", m["effective"])
 				}
 			}
 			return out

@@ -108,9 +108,10 @@ func TestOAuthRefreshReportsTheEffectiveScopes(t *testing.T) {
 // id is never mistaken for an account token's.
 func TestReportReadAuditNamesTheKindOfCredentialID(t *testing.T) {
 	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		e.setUnitAPI(mcpLevelAccount) // these tests are about /api/v1
 		sym := "600519"
 		id := e.seedReport(sym, "audited "+randToken(), "", "body")
-		account, machine := e.mint("alice", "read", 5), e.machineToken("reports:read")
+		account, machine := e.mintAPI("alice", "read", 5), e.machineToken("reports:read")
 		path := fmt.Sprintf("/api/v1/reports/%d", id)
 		for _, tok := range []string{account, machine} {
 			if w := e.bearer(tok, "GET", path, ""); w.Code != http.StatusOK {

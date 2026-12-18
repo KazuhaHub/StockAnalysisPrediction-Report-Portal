@@ -227,7 +227,7 @@ func TestMCPAdminSeesCredentialsButNeverValuesAndRevocationNamesTheAdmin(t *test
 				used = m
 			}
 		}
-		if used["last_used_at"] == "" || used["last_used_ip"] == "" || used["effective_level"] != "account" {
+		if used["last_used_at"] == "" || used["last_used_ip"] == "" || effLevel(used, "mcp") != "account" {
 			t.Fatalf("the account page lacks last use / effective level: %v", used)
 		}
 		// The portal-wide list is the same: no values.

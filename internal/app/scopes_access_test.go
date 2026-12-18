@@ -12,6 +12,7 @@ import (
 // keeps reading everything.
 func TestAccountTokenOnV1IsRefusedWhereTheAPIIsOffAndHidesInternalReports(t *testing.T) {
 	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
+		e.setUnitAPI(mcpLevelAccount) // these tests are about /api/v1
 		st := e.s.st
 		sym := fmt.Sprintf("6%05d", time.Now().UnixNano()%100000)
 		visible := e.seedReport(sym, "Visible "+sym, "", "body")
@@ -28,7 +29,7 @@ func TestAccountTokenOnV1IsRefusedWhereTheAPIIsOffAndHidesInternalReports(t *tes
 		machine := e.machineToken("reports:read")
 
 		t.Run("internal reports are hidden from an account token", func(t *testing.T) {
-			tok := e.mint("alice", "read", 5)
+			tok := e.mintAPI("alice", "read", 5)
 			if got := count(tok); got != 1 {
 				t.Fatalf("an account token finds %d reports, want only the visible one", got)
 			}
@@ -45,18 +46,18 @@ func TestAccountTokenOnV1IsRefusedWhereTheAPIIsOffAndHidesInternalReports(t *tes
 			}
 		})
 		t.Run("revoked", func(t *testing.T) {
-			tok := e.mint("alice", "read", 5)
+			tok := e.mintAPI("alice", "read", 5)
 			id := e.tokenOf(tok).ID
 			wantCode(t, e.do("alice", "DELETE", fmt.Sprintf("/api/me/mcp/tokens/%d", id), ""), 200, "")
 			wantV1Error(t, e.bearer(tok, "GET", search, ""), 401, "unauthorized")
 		})
 		t.Run("expired", func(t *testing.T) {
-			tok := e.mint("alice", "read", 5)
+			tok := e.mintAPI("alice", "read", 5)
 			mustExec(t, st, `UPDATE account_tokens SET expires_at=? WHERE token_hash=?`, mcpInstant(time.Now().Add(-time.Second)), tokenDigest(tok))
 			wantV1Error(t, e.bearer(tok, "GET", search, ""), 401, "unauthorized")
 		})
 		t.Run("held at the enrolment wall", func(t *testing.T) {
-			tok := e.mint("alice", "read", 5)
+			tok := e.mintAPI("alice", "read", 5)
 			if err := st.SetGroupRequire2FA(e.ou, true); err != nil {
 				t.Fatal(err)
 			}
@@ -70,7 +71,7 @@ func TestAccountTokenOnV1IsRefusedWhereTheAPIIsOffAndHidesInternalReports(t *tes
 			}
 		})
 		t.Run("sign-in method switched off", func(t *testing.T) {
-			tok := e.mint("alice", "read", 5)
+			tok := e.mintAPI("alice", "read", 5)
 			e.setMethods("oauth")
 			t.Cleanup(func() { e.setMethods("both") })
 			wantV1Error(t, e.bearer(tok, "GET", search, ""), 401, "unauthorized")
@@ -80,7 +81,7 @@ func TestAccountTokenOnV1IsRefusedWhereTheAPIIsOffAndHidesInternalReports(t *tes
 			}
 		})
 		t.Run("API switch off", func(t *testing.T) {
-			tok := e.mint("alice", "read", 5)
+			tok := e.mintAPI("alice", "read", 5)
 			if err := st.SetSetting(setAPIEnabled, "false"); err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +99,7 @@ func TestAccountTokenOnV1IsRefusedWhereTheAPIIsOffAndHidesInternalReports(t *tes
 			}
 		})
 		t.Run("MCP switch off leaves the API alone", func(t *testing.T) {
-			tok := e.mint("alice", "read", 5)
+			tok := e.mintAPI("alice", "read", 5)
 			if err := st.SetSetting(setMCPEnabled, "false"); err != nil {
 				t.Fatal(err)
 			}

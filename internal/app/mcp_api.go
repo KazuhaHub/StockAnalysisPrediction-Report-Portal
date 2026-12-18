@@ -31,29 +31,23 @@ func mcpRefusal(w http.ResponseWriter, status int, code string) {
 	writeJSONStatus(w, status, map[string]any{"error": code, "code": code})
 }
 
-// mcpTokenJSON is one credential as a response shows it: never the value, never the hash. effective is the
-// highest level it acts at right now on any surface it carries (the lower of its own and its OU's for that
-// surface), and is empty once it has ended or is suspended (its unit has switched its sign-in method off).
-// effective_levels is the same per surface.
+// mcpTokenJSON is one credential as a response shows it: never the value, never the hash. effective is what it
+// acts at right now, per surface it carries: {mcp: {level}, api: {level}}, each the lower of its own level and
+// its OU's for that surface. It is empty once the credential has ended or is suspended (its unit has switched
+// its sign-in method off). Nothing is folded across surfaces: a level on one surface says nothing of the other.
 func mcpTokenJSON(t AccountToken, pol mcpPolicy, now time.Time) map[string]any {
 	status := t.StatusFor(now, pol)
 	maxDays := pol.MaxDays
-	effective := ""
-	levels := map[string]string{}
+	effective := map[string]map[string]any{}
 	if status == "active" {
-		effective = mcpLevelOff
 		for _, sf := range surfacesOfToken(t.Kind, t.Surfaces).List() {
-			lv := minMCPLevel(t.Level, pol.accessFor(sf))
-			levels[sf] = lv
-			if mcpLevelRank(lv) > mcpLevelRank(effective) {
-				effective = lv
-			}
+			effective[sf] = map[string]any{"level": minMCPLevel(t.Level, pol.accessFor(sf))}
 		}
 	}
 	return map[string]any{
-		"surfaces": surfacesOfToken(t.Kind, t.Surfaces).List(), "effective_levels": levels,
+		"surfaces": surfacesOfToken(t.Kind, t.Surfaces).List(), "effective": effective,
 		"id": t.ID, "username": t.Username, "name": t.Name, "kind": t.Kind, "prefix": t.Prefix, "level": t.Level,
-		"effective_level": effective, "client_id": t.ClientID, "status": status,
+		"client_id": t.ClientID, "status": status,
 		"created_at": t.CreatedAt, "expires_at": t.ExpiresAt, "effective_expires_at": t.EffectiveExpiry(maxDays),
 		"never_expires": isNeverExpires(t.ExpiresAt), "last_used_at": t.LastUsedAt, "last_used_ip": t.LastUsedIP,
 		"revoked_at": t.RevokedAt, "revoked_by": t.RevokedBy,
@@ -74,26 +68,23 @@ func storedScopeList(stored string) any {
 	return g.List()
 }
 
-// mcpTokenView is mcpTokenJSON plus effective_scopes: what the credential may do right now, which is its
-// grant narrowed by its unit's level and its account's role. It reads the role, so it is for one account's
-// own listing, not for a page of everyone's.
+// mcpTokenView is mcpTokenJSON plus the scopes in effect on each surface: what the credential may do right now
+// there, which is its grant narrowed by its unit's level for that surface and its account's role. It reads the
+// role, so it is for one account's own listing, not for a page of everyone's.
 func (s *Server) mcpTokenView(t AccountToken, pol mcpPolicy, now time.Time) map[string]any {
 	m := mcpTokenJSON(t, pol, now)
-	held := scopeGrant{}
-	if m["status"] == "active" {
-		// What it may do somewhere: the union over the surfaces it carries, each under that surface's level.
-		for _, sf := range surfacesOfToken(t.Kind, t.Surfaces).List() {
-			level := minMCPLevel(t.Level, pol.accessFor(sf))
-			if mcpLevelRank(level) == 0 {
-				continue
-			}
+	effective, _ := m["effective"].(map[string]map[string]any)
+	for sf, e := range effective {
+		held := scopeGrant{}
+		if level, _ := e["level"].(string); mcpLevelRank(level) > 0 {
 			p := s.newPrincipal(&principal{kind: credAccount, user: t.Username, tokenID: t.ID, grant: accountGrant(t.Scopes, level)})
 			for _, sc := range p.effective() {
 				held.add(sc)
 			}
 		}
+		e["scopes"] = held.List()
+		effective[sf] = e
 	}
-	m["effective_scopes"] = held.List()
 	return m
 }
 
@@ -200,7 +191,9 @@ func (s *Server) apiMCPTokenCreate(w http.ResponseWriter, r *http.Request, user 
 	// unit's level on each surface is a ceiling on the token's own level and on its grant.
 	ceiling := mcpLevelAccount
 	for _, sf := range surfaces.List() {
-		if mcpLevelRank(pol.accessFor(sf)) == 0 {
+		// The portal switch of each surface first: a credential for a surface that is switched off could
+		// not be used, and would start to work the moment the switch came back on.
+		if !s.surfaceEnabled(sf) || mcpLevelRank(pol.accessFor(sf)) == 0 {
 			mcpRefusal(w, http.StatusForbidden, surfaceOffCode(sf))
 			return
 		}

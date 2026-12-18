@@ -10,6 +10,7 @@ import (
 // what the backend will give and never a wider default of their own.
 func TestScopesEndpointCarriesTheBackendDefaultPerLevel(t *testing.T) {
 	forMCPRunEnvs(t, func(t *testing.T, e *mcpEnv) {
+		e.setUnitAPI(mcpLevelAccount) // these tests are about /api/v1
 		e.setRole("alice", "operator")
 		w := e.do("alice", "GET", "/api/scopes", "")
 		if w.Code != 200 {
@@ -38,7 +39,7 @@ func TestScopesEndpointCarriesTheBackendDefaultPerLevel(t *testing.T) {
 			t.Fatalf("account default = %v, want everything the account may grant %v", d.Account, out.Account.Grantable)
 		}
 		// The default is what a token minted with no grant really holds.
-		tok := e.mint("alice", "read", 5)
+		tok := e.mintAPI("alice", "read", 5)
 		for _, sc := range []string{"runs:read", "schedules:read"} {
 			if slices.Contains(d.Read, sc) {
 				continue
