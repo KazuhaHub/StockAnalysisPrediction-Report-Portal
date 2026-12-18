@@ -91,6 +91,17 @@ func (e *mcpEnv) runner() (tok string, target int64) {
 	return e.mint("alice", "account", 5), target
 }
 
+// apiRunner is runner for a test that starts runs over /api/v1: the unit's API level is opened and the token is
+// made for both surfaces.
+func (e *mcpEnv) apiRunner() (tok string, target int64) {
+	e.t.Helper()
+	e.setUnitAPI(mcpLevelAccount)
+	e.setRole("alice", "operator")
+	target = e.seedRunTarget("Daily " + strconv.FormatInt(time.Now().UnixNano()%100000, 10))
+	e.blockQueue(target)
+	return e.mintAPI("alice", "account", 5), target
+}
+
 func (e *mcpEnv) tokenID(raw string) int64 {
 	e.t.Helper()
 	var id int64

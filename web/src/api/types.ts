@@ -28,6 +28,8 @@ export interface Me {
   forecast_reader?: 'off' | 'card' | 'full'
   /** MCP is usable by this account now: the portal switch is on and its unit grants more than off (ADR 0050). */
   mcp_available?: boolean
+  /** The REST API is usable with a personal token by this account now: the portal's API switch is on and its unit's API level grants more than off. Absent reads as false. */
+  api_available?: boolean
 }
 
 // ---- Batch-run feature ----
@@ -1396,7 +1398,12 @@ export interface TokenRow {
   id: number
   prefix: string
   name: string
+  /** `custom` for a token made from the grid; `all`, `ingest`, `query` or `notify:<service>` for an older one. */
   scope: string
+  /** The grant, canonical resource:level strings (ADR 0054); null for a token that names none. */
+  scopes?: string[] | null
+  /** A token still carrying the legacy `ingest` scope: it writes and reads nothing until it is granted again (ADR 0054). */
+  legacy_write_only?: boolean
   created: string
   expires: string
   lastUsed: string

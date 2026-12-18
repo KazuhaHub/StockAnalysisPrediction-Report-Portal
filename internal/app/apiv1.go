@@ -57,9 +57,14 @@ func (s *Server) v1ReportByPathID(id string, sc *ownerScope) *Rep {
 //
 // The actor is the cookie user when there is one and empty for a token. The detail
 // snapshots a persistent token label and records the API entry point.
-func (s *Server) recordV1Read(r *http.Request, rep Rep) {
-	s.recordChange(r, s.currentActiveUser(r), AuditReportRead, "report", strconv.FormatInt(rep.ID, 10),
-		map[string]any{"symbol": rep.Symbol, "date": rep.Date, "title": rep.Title, "via": "api"})
+func (s *Server) recordV1Read(r *http.Request, p *principal, rep Rep) {
+	detail := map[string]any{"symbol": rep.Symbol, "date": rep.Date, "title": rep.Title, "via": "api"}
+	// token_id is a row id of one of two tables, so it is written with the kind that says which.
+	if p.kind == credAccount || p.kind == credMachine {
+		detail["token_id"] = p.tokenID
+		detail["token_kind"] = string(p.kind)
+	}
+	s.recordChange(r, p.user, AuditReportRead, "report", strconv.FormatInt(rep.ID, 10), detail)
 }
 
 // ingestInstant is the real time-of-day stamped onto a report's sent_at. It is a
@@ -100,9 +105,9 @@ func (s *Server) panelLocation() *time.Location {
 
 // GET /api/v1/now — the portal's authoritative clock. Returns a UTC instant plus the
 // civil date/datetime in the panel timezone, so producers (e.g. Dify) anchor "today"
-// to the portal instead of their own (possibly UTC) sandbox clock. scope query.
+// to the portal instead of their own (possibly UTC) sandbox clock. scope reports:read.
 func (s *Server) v1Now(w http.ResponseWriter, r *http.Request) {
-	if !s.v1CanRead(w, r) {
+	if _, ok := s.v1Need(w, r, scopeReportsRead); !ok {
 		return
 	}
 	loc := s.panelLocation()
@@ -200,10 +205,9 @@ type v1TrackingItemWire struct {
 	ReviewPoint string `json:"review_point"`
 }
 
-// POST /api/v1/reports — ingest (portal-derived identity, validated). scope ingest.
+// POST /api/v1/reports — ingest (portal-derived identity, validated). scope reports:write.
 func (s *Server) v1Ingest(w http.ResponseWriter, r *http.Request) {
-	if !s.tokenOK(r, "ingest") {
-		v1err(w, http.StatusUnauthorized, "unauthorized", "missing or invalid ingest token")
+	if _, ok := s.v1Need(w, r, scopeReportsWrite); !ok {
 		return
 	}
 	var in v1IngestRequest
@@ -445,54 +449,10 @@ func (s *Server) v1Ingest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// queryScope resolves the owner-scope for a canQuery-admitted v1 READ. canQuery admits BOTH a machine
-// Bearer(query) token AND a browser cookie session, so a restricted external user's own cookie reaches
-// these otherwise-"machine" endpoints — they MUST be scoped exactly like the cookie SPA API, or the
-// whole P2 isolation is bypassable by hitting /api/v1 directly. A Bearer/machine caller has no session
-// (currentActiveUser==""), so viewerScope returns nil and the machine surface stays byte-identical.
-func (s *Server) queryScope(r *http.Request) *ownerScope {
-	return s.viewerScope(s.currentActiveUser(r))
-}
-
-// v1CanRead is canQuery PLUS the forced-enrolment wall, with the v1 error envelope. Every v1 READ
-// handler goes through it.
-//
-// canQuery admits a browser cookie, and /api/v1 is classed authBearer so it sits outside
-// sessionRoutes() — which means the session policy that holds a mandated account at the wall until it
-// binds a second factor did NOT cover these handlers. A cookie holder under a 2FA mandate but without a
-// factor could read every report over /api/v1 while the SPA itself refused it (the same hole
-// /api/symbols closes by gating explicitly). The gate is applied only when a COOKIE is what the caller
-// used, exactly as /api/symbols does: a machine Bearer(query) token is not a reader to be held at an
-// enrolment wall, and gating it would break Dify and the app bridge.
-func (s *Server) v1CanRead(w http.ResponseWriter, r *http.Request) bool {
-	if !s.canQuery(r) {
-		v1err(w, http.StatusUnauthorized, "unauthorized", "missing or invalid query credentials")
-		return false
-	}
-	u := s.currentActiveUser(r)
-	if u == "" { // machine Bearer token: not a session, not gated
-		return true
-	}
-	holds, err := s.enrolmentHolds(r, u)
-	if err != nil {
-		if s.refuseForecastReadOnBrokenTree(w, r, u) {
-			return false
-		}
-		v1err(w, http.StatusServiceUnavailable, "enrolment_policy_unavailable",
-			"the sign-in policy could not be read, so this request was refused rather than allowed")
-		return false
-	}
-	if holds {
-		v1err(w, http.StatusForbidden, "enrolment_required",
-			"this account must set up a second factor before it can be used")
-		return false
-	}
-	return true
-}
-
-// GET /api/v1/reports — search. scope query.
+// GET /api/v1/reports — search. scope reports:read.
 func (s *Server) v1QueryReports(w http.ResponseWriter, r *http.Request) {
-	if !s.v1CanRead(w, r) {
+	p, ok := s.v1Need(w, r, scopeReportsRead)
+	if !ok {
 		return
 	}
 	q := r.URL.Query()
@@ -536,7 +496,10 @@ func (s *Server) v1QueryReports(w http.ResponseWriter, r *http.Request) {
 		Symbol: symbol, Q: kw, Kind: q.Get("kind"), RType: subtype,
 		Source: strings.TrimSpace(q.Get("source")), RunID: runID, Since: since, Until: until,
 		Limit: limit, Offset: offset, WithBody: withBody,
-	}, s.queryScope(r))
+		// An account reads what it reads in the browser and over /mcp, which leaves out the pipeline's own
+		// plumbing. A machine token is the producing workflow and reads its cache back, as it always did.
+		ExcludeInternal: p.kind == credAccount,
+	}, s.scopeOf(p))
 	if err != nil {
 		log.Printf("v1 query db error: %v", err)
 		v1err(w, http.StatusInternalServerError, "db_error", "database error")
@@ -551,33 +514,33 @@ func (s *Server) v1QueryReports(w http.ResponseWriter, r *http.Request) {
 	// table's own claim ("who read this report") is false for every app.
 	if withBody {
 		for _, rp := range reps {
-			s.recordV1Read(r, rp)
+			s.recordV1Read(r, p, rp)
 		}
 	}
 	writeJSON(w, map[string]any{"ok": true, "count": len(items), "total": total, "offset": offset, "limit": limit, "items": items})
 }
 
-// GET /api/v1/reports/{id} — single report with body. scope query.
+// GET /api/v1/reports/{id} — single report with body. scope reports:read.
 func (s *Server) v1GetReport(w http.ResponseWriter, r *http.Request) {
-	if !s.v1CanRead(w, r) {
+	p, ok := s.v1Need(w, r, scopeReportsRead)
+	if !ok {
 		return
 	}
-	rep := s.v1ReportByPathID(r.PathValue("id"), s.queryScope(r))
-	if rep == nil {
+	rep := s.v1ReportByPathID(r.PathValue("id"), s.scopeOf(p))
+	if rep == nil || (p.kind == credAccount && isInternalReport(*rep)) {
 		v1err(w, http.StatusNotFound, "not_found", "no report with that id")
 		return
 	}
-	s.recordV1Read(r, *rep)
+	s.recordV1Read(r, p, *rep)
 	m := s.v1RepJSON(*rep, true)
 	m["ok"] = true
 	m["body_html"] = htmlOf(*rep)
 	writeJSON(w, m)
 }
 
-// DELETE /api/v1/reports/{id} — retract a report (cascades tracking). scope ingest.
+// DELETE /api/v1/reports/{id} — retract a report (cascades tracking). scope reports:write.
 func (s *Server) v1DeleteReport(w http.ResponseWriter, r *http.Request) {
-	if !s.tokenOK(r, "ingest") {
-		v1err(w, http.StatusUnauthorized, "unauthorized", "missing or invalid ingest token")
+	if _, ok := s.v1Need(w, r, scopeReportsWrite); !ok {
 		return
 	}
 	// The tracking cascade keys on report_id, so the id deletes both directly — no
@@ -601,9 +564,10 @@ func (s *Server) v1DeleteReport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true, "deleted": n})
 }
 
-// GET /api/v1/reports/manifest?symbol= — probe. scope query.
+// GET /api/v1/reports/manifest?symbol= — probe. scope reports:read.
 func (s *Server) v1Manifest(w http.ResponseWriter, r *http.Request) {
-	if !s.v1CanRead(w, r) {
+	p, ok := s.v1Need(w, r, scopeReportsRead)
+	if !ok {
 		return
 	}
 	symbol := strings.TrimSpace(r.URL.Query().Get("symbol"))
@@ -611,15 +575,20 @@ func (s *Server) v1Manifest(w http.ResponseWriter, r *http.Request) {
 		v1err(w, http.StatusBadRequest, "missing_param", "symbol is required")
 		return
 	}
-	m := s.st.Manifest(symbol, s.queryScope(r))
+	m := s.st.Manifest(symbol, s.scopeOf(p))
 	m["ok"] = true
 	m["name"] = s.names.Get(symbol)
 	writeJSON(w, m)
 }
 
-// GET /api/v1/runs?symbol=&date= — report-group view. scope query.
+// GET /api/v1/runs?symbol=&date= — report-group view. scope reports:read.
 func (s *Server) v1Runs(w http.ResponseWriter, r *http.Request) {
-	if !s.v1CanRead(w, r) {
+	if r.URL.Query().Get("mine") == "1" {
+		s.v1MyRuns(w, r) // an account's own runs, a different resource: runs:read
+		return
+	}
+	p, ok := s.v1Need(w, r, scopeReportsRead)
+	if !ok {
 		return
 	}
 	symbol := strings.TrimSpace(r.URL.Query().Get("symbol"))
@@ -627,7 +596,7 @@ func (s *Server) v1Runs(w http.ResponseWriter, r *http.Request) {
 		v1err(w, http.StatusBadRequest, "missing_param", "symbol is required")
 		return
 	}
-	runs := s.st.ListRuns(symbol, strings.TrimSpace(r.URL.Query().Get("date")), s.queryScope(r))
+	runs := s.st.ListRuns(symbol, strings.TrimSpace(r.URL.Query().Get("date")), s.scopeOf(p))
 	items := make([]map[string]any, 0, len(runs))
 	for _, rn := range runs {
 		items = append(items, map[string]any{"symbol": rn.Symbol, "date": rn.Date, "kind": rn.Kind,
@@ -637,14 +606,15 @@ func (s *Server) v1Runs(w http.ResponseWriter, r *http.Request) {
 		"count": len(items), "has": len(items) > 0, "items": items})
 }
 
-// GET /api/v1/symbols?q=&limit= — stocks with reports. scope query.
+// GET /api/v1/symbols?q=&limit= — stocks with reports. scope reports:read.
 func (s *Server) v1Symbols(w http.ResponseWriter, r *http.Request) {
-	if !s.v1CanRead(w, r) {
+	p, ok := s.v1Need(w, r, scopeReportsRead)
+	if !ok {
 		return
 	}
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	list := s.st.ListSymbols(strings.TrimSpace(q.Get("q")), limit, s.queryScope(r))
+	list := s.st.ListSymbols(strings.TrimSpace(q.Get("q")), limit, s.scopeOf(p))
 	items := make([]map[string]any, 0, len(list))
 	for _, si := range list {
 		name := si.Name
@@ -656,9 +626,10 @@ func (s *Server) v1Symbols(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true, "count": len(items), "has": len(items) > 0, "items": items})
 }
 
-// GET /api/v1/tracking?symbol=&status=&limit= — assumption/tracking items. scope query.
+// GET /api/v1/tracking?symbol=&status=&limit= — assumption/tracking items. scope tracking:read.
 func (s *Server) v1Tracking(w http.ResponseWriter, r *http.Request) {
-	if !s.v1CanRead(w, r) {
+	p, ok := s.v1Need(w, r, scopeTrackingRead)
+	if !ok {
 		return
 	}
 	q := r.URL.Query()
@@ -668,7 +639,7 @@ func (s *Server) v1Tracking(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	items := s.st.QueryTracking(symbol, strings.TrimSpace(q.Get("status")), limit, s.queryScope(r))
+	items := s.st.QueryTracking(symbol, strings.TrimSpace(q.Get("status")), limit, s.scopeOf(p))
 	out := make([]map[string]any, 0, len(items))
 	for _, it := range items {
 		out = append(out, map[string]any{"id": it.ID, "report_id": it.ReportID, "itype": it.IType,
@@ -677,10 +648,9 @@ func (s *Server) v1Tracking(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true, "symbol": symbol, "count": len(out), "has": len(out) > 0, "items": out})
 }
 
-// PATCH /api/v1/tracking/{id} — update one item's status/review_point. scope ingest.
+// PATCH /api/v1/tracking/{id} — update one item's status/review_point. scope tracking:write.
 func (s *Server) v1TrackingUpdate(w http.ResponseWriter, r *http.Request) {
-	if !s.tokenOK(r, "ingest") {
-		v1err(w, http.StatusUnauthorized, "unauthorized", "missing or invalid ingest token")
+	if _, ok := s.v1Need(w, r, scopeTrackingWrite); !ok {
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)

@@ -274,7 +274,7 @@ func TestAuditSnapshotsTokenName(t *testing.T) {
 	r := httptest.NewRequest("POST", "/api/v1/reports", nil)
 	r.Header.Set("Authorization", "Bearer tok-all")
 	s.recordChange(r, "", AuditReportIngest, "report", "9", nil)
-	s.recordV1Read(r, Rep{ID: 9})
+	s.recordV1Read(r, &principal{kind: credMachine}, Rep{ID: 9})
 	s.st.exec("DELETE FROM api_tokens")
 	rows, total := s.st.ListAudit(AuditFilter{})
 	if total != 2 {

@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"path"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 )
@@ -184,15 +183,12 @@ func (s *Server) apiAppToken(w http.ResponseWriter, r *http.Request, user string
 		scopes = dropScope(scopes, "notify")
 		scopes = dropScope(scopes, "extension.manage")
 	}
-	// A restricted (external) user must not obtain an app-bridge query token: that Bearer token is not
-	// OU-bound, so replaying it against /api/v1 (no cookie → no viewerScope) would read cross-OU and
-	// bypass P2 read-scoping (ADR 0022 R1). Fail closed — drop query too. (Revisit when app tokens are
-	// OU-bound so restricted external users can safely run read-only apps.)
-	if s.viewerScope(user) != nil {
-		scopes = dropScope(scopes, "query")
-	}
+	// A restricted (external) user keeps the app's read scopes. The bridge sends the scoped token and no
+	// cookie, and the token names the account, so every read it reaches answers under viewerScope(account):
+	// the same answers the account's browser gets, and nothing outside its unit. (Until ADR 0054 the token
+	// carried no account, and the read scopes were dropped here to keep it from reading across units.)
 	token := s.appTok.mintForApp(scopes, time.Now(), app.ID, s.st.GetUser(user))
-	if slices.Contains(scopes, "extension.read") || slices.Contains(scopes, "extension.manage") {
+	if grantOfNames(scopes).Has(scopeExtensionsRead) {
 		generation, err := notificationAccountGeneration(s.st.poolExec(), user)
 		if err != nil {
 			jsonError(w, 503, "extension identity unavailable")

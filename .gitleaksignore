@@ -3,6 +3,7 @@
 # vendored fuzz fixture. Test-file fixtures are allowed by rule in .gitleaks.toml.
 0074a3702158b937b63b3ea5909be81c33504d53:internal/app/app_platform_machine_authority.go:generic-api-key:96
 12cd5463a20895cf1f5f24b18e807aa22359217b:.github/workflows/test.yml:generic-api-key:492
+47499743111d0e7549e42d5cd77fdc30827e4989:web/src/pages/manage/TokenEditorPage.test.tsx:curl-auth-header:158
 480bd53a29fcf6658fab2203e01a7ed4e7e8c078:internal/app/app_platform_machine_authority.go:generic-api-key:96
 4f1466f8bdbcbfcffbf1787d7037e4bbf6824ed0:internal/app/share_store_test.go:generic-api-key:76
 7212a3fbf4ec8da79a23915c00af3a68de97ff5e:.github/workflows/test.yml:generic-api-key:338

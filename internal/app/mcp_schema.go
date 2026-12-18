@@ -266,8 +266,9 @@ func ensureDefaultMCPPolicy(e migExec) error {
 	_, err := e.exec(`UPDATE user_groups SET
 		mcp_access=COALESCE(mcp_access,?),
 		mcp_token_max_days=COALESCE(mcp_token_max_days,?),
-		mcp_auth_methods=COALESCE(mcp_auth_methods,?)
-		WHERE is_default=1 AND (mcp_access IS NULL OR mcp_token_max_days IS NULL OR mcp_auth_methods IS NULL)`,
-		mcpLevelOff, defaultMCPTokenMaxDays, mcpAuthBoth)
+		mcp_auth_methods=COALESCE(mcp_auth_methods,?),
+		api_access=COALESCE(api_access,?)
+		WHERE is_default=1 AND (mcp_access IS NULL OR mcp_token_max_days IS NULL OR mcp_auth_methods IS NULL OR api_access IS NULL)`,
+		mcpLevelOff, defaultMCPTokenMaxDays, mcpAuthBoth, mcpLevelOff)
 	return err
 }

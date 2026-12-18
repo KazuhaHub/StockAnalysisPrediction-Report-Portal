@@ -28,7 +28,7 @@ const mcpTree = { ceiling_days: 365, groups: [
   { id: 1, name: 'Default', parent_id: 0, is_default: true, access: mcpPolicyOf('read', 'read', 1), token_max_days: mcpPolicyOf(90, 90, 1), live_tokens: 1 },
   { id: 7, name: 'Research Desk', parent_id: 1, is_default: false, access: mcpPolicyOf(null, 'read', 1), token_max_days: mcpPolicyOf(null, 90, 1), live_tokens: 0 },
 ] }
-const mcpToken = { id: 5, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective_level: 'read', client_id: '', status: 'active',
+const mcpToken = { id: 5, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective: { mcp: { level: 'read' } }, client_id: '', status: 'active',
   created_at: '2026-12-01T09:00:00Z', expires_at: '2027-01-01T09:00:00Z', last_used_at: '', last_used_ip: '', revoked_at: '', revoked_by: '' }
 const mcpOwn = { username: 'alice', enabled: true, policy: { access: 'read', max_days: 90, ou: 7 }, tokens: [mcpToken] }
 

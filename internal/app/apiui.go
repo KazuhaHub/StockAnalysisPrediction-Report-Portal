@@ -8,6 +8,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -351,9 +352,12 @@ func (s *Server) meJSON(user string) map[string]any {
 
 		"password_recovery": s.passwordRecoveryEnabled(),
 
-		// Whether MCP is usable by this account right now (portal switch on and the OU level above off).
+		// Whether MCP is usable by this account right now (MCP switch on and the OU's MCP level above off).
 		// The SPA shows every MCP surface of the account, and only those, behind this one flag.
 		"mcp_available": mustEnrolErr == nil && s.mcpAvailableFor(user, mustEnrol),
+		// The same for the REST API, which has its own portal switch and unit level (ADR 0054): the switch is
+		// on, the unit's API level is above off and personal tokens are an allowed way in.
+		"api_available": mustEnrolErr == nil && s.apiAvailableFor(user, mustEnrol),
 	}
 }
 
@@ -1644,36 +1648,220 @@ func (s *Server) apiAdminTokens(w http.ResponseWriter, r *http.Request, user str
 	out := make([]map[string]any, 0, len(ts))
 	for _, t := range ts {
 		out = append(out, map[string]any{"id": t.ID, "prefix": t.Prefix, "name": t.Name,
-			"scope": t.Scope, "created": t.Created, "expires": t.Expires, "lastUsed": t.LastUsed})
+			"scope": t.Scope, "scopes": t.Scopes, "legacy_write_only": t.LegacyWriteOnly, "created": t.Created, "expires": t.Expires, "lastUsed": t.LastUsed})
 	}
 	writeJSON(w, map[string]any{"tokens": out})
 }
 
+// POST /api/admin/tokens — create a machine token.
+//
+// The grant is `scopes`, an array of resource:level (ADR 0054). The older single `scope` (all, ingest or
+// query, or notify:<service>) is still accepted and mapped through the registry's table; giving both is
+// refused. A machine token may hold only what the registry lets a machine hold, so runs, schedules,
+// notifications and extensions are refused here.
 func (s *Server) apiTokenAdd(w http.ResponseWriter, r *http.Request, user string) {
-	var in struct{ Name, Scope, Expires string }
+	var in struct {
+		Name    string
+		Scope   string
+		Scopes  *[]string
+		Expires string
+	}
 	if err := readJSON(r, &in); err != nil {
 		jsonError(w, http.StatusBadRequest, "bad json")
 		return
 	}
-	_, notificationScope := notificationServiceScope(in.Scope)
-	if in.Scope != "all" && in.Scope != "ingest" && in.Scope != "query" && !notificationScope {
-		jsonError(w, http.StatusBadRequest, "invalid token scope")
+	exp, validExpiry := normalizeTokenExpiry(in.Expires)
+	if !validExpiry {
+		mcpRefusal(w, http.StatusBadRequest, "invalid_expires")
 		return
 	}
-	exp := strings.TrimSpace(in.Expires)
-	if len(exp) == 10 { // date only → expires at 23:59:59 that day
-		exp += " 23:59:59"
-	}
+	name := strings.TrimSpace(in.Name)
 	token := randToken()
-	if err := s.st.CreateToken(token, strings.TrimSpace(in.Name), in.Scope, exp); err != nil {
+	var grant scopeGrant
+	var err error
+	switch {
+	case in.Scopes != nil && in.Scope != "":
+		mcpRefusal(w, http.StatusBadRequest, "invalid_scope")
+		return
+	case in.Scopes != nil:
+		grant, err = parseScopeList(*in.Scopes)
+		if err != nil || len(grant) == 0 {
+			mcpRefusal(w, http.StatusBadRequest, "invalid_scope")
+			return
+		}
+		if !grantableTo(credMachine).covers(grant) {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "a machine token cannot hold these scopes", "code": "scope_not_allowed",
+				"scopes": grantBeyond(grant, grantableTo(credMachine))})
+			return
+		}
+		err = s.st.CreateMachineToken(token, name, grant, exp)
+	default:
+		if _, notificationScope := notificationServiceScope(in.Scope); notificationScope {
+			err = s.st.CreateToken(token, name, in.Scope, exp)
+			break
+		}
+		var ok bool
+		if in.Scope == "" {
+			in.Scope = "all"
+		}
+		if grant, ok = legacyTokenScope(in.Scope); !ok {
+			jsonError(w, http.StatusBadRequest, "invalid token scope")
+			return
+		}
+		err = s.st.CreateMachineToken(token, name, grant, exp)
+	}
+	if err != nil {
 		jsonError(w, http.StatusInternalServerError, "could not create token")
 		return
 	}
 	// The NAME, scope and expiry — never the token. A credential in an audit row is a
 	// credential in every backup of it, and the row exists to say one was minted, not to
 	// be a second place to find it.
-	s.recordChange(r, user, AuditTokenCreate, "token", strings.TrimSpace(in.Name),
-		map[string]any{"scope": in.Scope, "expires": exp})
+	granted := []string{}
+	if grant != nil {
+		granted = grant.List()
+	}
+	// The target is the token's id, as for update, rotate and delete; the name stays in the detail.
+	targetID := ""
+	if id, ok := s.st.TokenIDFor(token); ok {
+		targetID = itoa64(id)
+	}
+	s.recordChange(r, user, AuditTokenCreate, "token", targetID,
+		map[string]any{"name": name, "scope": in.Scope, "scopes": strings.Join(granted, " "), "expires": exp})
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string]any{"ok": true, "token": token, "scopes": granted})
+}
+
+// normalizeTokenExpiry turns the value a form or script sends into the stored instant. Empty means the token
+// never expires, a date alone expires at the end of that day, and a full "YYYY-MM-DD HH:MM:SS" is kept as
+// given. Anything else is refused: the store compares expiry as text, so a value in another shape could sort
+// after every real time and never expire.
+func normalizeTokenExpiry(raw string) (string, bool) {
+	exp := strings.TrimSpace(raw)
+	if exp == "" {
+		return "", true
+	}
+	if len(exp) == 10 {
+		exp += " 23:59:59"
+	}
+	at, err := time.ParseInLocation(tokenExpiryLayout, exp, time.Local)
+	if err != nil {
+		return "", false
+	}
+	return at.Format(tokenExpiryLayout), true
+}
+
+// PATCH /api/admin/tokens/{id} — edit a machine token. Every field is optional and absent means unchanged;
+// `expires: ""` is an explicit "never expires". The secret does not change (see apiTokenRotate).
+//
+// `scopes` is validated exactly as on create. Saving one stores scope "custom", which is the re-grant ADR 0054
+// describes for a legacy ingest token. A notification publisher token (notify:<name>) is an identity rather
+// than a grant, so only its name and expiry can change.
+func (s *Server) apiTokenEdit(w http.ResponseWriter, r *http.Request, user string) {
+	id := pathID(r, "id")
+	cur, found := s.st.TokenByID(id)
+	if !found {
+		jsonError(w, http.StatusNotFound, "token not found")
+		return
+	}
+	var in struct {
+		Name    *string
+		Scopes  *[]string
+		Expires *string
+	}
+	if err := readJSON(r, &in); err != nil {
+		jsonError(w, http.StatusBadRequest, "bad json")
+		return
+	}
+	var grant scopeGrant
+	if in.Scopes != nil {
+		if _, publisher := notificationServiceScope(cur.Scope); publisher {
+			mcpRefusal(w, http.StatusBadRequest, "notify_grant_fixed")
+			return
+		}
+		var err error
+		grant, err = parseScopeList(*in.Scopes)
+		if err != nil || len(grant) == 0 {
+			mcpRefusal(w, http.StatusBadRequest, "invalid_scope")
+			return
+		}
+		if !grantableTo(credMachine).covers(grant) {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "a machine token cannot hold these scopes", "code": "scope_not_allowed",
+				"scopes": grantBeyond(grant, grantableTo(credMachine))})
+			return
+		}
+	}
+	var name, exp *string
+	if in.Name != nil {
+		v := strings.TrimSpace(*in.Name)
+		name = &v
+	}
+	if in.Expires != nil {
+		v, ok := normalizeTokenExpiry(*in.Expires)
+		if !ok {
+			mcpRefusal(w, http.StatusBadRequest, "invalid_expires")
+			return
+		}
+		exp = &v
+	}
+	if err := s.st.UpdateToken(id, name, exp, grant); err != nil {
+		if errors.Is(err, errTokenNotFound) {
+			jsonError(w, http.StatusNotFound, "token not found")
+			return
+		}
+		jsonError(w, http.StatusInternalServerError, "could not update token")
+		return
+	}
+	// Which parts changed, and the new grant and expiry: never the secret, which an edit cannot reach.
+	detail := map[string]any{"name": cur.Name}
+	if name != nil {
+		detail["name"], detail["renamed_from"] = *name, cur.Name
+	}
+	if grant != nil {
+		detail["scopes"] = strings.Join(grant.List(), " ")
+	}
+	if exp != nil {
+		detail["expires"] = *exp
+	}
+	s.recordChange(r, user, AuditTokenUpdate, "token", itoa64(id), detail)
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+// POST /api/admin/tokens/{id}/rotate — issue a new secret for a token. The old secret stops working at once;
+// the response carries the new one once, as create does. An expired token is refused (409 token_expired) until its
+// expiry is extended, and a rotation that lost a race to another one is refused (409 token_changed). Creating a token asks nothing beyond the admin
+// session, so neither does this.
+func (s *Server) apiTokenRotate(w http.ResponseWriter, r *http.Request, user string) {
+	id := pathID(r, "id")
+	cur, found := s.st.TokenByID(id)
+	if !found {
+		jsonError(w, http.StatusNotFound, "token not found")
+		return
+	}
+	// An expired token would come back with a key that is refused at once. Extending the expiry is a
+	// separate, deliberate edit, so ask for it rather than hand over a key that does not work.
+	if tokenExpired(cur.Expires, time.Now()) {
+		mcpRefusal(w, http.StatusConflict, "token_expired")
+		return
+	}
+	was, ok := s.st.TokenHash(id)
+	if !ok {
+		jsonError(w, http.StatusNotFound, "token not found")
+		return
+	}
+	token := randToken()
+	switch err := s.st.RotateToken(id, was, token); {
+	case errors.Is(err, errTokenNotFound):
+		jsonError(w, http.StatusNotFound, "token not found")
+		return
+	case errors.Is(err, errTokenChanged):
+		mcpRefusal(w, http.StatusConflict, "token_changed")
+		return
+	case err != nil:
+		jsonError(w, http.StatusInternalServerError, "could not rotate token")
+		return
+	}
+	s.recordChange(r, user, AuditTokenRotate, "token", itoa64(id), map[string]any{"name": cur.Name})
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{"ok": true, "token": token})
 }

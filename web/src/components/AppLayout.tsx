@@ -2,13 +2,14 @@ import { launcherColumns } from '../lib/launcherGrid'
 import { useCrumbTailValue } from '../lib/crumbTail'
 import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Badge, Breadcrumb, Button, Divider, Dropdown, Grid, Layout, Popover, Segmented, Select, Space, theme } from 'antd'
-import { ApiOutlined, AppstoreOutlined, AuditOutlined, DownOutlined, DownloadOutlined, EditOutlined, GlobalOutlined, LineChartOutlined, LogoutOutlined, MessageOutlined, PlayCircleOutlined, SettingOutlined, ShareAltOutlined, UnorderedListOutlined, UserOutlined } from '@ant-design/icons'
+import { ApiOutlined, CodeOutlined, AppstoreOutlined, AuditOutlined, DownOutlined, DownloadOutlined, EditOutlined, GlobalOutlined, LineChartOutlined, LogoutOutlined, MessageOutlined, PlayCircleOutlined, SettingOutlined, ShareAltOutlined, UnorderedListOutlined, UserOutlined } from '@ant-design/icons'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { ConnectionContent, ConnectionNotice } from './ConnectionBoundary'
 import { useTranslation } from 'react-i18next'
 import { usePrefs } from '../prefs'
 import { useReaderPrefs } from '../reader'
 import { useAuth } from '../auth'
+import { useApiAvailable } from '../lib/useApiAvailable'
 import { useMcpAvailable } from '../lib/useMcpAvailable'
 import { useAppAccess } from '../appAccess'
 import { SiteLogo, useSite } from '../site'
@@ -164,6 +165,8 @@ function AppShell() {
   const activeExports = canExport || admin ? myActive.filter((x) => x.kind === 'export' && isActiveTask(x)).length : 0
   // The connect-an-assistant tile follows MCP availability alone (one shared hook, server-resolved).
   const mcpAvailable = useMcpAvailable()
+  // The REST API page has its own switch, separate from MCP's.
+  const apiAvailable = useApiAvailable()
   const canForecast = admin || forecast?.scope === 'all' || forecast?.scope === 'own'
 
   // "New version" prompt: once a deploy lands under this open tab, the shared coordinator says so
@@ -292,6 +295,9 @@ function AppShell() {
     { key: 'apps', label: t('nav.apps'), path: '/apps', icon: <AppstoreOutlined />, color: token.colorSuccess, background: token.colorSuccessBg },
     ...(mcpAvailable
       ? [{ key: 'connect', label: t('connect.navTitle'), path: '/connect', icon: <ApiOutlined />, color: token.colorPrimary, background: token.colorPrimaryBg }]
+      : []),
+    ...(apiAvailable
+      ? [{ key: 'api-access', label: t('apiAccess.navTitle'), path: '/api-access', icon: <CodeOutlined />, color: token.colorPrimary, background: token.colorPrimaryBg }]
       : []),
   ]
 
@@ -663,6 +669,20 @@ function AppShell() {
                         }}
                       >
                         {t('connect.navTitle')}
+                      </Button>
+                    )}
+                    {apiAvailable && (
+                      <Button
+                        type="text"
+                        block
+                        icon={<CodeOutlined />}
+                        style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
+                        onClick={() => {
+                          setAccountOpen(false)
+                          navigate('/api-access')
+                        }}
+                      >
+                        {t('apiAccess.navTitle')}
                       </Button>
                     )}
                     <Divider style={{ margin: '8px 0' }} />

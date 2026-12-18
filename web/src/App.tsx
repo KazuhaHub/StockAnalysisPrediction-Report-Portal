@@ -8,6 +8,7 @@ import { FavoritesProvider } from './favorites'
 import { AppAccessProvider, RequireAppOpen } from './appAccess'
 import { lazyRetry } from './lib/lazyRetry'
 import RequireMcp from './components/RequireMcp'
+import RequireApi from './components/RequireApi'
 import { appsRoutes } from './pages/manage/appsRoutes'
 import { portalTheme } from './theme/portal'
 import AppLayout from './components/AppLayout'
@@ -38,6 +39,7 @@ const SharesPage = lazyRetry(() => import('./pages/manage/SharesPage'))
 const McpPage = lazyRetry(() => import('./pages/manage/McpPage'))
 const OAuthConsentPage = lazyRetry(() => import('./pages/OAuthConsentPage'))
 const ConnectPage = lazyRetry(() => import('./pages/ConnectPage'))
+const ApiAccessPage = lazyRetry(() => import('./pages/ApiAccessPage'))
 const ReportEditorPage = lazyRetry(() => import('./pages/ReportEditorPage'))
 const ManageLayout = lazyRetry(() => import('./pages/manage/ManageLayout'))
 const AdminDraftBoundary = lazyRetry(() => import('./pages/manage/AdminDraftBoundary'))
@@ -56,6 +58,7 @@ const SiteSettingsPage = lazyRetry(() => import('./pages/manage/SiteSettingsPage
 const AnnouncementPage = lazyRetry(() => import('./pages/manage/AnnouncementPage'))
 const EmailPage = lazyRetry(() => import('./pages/manage/EmailPage'))
 const TokensPage = lazyRetry(() => import('./pages/manage/TokensPage'))
+const TokenEditorPage = lazyRetry(() => import('./pages/manage/TokenEditorPage'))
 const ApiDocPage = lazyRetry(() => import('./pages/manage/ApiDocPage'))
 const BatchAdminPage = lazyRetry(() => import('./pages/manage/BatchAdminPage'))
 const RunQueueSettingsPage = lazyRetry(() => import('./pages/manage/RunQueueSettingsPage'))
@@ -157,6 +160,7 @@ function AppRoutes() {
         {/* Connect an AI assistant (ADR 0050). Where MCP is unavailable to the account the route behaves like an
             unknown one and leads home; the gate reads the same server flag as every other MCP surface. */}
         <Route path="/connect" element={<RequireMcp><ConnectPage /></RequireMcp>} />
+        <Route path="/api-access" element={<RequireApi><ApiAccessPage /></RequireApi>} />
         <Route path="/stock/:symbol" element={<StockPage />} />
         <Route path="/run/:key" element={<RunPage />} />
         <Route path="/review" element={<ReviewPage />} />
@@ -280,6 +284,8 @@ function AppRoutes() {
           <Route path="sso" element={<SSOPage />} />
           <Route path="security" element={<SecurityPage />} />
           <Route path="tokens" element={<TokensPage />} />
+          <Route path="tokens/new" element={<TokenEditorPage />} />
+          <Route path="tokens/:id/edit" element={<TokenEditorPage />} />
           <Route path="shares" element={<SharesPage />} />
           <Route path="mcp" element={<McpPage />} />
           <Route path="batch" element={<BatchAdminPage />} />

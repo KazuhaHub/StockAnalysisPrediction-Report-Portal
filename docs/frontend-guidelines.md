@@ -204,6 +204,12 @@ editor, `BatchRowsEditor`) follows the same table rules plus these:
   button), so `AdminDraftBoundary` is the only thing that asks; after a save it clears the draft in
   the same commit that navigates.
 
+- A create or edit flow that outgrew a dialog is a page of its own under its list (`/manage/tokens/new`,
+  `/manage/tokens/:id/edit`), reusing the console shell, with Back at the top left and Steps for the
+  stages. One draft lives in the page, so going back from the review keeps what was typed; it registers
+  with `usePendingSettings`, and a save clears the draft and the in-flight flag in one `flushSync` commit
+  before navigating. A secret shown once (`TokenSecret`) is never put in the URL or kept after the page.
+
 ## Motion
 
 - Everything that expands or collapses animates: antd `Collapse` for disclosures (no native

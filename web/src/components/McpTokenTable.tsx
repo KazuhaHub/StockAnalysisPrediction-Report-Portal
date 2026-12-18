@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { Button, Typography } from 'antd'
+import { Button, Space, Tag, Typography } from 'antd'
 import type { TablePaginationConfig } from 'antd'
 import type { ColumnType } from 'antd/es/table'
 import { useTranslation } from 'react-i18next'
@@ -9,7 +9,37 @@ import StatusTag from './StatusTag'
 import { useTableView } from './TableView'
 import { auditTime } from '../lib/auditTime'
 import { mcpStatusTone } from '../lib/mcp'
-import type { McpToken } from '../api/mcp'
+import { effectiveSurfaces, tokenSurfaces, type McpSurface, type McpToken } from '../api/mcp'
+import { gridEntries, gridFromScopes, scopeRank, scopeTagText } from '../lib/scopes'
+
+/**
+ * What a token acts as right now, one line per surface it carries: the level when its unit has narrowed it, and
+ * the scopes it really holds when they are narrower than its grant. A token for both surfaces always shows both,
+ * since the two are separate grants; the page's own surface comes first.
+ */
+function EffectiveGrant({ token, surface }: { token: McpToken; surface?: McpSurface }) {
+  const { t } = useTranslation()
+  const both = tokenSurfaces(token).length > 1
+  return (
+    <>
+      {effectiveSurfaces(token, surface).map((sf) => {
+        const eff = token.effective?.[sf]
+        if (!eff) return null
+        const narrowed = eff.level !== token.level
+        const held = eff.scopes && token.scopes && eff.scopes.join(' ') !== token.scopes.join(' ') ? eff.scopes : null
+        if (!both && !narrowed && !held) return null
+        return (
+          <div key={sf}>
+            <Typography.Text type="secondary">{t('mcp.effectiveOn', { surface: t(`mcp.surface.${sf}`), level: t(`mcp.level.${eff.level}`) })}</Typography.Text>
+            {held && <Space size={[4, 4]} wrap style={{ marginInlineStart: 4 }}>{gridEntries(gridFromScopes(held)).map(([name, level]) => (
+              <Tag key={name} style={{ marginInlineEnd: 0 }}>{scopeTagText(t, name, level)}</Tag>
+            ))}</Space>}
+          </div>
+        )
+      })}
+    </>
+  )
+}
 
 /**
  * Account tokens as a table (cards on a phone): the one list behind the account page, an account's admin
@@ -27,6 +57,7 @@ export default function McpTokenTable({
   filtered,
   onClearFilters,
   apps,
+  surface,
 }: {
   tokens: McpToken[]
   loading?: boolean
@@ -40,6 +71,8 @@ export default function McpTokenTable({
   onClearFilters?: () => void
   /** The list is the account's connected apps: it keeps its own saved column view. */
   apps?: boolean
+  /** The surface the page around the table is about: its effective grant is listed first. */
+  surface?: McpSurface
 }) {
   const { t } = useTranslation()
   const stamp = (value: string) => (value ? auditTime(value, '').text : '')
@@ -70,15 +103,31 @@ export default function McpTokenTable({
       { key: 'ou', title: t('mcp.col.ou'), dataIndex: 'ou_name', render: (name?: string) => name || '—' },
     ] : []),
     {
+      // Where the token works: an account token is made for MCP, the API or both, and an app's is always MCP.
+      key: 'surfaces',
+      title: t('mcp.col.surfaces'),
+      dataIndex: 'surfaces',
+      render: (_: unknown, token) => (
+        <Space size={[4, 4]} wrap>
+          {tokenSurfaces(token).map((surface) => <Tag key={surface} className="rp-surface-tag" style={{ marginInlineEnd: 0 }}>{t(`mcp.surface.${surface}`)}</Tag>)}
+        </Space>
+      ),
+    },
+    {
       key: 'level',
       title: t('mcp.col.level'),
       dataIndex: 'level',
       render: (_: string, token) => (
         <div>
           <span>{t(`mcp.level.${token.level}`)}</span>
-          {token.status === 'active' && token.effective_level && token.effective_level !== token.level && (
-            <div><Typography.Text type="secondary">{t('mcp.effectiveAt', { level: t(`mcp.level.${token.effective_level}`) })}</Typography.Text></div>
-          )}
+          <div>
+            {token.scopes
+              ? <Space size={[4, 4]} wrap>{gridEntries(gridFromScopes(token.scopes)).map(([name, level]) => (
+                <Tag key={name} color={scopeRank(level) > 1 ? 'blue' : 'default'} style={{ marginInlineEnd: 0 }}>{scopeTagText(t, name, level)}</Tag>
+              ))}</Space>
+              : <Typography.Text type="secondary">{t('scopes.accountDefault')}</Typography.Text>}
+          </div>
+          {token.status === 'active' && <EffectiveGrant token={token} surface={surface} />}
         </div>
       ),
     },

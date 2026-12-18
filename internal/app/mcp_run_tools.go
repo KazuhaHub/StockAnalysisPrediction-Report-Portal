@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -20,8 +21,9 @@ import (
 // runTaskJSONs), never an HTTP endpoint of the portal itself, so the priority, urgent-ticket, run-window,
 // active-run, allow-list, quota and schedule rules cannot be missing from one path.
 //
-// A run tool is offered only to an `account` credential whose account holds PermRunBatch: a tool the caller
-// cannot use is absent from tools/list. That is the gate the browser's "Run analysis" button uses. The
+// A run tool is offered only to a credential that holds its runs scope (ADR 0054) and whose account holds
+// PermRunBatch: a tool the caller cannot use is absent from tools/list. That is the gate the browser's "Run
+// analysis" button uses (runAvailableFor). The
 // batch console app (builtin:batch) is a different thing, the console's own entry, so its per-OU switch
 // does not decide whether the run tools exist. The per-OU workflow allow-list still applies on every call.
 
@@ -40,12 +42,6 @@ const (
 	mcpRunOffsetMax     = 10000 // list_my_runs offset ceiling
 )
 
-// mcpRunAvailable is whether the caller may use the run tools right now: the role holds PermRunBatch, as the
-// browser's Run analysis button requires. It is read on every request.
-func (s *Server) mcpRunAvailable(c *mcpCaller) bool {
-	return s.hasPerm(c.user, PermRunBatch)
-}
-
 // mcpRunnableTargets is the workflows the caller may start a run of through MCP: the run dialog's list
 // (the per-OU allow-list applied) narrowed to those that can serve the run or batch surface.
 func (s *Server) mcpRunnableTargets(user string) []BatchTarget {
@@ -61,13 +57,13 @@ func (s *Server) mcpRunnableTargets(user string) []BatchTarget {
 func (s *Server) mcpRunTools() []mcpTool {
 	write := mcpWrite
 	return []mcpTool{
-		{name: "list_run_targets", minLevel: mcpLevelAccount, needsRun: true, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "list_run_targets", scope: scopeRunsRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "list_run_targets", Title: "List the analyses you can run",
 				Description: "List the workflows this account may run, each with the inputs start_run needs (key, type, whether " +
 					"it is required, the choices of a select), plus the run quota and urgent-ticket balance. Call this before start_run.",
 				InputSchema: mcpListTargetsSchema(), Annotations: mcpReadOnly()}, s.mcpListRunTargets(c))
 		}},
-		{name: "start_run", minLevel: mcpLevelAccount, needsRun: true, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "start_run", scope: scopeRunsWrite, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "start_run", Title: "Start an analysis run",
 				Description: "Submit one run (one row) or a batch (several rows) of a workflow from list_run_targets. It spends the " +
 					"account's run quota and, for priority urgent, an urgent ticket, exactly as the portal's run dialog does. It returns " +
@@ -78,7 +74,7 @@ func (s *Server) mcpRunTools() []mcpTool {
 					"twice and spends the quota twice.",
 				InputSchema: mcpStartRunSchema(), Annotations: write(false)}, s.mcpStartRun(c))
 		}},
-		{name: "get_run", minLevel: mcpLevelAccount, needsRun: true, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "get_run", scope: scopeRunsRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "get_run", Title: "Check on a run",
 				Description: "A run's state: queued (with how many runs are ahead), scheduled, running or finished, per-row counts, " +
 					"errors, and, once done is true, the ids and titles of the reports it produced (only reports this account may " +
@@ -87,12 +83,12 @@ func (s *Server) mcpRunTools() []mcpTool {
 					"search_reports by symbol and date.",
 				InputSchema: mcpRunIDSchema(), Annotations: mcpReadOnly()}, s.mcpGetRun(c))
 		}},
-		{name: "list_my_runs", minLevel: mcpLevelAccount, needsRun: true, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "list_my_runs", scope: scopeRunsRead, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "list_my_runs", Title: "List my runs",
 				Description: "This account's own runs, newest first, in pages (limit, offset). Only the account's own runs are listed.",
 				InputSchema: mcpListRunsSchema(), Annotations: mcpReadOnly()}, s.mcpListMyRuns(c))
 		}},
-		{name: "cancel_run", minLevel: mcpLevelAccount, needsRun: true, register: func(srv *mcp.Server, c *mcpCaller) {
+		{name: "cancel_run", scope: scopeRunsWrite, register: func(srv *mcp.Server, c *mcpCaller) {
 			mcp.AddTool(srv, &mcp.Tool{Name: "cancel_run", Title: "Cancel a run",
 				Description: "Cancel one of this account's own runs that is still queued, scheduled or running. A run that has " +
 					"already finished is left as it is. Cancelling does not refund run quota or an urgent ticket.",
@@ -484,7 +480,7 @@ func (s *Server) mcpStartRun(c *mcpCaller) mcp.ToolHandlerFor[mcpStartRunIn, mcp
 		}
 		out, serr := s.submitRun(c.user, runSubmitIn{TargetID: in.TargetID, Concurrency: in.Concurrency, MaxRetries: in.MaxRetries,
 			Priority: priority, RunAt: in.RunAt, Rows: in.Rows, Surface: surface},
-			runOrigin{IP: s.auditIP(c.req), Via: "mcp", TokenID: c.tokenID})
+			s.mcpOrigin(c))
 		if serr != nil {
 			return nil, mcpStartRunOut{}, mcpSubmitError(serr, len(in.Rows))
 		}
@@ -500,7 +496,7 @@ func (s *Server) mcpStartRun(c *mcpCaller) mcp.ToolHandlerFor[mcpStartRunIn, mcp
 		}
 		job, ok := s.st.GetBatchJob(out.JobID)
 		if !ok {
-			return nil, mcpStartRunOut{}, errors.New("the run was queued but could not be read back; call list_my_runs")
+			return nil, mcpStartRunOut{}, &svcError{Status: http.StatusInternalServerError, Code: "read_back_failed", Msg: "the run was queued but could not be read back; call list_my_runs"}
 		}
 		st := s.mcpRunStateOf(c, job, false)
 		res := mcpStartRunOut{Run: &st, Priority: out.Priority, Downgraded: out.Downgraded}
@@ -529,6 +525,8 @@ func mcpCheckRowCaps(rows []map[string]string) error {
 // mcpSubmitError words a refused submission for a model: the portal's own sentence, and for a quota refusal
 // the numbers the run dialog shows.
 func mcpSubmitError(e *runSubmitErr, rows int) error {
+	// The status and code are the portal's own for this refusal; the MCP surface shows only the words, and
+	// the machine API answers with all three.
 	switch e.Code {
 	case "quota_exceeded":
 		limit, _ := e.Extra["limit"].(int)
@@ -540,14 +538,14 @@ func mcpSubmitError(e *runSubmitErr, rows int) error {
 		} else {
 			msg += "; this quota does not reset"
 		}
-		return errors.New(msg)
+		return &svcError{Status: e.Status, Code: e.Code, Msg: msg}
 	case "ou_policy_unavailable":
-		return errors.New("the organizational policy could not be read, so the run was not started; try again shortly")
+		return &svcError{Status: e.Status, Code: e.Code, Msg: "the organizational policy could not be read, so the run was not started; try again shortly"}
 	}
 	if e.Status >= 500 {
-		return errors.New("the run could not be started, try again")
+		return &svcError{Status: e.Status, Code: e.Code, Msg: "the run could not be started, try again"}
 	}
-	return errors.New(e.Msg)
+	return &svcError{Status: e.Status, Code: e.Code, Msg: e.Msg}
 }
 
 // ---------- get_run ----------
@@ -646,9 +644,9 @@ func (s *Server) mcpCancelRun(c *mcpCaller) mcp.ToolHandlerFor[mcpRunIDIn, mcpCa
 		if mcpJobDone(job.Status) {
 			return nil, mcpCancelRunOut{ID: job.ID, Status: job.Status, Note: "this run had already ended, so there was nothing to cancel"}, nil
 		}
-		changed, err := s.cancelRun(c.user, job, runOrigin{IP: s.auditIP(c.req), Via: "mcp", TokenID: c.tokenID})
+		changed, err := s.cancelRun(c.user, job, s.mcpOrigin(c))
 		if err != nil {
-			return nil, mcpCancelRunOut{}, errors.New("the run could not be cancelled, try again")
+			return nil, mcpCancelRunOut{}, &svcError{Status: http.StatusInternalServerError, Code: "cancel_failed", Msg: "the run could not be cancelled, try again"}
 		}
 		// The status after the call is the truth: a run that finished in between, or was already being
 		// cancelled, was not cancelled by this call.

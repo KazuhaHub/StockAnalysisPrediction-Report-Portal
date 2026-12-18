@@ -63,6 +63,12 @@ type AccountToken struct {
 	LastUsedIP string `json:"last_used_ip"`
 	RevokedAt  string `json:"revoked_at"`
 	RevokedBy  string `json:"revoked_by"`
+	// Scopes is the canonical grant (ADR 0054) the credential was created with, space-separated. Empty is
+	// NULL in the table: no narrowing, which is every credential created before the grant model.
+	Scopes string `json:"-"`
+	// Surfaces is where the credential may be used: mcp, api or mcp,api. Empty is NULL in the table: mcp only,
+	// which every credential created before the field existed was. An OAuth credential is always mcp only.
+	Surfaces string `json:"-"`
 
 	// accessExpires is, for an OAuth grant shown by its refresh token's end (withGrantExpiry), the real expiry
 	// of its current access token: an hour after the grant was last used, which the idle window counts from.
@@ -120,12 +126,12 @@ func (t AccountToken) StatusUnder(now time.Time, maxDays int) string {
 }
 
 const accountTokenSelect = `SELECT id,username,name,kind,token_prefix,level,COALESCE(client_id,''),created_at,expires_at,
-	COALESCE(last_used_at,''),COALESCE(last_used_ip,''),COALESCE(revoked_at,''),COALESCE(revoked_by,'')`
+	COALESCE(last_used_at,''),COALESCE(last_used_ip,''),COALESCE(revoked_at,''),COALESCE(revoked_by,''),COALESCE(scopes,''),COALESCE(surfaces,'')`
 
 func scanAccountToken(sc func(...any) error) (AccountToken, error) {
 	var t AccountToken
 	err := sc(&t.ID, &t.Username, &t.Name, &t.Kind, &t.Prefix, &t.Level, &t.ClientID, &t.CreatedAt, &t.ExpiresAt,
-		&t.LastUsedAt, &t.LastUsedIP, &t.RevokedAt, &t.RevokedBy)
+		&t.LastUsedAt, &t.LastUsedIP, &t.RevokedAt, &t.RevokedBy, &t.Scopes, &t.Surfaces)
 	return t, err
 }
 
@@ -142,15 +148,23 @@ func (s *Store) CreateAccountToken(t AccountToken, tokenHash string) (int64, err
 	if t.ClientID != "" {
 		client = t.ClientID
 	}
-	return s.insertID(insertAccountTokenSQL, t.Username, t.Name, t.Kind, tokenHash, t.Prefix, t.Level, client, t.CreatedAt, t.ExpiresAt)
+	return s.insertID(insertAccountTokenSQL, t.Username, t.Name, t.Kind, tokenHash, t.Prefix, t.Level, client, t.CreatedAt, t.ExpiresAt, scopesColumn(t.Scopes), scopesColumn(t.Surfaces))
 }
 
 // errMCPTokenCap is CreateAccountTokenCapped's refusal: the account already holds the most live credentials
 // it may.
 var errMCPTokenCap = errors.New("mcp: the account holds the most live credentials it may")
 
-const insertAccountTokenSQL = `INSERT INTO account_tokens(username,name,kind,token_hash,token_prefix,level,client_id,created_at,expires_at)
-		VALUES(?,?,?,?,?,?,?,?,?)`
+const insertAccountTokenSQL = `INSERT INTO account_tokens(username,name,kind,token_hash,token_prefix,level,client_id,created_at,expires_at,scopes,surfaces)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?)`
+
+// scopesColumn is the stored form of a credential's grant: NULL when it has none.
+func scopesColumn(scopes string) any {
+	if scopes == "" {
+		return nil
+	}
+	return scopes
+}
 
 // CreateAccountTokenCapped is CreateAccountToken that refuses, in the same transaction that writes the
 // row, once the account holds max live credentials. Counting and inserting under the membership writer
@@ -177,7 +191,7 @@ func (s *Store) CreateAccountTokenCapped(t AccountToken, tokenHash string, now t
 		if n >= max {
 			return errMCPTokenCap
 		}
-		args := []any{t.Username, t.Name, t.Kind, tokenHash, t.Prefix, t.Level, client, t.CreatedAt, t.ExpiresAt}
+		args := []any{t.Username, t.Name, t.Kind, tokenHash, t.Prefix, t.Level, client, t.CreatedAt, t.ExpiresAt, scopesColumn(t.Scopes), scopesColumn(t.Surfaces)}
 		if s.driver == "postgres" {
 			return e.queryRow(insertAccountTokenSQL+" RETURNING id", args...).Scan(&id)
 		}
@@ -505,7 +519,7 @@ func (s *Store) ListAllAccountTokens(f AccountTokenFilter) ([]AccountTokenRow, i
 	}
 	q := `SELECT t.id,t.username,t.name,t.kind,t.token_prefix,t.level,COALESCE(t.client_id,''),t.created_at,t.expires_at,
 		COALESCE(t.last_used_at,''),COALESCE(t.last_used_ip,''),COALESCE(t.revoked_at,''),COALESCE(t.revoked_by,''),
-		COALESCE(u.group_id,0)` + from + ` ORDER BY t.id DESC LIMIT ? OFFSET ?`
+		COALESCE(u.group_id,0),COALESCE(t.scopes,''),COALESCE(t.surfaces,'')` + from + ` ORDER BY t.id DESC LIMIT ? OFFSET ?`
 	rows, err := s.query(q, append(args, limit, max(f.Offset, 0))...)
 	if err != nil {
 		return nil, 0, err
@@ -516,7 +530,7 @@ func (s *Store) ListAllAccountTokens(f AccountTokenFilter) ([]AccountTokenRow, i
 		var r AccountTokenRow
 		t := &r.AccountToken
 		if err := rows.Scan(&t.ID, &t.Username, &t.Name, &t.Kind, &t.Prefix, &t.Level, &t.ClientID, &t.CreatedAt, &t.ExpiresAt,
-			&t.LastUsedAt, &t.LastUsedIP, &t.RevokedAt, &t.RevokedBy, &r.OU); err != nil {
+			&t.LastUsedAt, &t.LastUsedIP, &t.RevokedAt, &t.RevokedBy, &r.OU, &t.Scopes, &t.Surfaces); err != nil {
 			return nil, 0, err
 		}
 		out = append(out, r)

@@ -31,6 +31,8 @@ interface AuthCtx {
   showVersion: boolean
   /** MCP is usable by this account (server-resolved). Read it through useMcpAvailable, never directly. */
   mcpAvailable: boolean
+  /** The REST API is usable by this account (server-resolved). Read it through useApiAvailable. */
+  apiAvailable: boolean
   refresh: () => Promise<void> // re-read /api/me after a credential change
   // The session ended while the page was open, rather than never having existed. The login form
   // says so; without it, being thrown back to a blank login page reads as the app losing its place.
@@ -117,6 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       mustEnroll: me?.must_enroll_2fa ?? false,
       showVersion: me?.show_version ?? me?.admin ?? false,
       mcpAvailable: me?.mcp_available ?? false,
+      apiAvailable: me?.api_available ?? false,
       refresh: async () => {
         try {
           setMe(await api.get<Me>('/api/me'))

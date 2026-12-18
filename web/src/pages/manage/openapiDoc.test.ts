@@ -37,6 +37,16 @@ const spec = {
   },
 }
 
+describe('x-scope', () => {
+  const doc = (op: Record<string, unknown>) => specToEndpoints({ paths: { '/x': { get: op } } }, '').endpoints[0]
+  it('carries the registry name as written', () => {
+    expect(doc({ 'x-scope': 'reports:write' }).scope).toBe('reports:write')
+  })
+  it('does not invent a scope for a route that names none', () => {
+    expect(doc({}).scope).toBe('')
+  })
+})
+
 describe('specToEndpoints', () => {
   const { conventions, endpoints } = specToEndpoints(spec, 'https://x.com')
 

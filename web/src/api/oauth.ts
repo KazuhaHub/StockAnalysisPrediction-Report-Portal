@@ -16,6 +16,14 @@ export interface OAuthRequestInfo {
   lifetime_days: number
   /** The person signed in a few minutes ago, which stands in for the password prompt on Allow. */
   recent_signin?: boolean
+  /** What the client asked for, expanded to every level it implies (ADR 0054). */
+  requested_scopes?: string[]
+  /** What the person's account may grant right now, expanded. */
+  allowed_scopes?: string[]
+  /** What the form ticks: the request, or the old default of its level, narrowed to what is allowed. */
+  default_scopes?: string[]
+  /** The client named resource:level scopes. False: it asked for nothing in particular and the level choice stands. */
+  scopes_named?: boolean
   client: { id: string; name: string }
   /** Where the app is sent afterwards. kind is web (https), local (loopback) or app (a custom scheme). */
   redirect: { uri: string; kind: 'web' | 'local' | 'app' | ''; host: string }

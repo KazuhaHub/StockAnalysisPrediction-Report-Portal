@@ -30,11 +30,21 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string, o?: Re
 
 const RAW = 'rpm_secretvalue0123456789abcdefghijklmnop'
 const tok = (over: Record<string, unknown>) => ({
-  id: 1, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective_level: 'read', client_id: '', status: 'active',
+  id: 1, username: 'alice', name: 'laptop', kind: 'personal', prefix: 'rpm_ab12', level: 'read', effective: { mcp: { level: 'read' } }, client_id: '', status: 'active',
   created_at: '2026-12-01T09:00:00Z', expires_at: '2027-01-01T09:00:00Z', last_used_at: '2026-12-05T10:00:00Z', last_used_ip: '198.51.100.9',
   revoked_at: '', revoked_by: '', ...over,
 })
 let list: Record<string, unknown>
+const res = (name: string, over: Record<string, unknown> = {}) => ({ name, levels: ['read', 'write'], machine: 'write', account: 'write', app: 'write', needs_run: false, needs_recurring: false, ...over })
+const RESOURCES = [res('reports'), res('tracking'), res('predictions', { levels: ['read'] }), res('runs', { machine: '' }), res('schedules', { machine: '' }), res('notifications', { levels: ['write'], machine: '', account: '' }), res('extensions', { machine: '', account: '' })]
+let scopesInfo: Record<string, unknown>
+const FULL = ['reports:read', 'reports:write', 'tracking:read', 'tracking:write', 'predictions:read', 'runs:read', 'runs:write', 'schedules:read', 'schedules:write']
+// What the backend gives a token that names no grant (GET /api/scopes, account.defaults): the library's reads at
+// the read level, everything grantable at the account level. The panel must tick exactly this.
+const READ_DEFAULT = ['reports:read', 'tracking:read', 'predictions:read']
+const accountInfo = (grantable: string[], defaults?: { read: string[]; account: string[] }) =>
+  ({ level: 'account', enabled: true, grantable, defaults: defaults ?? { read: READ_DEFAULT.filter((s) => grantable.includes(s)), account: grantable } })
+const cell = (resource: string, level: string) => screen.getByLabelText(`scopes.resource.${resource} scopes.level.${level}`) as HTMLInputElement
 const mount = () => render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel /></App></ConfigProvider></MemoryRouter>)
 const mountFor = (id: string) => render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel client={mcpClientById(id)} /></App></ConfigProvider></MemoryRouter>)
 async function createToken() {
@@ -75,9 +85,10 @@ const proofInput = () => waitFor(() => {
 describe('McpTokensPanel', () => {
   beforeEach(() => {
     authMock.totpEnabled = false
-    list = { enabled: true, policy: { access: 'account', max_days: 90, ou: 1 }, tokens: [tok({ id: 1 }), tok({ id: 2, name: 'ended', status: 'expired', effective_level: '' })] }
+    list = { enabled: true, policy: { access: 'account', max_days: 90, ou: 1 }, tokens: [tok({ id: 1 }), tok({ id: 2, name: 'ended', status: 'expired', effective: {} })] }
+    scopesInfo = { levels: ['read', 'write'], resources: RESOURCES, machine_presets: [], account: { ...accountInfo(FULL), api: accountInfo(FULL) } }
     apiMock.get.mockReset().mockImplementation((url: string) =>
-      Promise.resolve(url === '/api/account/stepup/policy' ? { password: true, sso: false } : list))
+      Promise.resolve(url === '/api/account/stepup/policy' ? { password: true, sso: false } : url === '/api/scopes' ? scopesInfo : list))
     apiMock.post.mockReset().mockResolvedValue({ ok: true })
     apiMock.del.mockReset().mockResolvedValue({ ok: true })
     apiMock.stepUp.mockReset().mockResolvedValue({ ok: true, token: RAW, item: tok({ id: 3, name: 'work laptop' }) })
@@ -97,7 +108,7 @@ describe('McpTokensPanel', () => {
   describe('a unit that limits the sign-in methods', () => {
     it('hides the create button and says tokens are not allowed when the token method is off, keeping the list', async () => {
       list.policy = { access: 'account', max_days: 90, auth_methods: 'oauth', ou: 1 }
-      list.tokens = [tok({ id: 1, status: 'suspended', effective_level: '' })]
+      list.tokens = [tok({ id: 1, status: 'suspended', effective: {} })]
       mount()
       expect(await screen.findByText('laptop')).toBeTruthy()
       expect(screen.queryByRole('button', { name: /mcp.me.create$/ })).toBeNull()
@@ -108,7 +119,7 @@ describe('McpTokensPanel', () => {
 
     it('keeps creating tokens when only OAuth is off, and says the connected apps are suspended', async () => {
       list.policy = { access: 'account', max_days: 90, auth_methods: 'token', ou: 1 }
-      list.tokens = [tok({ id: 1 }), tok({ id: 5, name: 'Claude', kind: 'oauth', status: 'suspended', effective_level: '', client_id: 'rpc_x' })]
+      list.tokens = [tok({ id: 1 }), tok({ id: 5, name: 'Claude', kind: 'oauth', status: 'suspended', effective: {}, client_id: 'rpc_x' })]
       mount()
       expect(await screen.findByRole('button', { name: /mcp.me.create$/ })).toBeTruthy()
       expect(screen.queryByText('mcp.me.tokenOff')).toBeNull()
@@ -143,7 +154,7 @@ describe('McpTokensPanel', () => {
       fireEvent.change(await proofInput(), { target: { value: 'pw' } })
       fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
       await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalledTimes(1))
-      expect(apiMock.stepUp).toHaveBeenCalledWith('POST', '/api/me/mcp/tokens', 'pw', { name: 'forever', level: 'read', never: true })
+      expect(apiMock.stepUp).toHaveBeenCalledWith('POST', '/api/me/mcp/tokens', 'pw', { name: 'forever', level: 'read', never: true, surfaces: ['mcp'] })
     })
 
     it('still sends a lifetime when never is not ticked', async () => {
@@ -152,7 +163,7 @@ describe('McpTokensPanel', () => {
       fireEvent.change(await proofInput(), { target: { value: 'pw' } })
       fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
       await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalledTimes(1))
-      expect(apiMock.stepUp.mock.calls[0][3]).toEqual({ name: 'work laptop', level: 'read', days: 30 })
+      expect(apiMock.stepUp.mock.calls[0][3]).toEqual({ name: 'work laptop', level: 'read', days: 30, surfaces: ['mcp'] })
     })
   })
 
@@ -203,7 +214,7 @@ describe('McpTokensPanel', () => {
     const source = { data: { ...(list as object), tokens: [] } as never, error: '', loading: false, reload: vi.fn().mockResolvedValue(undefined) }
     render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel source={source} /></App></ConfigProvider></MemoryRouter>)
     expect(await screen.findByRole('button', { name: /mcp.me.create$/ })).toBeTruthy()
-    expect(apiMock.get).not.toHaveBeenCalled()
+    expect(apiMock.get.mock.calls.filter(([u]) => u === '/api/me/mcp/tokens')).toEqual([])
   })
 
   it('shows the assistant being set up its own configuration, with the token in it', async () => {
@@ -219,9 +230,16 @@ describe('McpTokensPanel', () => {
   })
 
   it('says a token acts at a lower level when its unit has narrowed it', async () => {
-    list.tokens = [tok({ level: 'account', effective_level: 'read' })]
+    list.tokens = [tok({ level: 'account', effective: { mcp: { level: 'read' } } })]
     mount()
-    expect(await screen.findByText('mcp.effectiveAt:{"level":"mcp.level.read"}')).toBeTruthy()
+    expect(await screen.findByText('mcp.effectiveOn:{"surface":"mcp.surface.mcp","level":"mcp.level.read"}')).toBeTruthy()
+  })
+
+  it('shows both surfaces of a token that carries both, each with its own level', async () => {
+    list.tokens = [tok({ level: 'account', surfaces: ['mcp', 'api'], effective: { mcp: { level: 'account' }, api: { level: 'read' } } })]
+    mount()
+    expect(await screen.findByText('mcp.effectiveOn:{"surface":"mcp.surface.mcp","level":"mcp.level.account"}')).toBeTruthy()
+    expect(screen.getByText('mcp.effectiveOn:{"surface":"mcp.surface.api","level":"mcp.level.read"}')).toBeTruthy()
   })
 
   it('asks for the proof before it creates, and sends the form and the proof in one request', async () => {
@@ -233,7 +251,7 @@ describe('McpTokensPanel', () => {
     fireEvent.change(await proofInput(), { target: { value: 'correct horse' } })
     fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
     await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalledTimes(1))
-    expect(apiMock.stepUp).toHaveBeenCalledWith('POST', '/api/me/mcp/tokens', 'correct horse', { name: 'work laptop', level: 'read', days: 30 })
+    expect(apiMock.stepUp).toHaveBeenCalledWith('POST', '/api/me/mcp/tokens', 'correct horse', { name: 'work laptop', level: 'read', days: 30, surfaces: ['mcp'] })
     expect(apiMock.post).not.toHaveBeenCalled()
   })
 
@@ -260,7 +278,7 @@ describe('McpTokensPanel', () => {
     fireEvent.change(await proofInput(), { target: { value: 'pw' } })
     fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
     await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalled())
-    expect(apiMock.stepUp.mock.calls[0][3]).toEqual({ name: 'short', level: 'read', days: 7 })
+    expect(apiMock.stepUp.mock.calls[0][3]).toEqual({ name: 'short', level: 'read', days: 7, surfaces: ['mcp'] })
   })
 
   it('does not offer the account level in a unit that only allows read', async () => {
@@ -272,6 +290,223 @@ describe('McpTokensPanel', () => {
     await waitFor(() => { if (!document.querySelector('.ant-select-dropdown')) throw new Error('the list is not open') })
     expect(document.querySelector('.ant-select-item-option[title="mcp.level.read"]')).not.toBeNull()
     expect(document.querySelector('.ant-select-item-option[title="mcp.level.account"]')).toBeNull()
+  })
+
+  describe('surfaces', () => {
+    const mountApi = () => render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><App><McpTokensPanel surface="api" /></App></ConfigProvider></MemoryRouter>)
+    const apiList = (over: Record<string, unknown> = {}) => ({ enabled: true, api_enabled: true, policy: { access: 'account', api_access: 'account', max_days: 90, ou: 1 }, tokens: [], ...over })
+    const send = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'mcp.me.createAction' }))
+      fireEvent.change(await proofInput(), { target: { value: 'pw' } })
+      fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+      await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalledTimes(1))
+      return apiMock.stepUp.mock.calls[0][3]
+    }
+    const openForm = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: /mcp.me.create$/ }))
+      fireEvent.change(await screen.findByPlaceholderText('mcp.me.namePlaceholder'), { target: { value: 'both' } })
+    }
+    const box = (name: RegExp | string) => screen.getByRole('checkbox', { name }) as HTMLInputElement
+
+    it('shows where each token works as tags, and reads a token with no surfaces as MCP only', async () => {
+      list.tokens = [tok({ id: 1, name: 'script', surfaces: ['api'] }), tok({ id: 2, name: 'both', surfaces: ['mcp', 'api'] }), tok({ id: 3, name: 'old' })]
+      mount()
+      await screen.findByText('script')
+      const rows = [...document.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('.rp-surface-tag')].map((t) => t.textContent))
+      expect(rows).toEqual([['mcp.surface.api'], ['mcp.surface.mcp', 'mcp.surface.api'], ['mcp.surface.mcp']])
+    })
+
+    it('makes an MCP token on the connect page and offers the API as a second box', async () => {
+      list = { ...list, api_enabled: true, policy: { access: 'account', api_access: 'account', max_days: 90, ou: 1 } }
+      mount()
+      await openForm()
+      expect(box('mcp.surface.mcp').checked).toBe(true)
+      expect(box('mcp.surface.api').checked).toBe(false)
+      expect(await send()).toMatchObject({ surfaces: ['mcp'] })
+    })
+
+    it('makes an API token on the API page', async () => {
+      list = apiList()
+      mountApi()
+      await openForm()
+      expect(box('mcp.surface.api').checked).toBe(true)
+      expect(box('mcp.surface.mcp').checked).toBe(false)
+      expect(await send()).toMatchObject({ surfaces: ['api'] })
+    })
+
+    it('sends both surfaces, in the server order, when both are ticked from either page', async () => {
+      list = apiList()
+      mountApi()
+      await openForm()
+      fireEvent.click(box('mcp.surface.mcp'))
+      expect((await send()).surfaces).toEqual(['mcp', 'api'])
+    })
+
+    it('will not create with no surface ticked', async () => {
+      list = apiList()
+      mountApi()
+      await openForm()
+      fireEvent.click(box('mcp.surface.api'))
+      fireEvent.click(screen.getByRole('button', { name: 'mcp.me.createAction' }))
+      expect(await screen.findByText('mcp.me.surfacesRequired')).toBeTruthy()
+      expect(apiMock.stepUp).not.toHaveBeenCalled()
+    })
+
+    it('disables the other surface while the account cannot use it, and says so', async () => {
+      list = apiList({ enabled: false })
+      mountApi()
+      await openForm()
+      const mcp = screen.getByRole('checkbox', { name: /mcp\.surface\.mcp/ }) as HTMLInputElement
+      expect(mcp.disabled).toBe(true)
+      expect(mcp.closest('label')?.textContent).toContain('mcp.me.surfaceUnavailable')
+    })
+
+    it('caps the level at the lowest of the surfaces ticked', async () => {
+      list = apiList({ policy: { access: 'account', api_access: 'read', max_days: 90, ou: 1 } })
+      mount()
+      await openForm()
+      const levelOptions = async () => {
+        fireEvent.mouseDown(within(dialog()).getAllByRole('combobox')[0])
+        await waitFor(() => { if (!document.querySelector('.ant-select-dropdown')) throw new Error('the list is not open') })
+        return [...document.querySelectorAll('.ant-select-item-option')].map((o) => o.getAttribute('title'))
+      }
+      expect(await levelOptions()).toEqual(['mcp.level.read', 'mcp.level.account'])
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+      fireEvent.click(box('mcp.surface.api'))
+      await waitFor(async () => expect(await levelOptions()).toEqual(['mcp.level.read']))
+    })
+
+    it('words the panel for the surface of its page', async () => {
+      list = apiList({ api_enabled: false })
+      mountApi()
+      expect(await screen.findByText('apiAccess.tokens.title')).toBeTruthy()
+      expect(screen.getByText('apiAccess.offPortal')).toBeTruthy()
+      expect(screen.queryByText('mcp.me.title')).toBeNull()
+      cleanup()
+      list = { ...list, enabled: false }
+      mount()
+      expect(await screen.findByText('mcp.me.title')).toBeTruthy()
+      expect(screen.getByText('mcp.me.offPortal')).toBeTruthy()
+    })
+
+    it('keeps the assistant pointers to the connect page', async () => {
+      list = apiList()
+      mountApi()
+      await screen.findByText('apiAccess.tokens.title')
+      expect(screen.queryByText(/mcp\.me\.urlHint/)).toBeNull()
+    })
+  })
+
+  describe('the permission grid', () => {
+    const submit = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'mcp.me.createAction' }))
+      fireEvent.change(await proofInput(), { target: { value: 'pw' } })
+      fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+      await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalledTimes(1))
+      return apiMock.stepUp.mock.calls[0][3]
+    }
+    const openForm = async (name = 'grid') => {
+      fireEvent.click(await screen.findByRole('button', { name: /mcp.me.create$/ }))
+      fireEvent.change(await screen.findByPlaceholderText('mcp.me.namePlaceholder'), { target: { value: name } })
+      await screen.findByLabelText('scopes.resource.reports scopes.level.write')
+    }
+
+    const accountLevel = async () => {
+      fireEvent.mouseDown(within(dialog()).getAllByRole('combobox')[0])
+      await waitFor(() => { if (!document.querySelector('.ant-select-item-option[title="mcp.level.account"]')) throw new Error('the list is not open') })
+      fireEvent.click(document.querySelector('.ant-select-item-option[title="mcp.level.account"]')!)
+    }
+
+    it('starts on read of everything the account may grant at the read level, and names no grant when left alone', async () => {
+      mount()
+      await openForm()
+      expect(cell('reports', 'read').checked).toBe(true)
+      expect(cell('predictions', 'read').checked).toBe(true)
+      expect(cell('reports', 'write').disabled).toBe(true)
+      expect(await submit()).toEqual({ name: 'grid', level: 'read', days: 30, surfaces: ['mcp'] })
+    })
+
+    it('ticks the backend default at the read level, which leaves out the run and schedule reads, and sends a grant once it differs', async () => {
+      mount()
+      await openForm()
+      // The account may grant runs:read, but a token that names no grant does not hold it: the grid must not
+      // show it ticked, or the token would get less than the grid said.
+      expect(cell('runs', 'none').checked).toBe(true)
+      expect(cell('schedules', 'none').checked).toBe(true)
+      fireEvent.click(cell('runs', 'read'))
+      expect(await submit()).toEqual({ name: 'grid', level: 'read', days: 30, surfaces: ['mcp'], scopes: ['reports:read', 'tracking:read', 'predictions:read', 'runs:read'] })
+    })
+
+    it('shows exactly the backend default whatever it is: the grid holds no default of its own', async () => {
+      scopesInfo.account = accountInfo(FULL, { read: ['reports:read', 'runs:read'], account: FULL })
+      mount()
+      await openForm()
+      expect(cell('reports', 'read').checked).toBe(true)
+      expect(cell('runs', 'read').checked).toBe(true)
+      expect(cell('tracking', 'none').checked).toBe(true)
+      expect(await submit()).toEqual({ name: 'grid', level: 'read', days: 30, surfaces: ['mcp'] })
+    })
+
+    it('offers the write cells and ticks everything grantable when the level is account', async () => {
+      mount()
+      await openForm()
+      await accountLevel()
+      await waitFor(() => expect(cell('reports', 'write').checked).toBe(true))
+      expect(cell('runs', 'write').checked).toBe(true)
+      expect(cell('reports', 'write').disabled).toBe(false)
+    })
+
+    it('disables what the account cannot grant', async () => {
+      scopesInfo.account = accountInfo(['reports:read', 'reports:write'])
+      mount()
+      await openForm()
+      await accountLevel()
+      await waitFor(() => expect(cell('reports', 'write').disabled).toBe(false))
+      expect(cell('tracking', 'read').disabled).toBe(true)
+      expect(cell('runs', 'write').disabled).toBe(true)
+      expect(cell('extensions', 'read').disabled).toBe(true)
+      expect(cell('reports', 'write').disabled).toBe(false)
+    })
+
+    it('sends the grant when it was narrowed', async () => {
+      mount()
+      await openForm()
+      await accountLevel()
+      await waitFor(() => expect(cell('runs', 'write').checked).toBe(true))
+      fireEvent.click(cell('runs', 'none'))
+      fireEvent.click(cell('schedules', 'none'))
+      fireEvent.click(cell('tracking', 'read'))
+      expect(await submit()).toEqual({ name: 'grid', level: 'account', days: 30, surfaces: ['mcp'], scopes: ['reports:write', 'tracking:read', 'predictions:read'] })
+    })
+
+    it('refuses to create a token with nothing granted', async () => {
+      scopesInfo.account = accountInfo(['reports:read'])
+      mount()
+      await openForm()
+      fireEvent.click(cell('reports', 'none'))
+      fireEvent.click(screen.getByRole('button', { name: 'mcp.me.createAction' }))
+      expect(await screen.findByText('scopes.pickOne')).toBeTruthy()
+      expect(document.querySelector('input[type="password"]')).toBeNull()
+    })
+
+    it('shows what each listed token holds', async () => {
+      list.tokens = [tok({ id: 1, scopes: ['reports:write', 'tracking:read'] }), tok({ id: 2, name: 'open', scopes: null })]
+      mount()
+      await screen.findByText('laptop')
+      expect(screen.getByText('scopes.resource.reports·scopes.levelShort.write')).toBeTruthy()
+      expect(screen.getByText('scopes.resource.tracking·scopes.levelShort.read')).toBeTruthy()
+      expect(screen.getByText('scopes.accountDefault')).toBeTruthy()
+    })
+
+    it('says which scopes the server refused', async () => {
+      apiMock.stepUp.mockRejectedValue(new ApiErrorMock(403, 'no', 'scope_not_allowed', { scopes: ['runs:write'] }))
+      mount()
+      await openForm()
+      fireEvent.click(screen.getByRole('button', { name: 'mcp.me.createAction' }))
+      fireEvent.change(await proofInput(), { target: { value: 'pw' } })
+      fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
+      expect(await findFailure('err.scope_not_allowed:{"scopes":"scopes.resource.runs·scopes.levelShort.write"}')).toBeTruthy()
+    })
   })
 
   it('refuses a blank name before asking for a proof', async () => {
@@ -410,7 +645,7 @@ describe('McpTokensPanel creating through an identity provider (step-up by SSO o
     cleanup()
     mount()
     await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalledTimes(1))
-    expect(apiMock.stepUp).toHaveBeenCalledWith('POST', '/api/me/mcp/tokens', '', { name: 'work laptop', level: 'read', days: 30 })
+    expect(apiMock.stepUp).toHaveBeenCalledWith('POST', '/api/me/mcp/tokens', '', { name: 'work laptop', level: 'read', days: 30, surfaces: ['mcp'] })
     expect((await screen.findByLabelText('mcp.me.tokenValue') as HTMLInputElement).value).toBe(RAW)
     expect(sessionStorage.getItem('rp_stepup_resume')).toBeNull()
     expect(Object.values(sessionStorage).join(' ')).not.toContain('work laptop')

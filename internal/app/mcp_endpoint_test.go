@@ -96,8 +96,10 @@ func TestMCPEndpointDefaultsToOffOnAFreshPortal(t *testing.T) {
 	wantNotFound(t, e.rpc(tok, "tools/list", nil))
 }
 
-// 7. Every machine token is refused on /mcp, whatever its scope.
-func TestMCPEndpointRefusesMachineTokens(t *testing.T) {
+// 7 (revised by ADR 0054). A machine token is accepted on /mcp and lists the tools its grant covers; a value
+// made to look like an account credential is still looked up as one, so a machine token cannot pass as an
+// account's, and neither a session cookie nor an app-bridge token opens the endpoint.
+func TestMCPEndpointAcceptsMachineTokensForTheirGrant(t *testing.T) {
 	forMCPEnvs(t, func(t *testing.T, e *mcpEnv) {
 		for _, scope := range []string{"all", "ingest", "query"} {
 			raw := "machine-" + scope + "-" + fmt.Sprint(time.Now().UnixNano())
@@ -107,9 +109,11 @@ func TestMCPEndpointRefusesMachineTokens(t *testing.T) {
 			if !e.s.st.TokenValid(raw, scope) {
 				t.Fatalf("the %s machine token is not valid on the machine API: the test proves nothing", scope)
 			}
-			w := e.rpc(raw, "tools/list", map[string]any{})
-			wantCode(t, w, 401, "invalid_token")
-			// Even a machine token made to look like an account credential finds no row.
+			// Each of the three covers reports:read, so each lists the five read tools and nothing else.
+			if got := sortedNames(e.toolNames(raw)); !slices.Equal(got, mcpReadTools) {
+				t.Errorf("the %s machine token sees %v, want %v", scope, got, mcpReadTools)
+			}
+			// Even a machine token made to look like an account credential finds no account row.
 			disguised := "rpm_" + strings.Repeat("A", 43)
 			if err := e.s.st.CreateToken(disguised, "disguised "+scope, scope, ""); err != nil {
 				t.Fatal(err)
@@ -117,7 +121,6 @@ func TestMCPEndpointRefusesMachineTokens(t *testing.T) {
 			wantCode(t, e.rpc(disguised, "tools/list", map[string]any{}), 401, "invalid_token")
 			e.s.st.exec(`DELETE FROM api_tokens WHERE token_hash=?`, tokenDigest(disguised))
 		}
-		// An app-bridge token (a scoped query token minted for an iframe) is a machine credential too.
 		// A session cookie opens nothing here.
 		req := sessionForPath(t, e.s, "alice", "", "/mcp")
 		req.Method = "POST"
@@ -406,7 +409,7 @@ func TestMCPOUPolicyLifecycle(t *testing.T) {
 		levels := map[string]string{}
 		for _, it := range list {
 			m := it.(map[string]any)
-			levels[m["level"].(string)] = m["effective_level"].(string)
+			levels[m["level"].(string)] = effLevel(m, "mcp").(string)
 		}
 		if levels["read"] != "read" || levels["account"] != "account" {
 			t.Fatalf("effective levels = %v", levels)
