@@ -39,6 +39,118 @@ const mount = (search = '?request=req123') => render(
   </MemoryRouter>,
 )
 
+const SCOPED = {
+  allowed_scopes: ['reports:read', 'reports:write', 'tracking:read', 'tracking:write', 'predictions:read', 'runs:read', 'runs:write'],
+  default_scopes: ['reports:read', 'tracking:read', 'predictions:read', 'runs:read'],
+  requested_scopes: ['reports:read', 'tracking:read', 'predictions:read', 'runs:read'],
+  scopes_named: false,
+}
+const box = (scope: string) => screen.getByRole('checkbox', { name: `scopes.word.${scope.replace(':', '.')}` }) as HTMLInputElement
+const allowButton = () => screen.getByRole('button', { name: 'oauth.consent.allow' })
+
+describe('OAuthConsentPage scopes', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    navMock.mockReset()
+    current = info({ recent_signin: true, ...SCOPED })
+    apiMock.get.mockReset().mockImplementation((url: string) => Promise.resolve(url === '/api/account/stepup/policy' ? { password: true, sso: false } : current))
+    apiMock.post.mockReset().mockResolvedValue({ redirect: 'https://claude.ai/cb?code=c' })
+    apiMock.stepUp.mockReset()
+  })
+  afterEach(() => cleanup())
+
+  it('lists the scopes in words, ticked as the server defaults them', async () => {
+    mount()
+    await screen.findByRole('checkbox', { name: 'scopes.word.reports.read' })
+    expect(box('reports:read').checked).toBe(true)
+    expect(box('reports:write').checked).toBe(false)
+    expect(box('runs:read').checked).toBe(true)
+    expect(box('predictions:read').checked).toBe(true)
+  })
+
+  it('sends only the level when the boxes were left alone, as before the registry', async () => {
+    mount()
+    await screen.findByRole('checkbox', { name: 'scopes.word.reports.read' })
+    fireEvent.click(allowButton())
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/api/oauth/requests/req123/decision', { allow: true, level: 'read' }))
+  })
+
+  it('sends the scopes that stay ticked when the person unticks one', async () => {
+    mount()
+    await screen.findByRole('checkbox', { name: 'scopes.word.runs.read' })
+    fireEvent.click(box('runs:read'))
+    fireEvent.click(allowButton())
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/api/oauth/requests/req123/decision', { allow: true, level: 'read', scopes: ['reports:read', 'tracking:read', 'predictions:read'] }))
+  })
+
+  it('ticks read with write, and unticks write with read', async () => {
+    mount()
+    await screen.findByRole('checkbox', { name: 'scopes.word.reports.write' })
+    fireEvent.click(await screen.findByLabelText('oauth.consent.level.account'))
+    fireEvent.click(box('tracking:read'))
+    expect(box('tracking:read').checked).toBe(false)
+    fireEvent.click(box('tracking:write'))
+    expect(box('tracking:write').checked).toBe(true)
+    expect(box('tracking:read').checked).toBe(true)
+    fireEvent.click(box('tracking:read'))
+    expect(box('tracking:write').checked).toBe(false)
+  })
+
+  it('offers the write boxes only at the account level, and ticks everything the account may grant there', async () => {
+    mount()
+    await screen.findByRole('checkbox', { name: 'scopes.word.reports.write' })
+    expect(box('reports:write').disabled).toBe(true)
+    fireEvent.click(await screen.findByLabelText('oauth.consent.level.account'))
+    await waitFor(() => expect(box('reports:write').disabled).toBe(false))
+    expect(box('reports:write').checked).toBe(true)
+    fireEvent.click(allowButton())
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/api/oauth/requests/req123/decision', { allow: true, level: 'account' }))
+  })
+
+  it('shows only what the client asked for when it named scopes, with no level choice, and sends them', async () => {
+    current = info({ recent_signin: true, ...SCOPED, scopes_named: true, requested_scopes: ['reports:read', 'reports:write', 'tracking:read'], default_scopes: ['reports:read', 'reports:write', 'tracking:read'] })
+    mount()
+    await screen.findByRole('checkbox', { name: 'scopes.word.reports.write' })
+    expect(screen.queryByRole('checkbox', { name: 'scopes.word.runs.read' })).toBeNull()
+    expect(screen.queryByLabelText('oauth.consent.level.account')).toBeNull()
+    fireEvent.click(box('tracking:read'))
+    fireEvent.click(allowButton())
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/api/oauth/requests/req123/decision', { allow: true, scopes: ['reports:write'] }))
+  })
+
+  it('sends a named request as it stands when nothing was unticked', async () => {
+    current = info({ recent_signin: true, ...SCOPED, scopes_named: true, requested_scopes: ['reports:read', 'tracking:read'], default_scopes: ['reports:read', 'tracking:read'] })
+    mount()
+    await screen.findByRole('checkbox', { name: 'scopes.word.reports.read' })
+    fireEvent.click(allowButton())
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/api/oauth/requests/req123/decision', { allow: true, scopes: ['reports:read', 'tracking:read'] }))
+  })
+
+  it('shows a requested scope the account cannot grant as unavailable and unticked', async () => {
+    current = info({ recent_signin: true, ...SCOPED, scopes_named: true, requested_scopes: ['reports:read', 'runs:write', 'runs:read'], default_scopes: ['reports:read'], allowed_scopes: ['reports:read'] })
+    mount()
+    await screen.findByRole('checkbox', { name: 'scopes.word.runs.write' })
+    expect(box('runs:write').disabled).toBe(true)
+    expect(box('runs:write').checked).toBe(false)
+  })
+
+  it('does not allow an approval with nothing ticked', async () => {
+    mount()
+    await screen.findByRole('checkbox', { name: 'scopes.word.reports.read' })
+    for (const s of ['reports:read', 'tracking:read', 'predictions:read', 'runs:read']) fireEvent.click(box(s))
+    expect((allowButton() as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('says which scopes the server refused', async () => {
+    apiMock.post.mockRejectedValue(new ApiErrorMock(403, 'no', 'scope_not_allowed', { scopes: ['runs:write'] }))
+    mount()
+    await screen.findByRole('checkbox', { name: 'scopes.word.reports.read' })
+    fireEvent.click(box('runs:read'))
+    fireEvent.click(allowButton())
+    expect(await screen.findByText('err.scope_not_allowed:{"scopes":"scopes.resource.runs·scopes.levelShort.write"}')).toBeTruthy()
+  })
+})
+
 describe('OAuthConsentPage', () => {
   beforeEach(() => {
     sessionStorage.clear()
