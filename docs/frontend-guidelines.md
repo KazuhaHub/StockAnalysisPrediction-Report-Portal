@@ -40,6 +40,15 @@ When in doubt, look at how they solve it before inventing a pattern.
   cannot wrap become one swipeable line (`.rp-scroll-row` + `useScrollEdges`) that fades at the side
   with more. A mouse can scroll such a row with its wheel or by dragging; a trackpad's vertical swipe
   still scrolls the page.
+- **Filter bars stay one short row.** A list with many filters (the home feed is the model) shows
+  only its primary filters, its sort and its display mode in one row, plus a "more filters" button
+  that counts the hidden filters in use. Everything else is one panel: it unfolds under the row with
+  `Expand` (`aria-expanded` and `aria-controls` on the button) and is the same element inside the
+  bottom drawer on a phone, so the two never drift apart. Every active filter, hidden or not, stays
+  on screen as a removable chip with "clear all" in one row under the bar. Controls in the bar
+  share the default control height and an 8 px gap. A group that cannot fit moves to its own line
+  as a whole; nothing wraps into touching rows (date presets belong in the range picker's
+  `presets`). At 1280 px the row fits on one line with room to spare.
 - **Card headers wrap.** When a title and its controls do not fit, the controls move to their own
   line (global `.ant-card-head` rule). A title is never squeezed to an ellipsis by its controls.
 - **A report's actions are one bar.** Every page that shows a report puts `ReportActions` in its card

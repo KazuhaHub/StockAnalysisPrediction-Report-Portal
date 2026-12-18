@@ -1,16 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Alert, Badge, Button, Checkbox, DatePicker, Drawer, Flex, Popover, Segmented, Select, Space, Switch, Tag, Tooltip } from 'antd'
 import {
   AppstoreOutlined,
   BarsOutlined,
   DownOutlined,
   FilterOutlined,
-  PlusOutlined,
-  SettingOutlined,
   SortAscendingOutlined,
   SortDescendingOutlined,
-  StarFilled,
-  StarOutlined,
   TableOutlined,
 } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
@@ -20,13 +16,16 @@ import type { PreparedCards } from '../lib/cardFields'
 import { DATE_PRESETS, activeFilterCount, type HomeDate, type HomeFilters, type HomeMode, type HomeView } from '../lib/homeView'
 import { condIsLive, type HomeCond } from '../lib/homeConds'
 import { CondEditor, FieldsPicker, condText } from './HomeViewControls'
+import Expand from './Expand'
 
 const { RangePicker } = DatePicker
 
-// The home view's controls (ADR 0055): the basic filters, the field conditions, the sort, the item
-// picker and the display mode in one row, the active filters as removable chips under it, and the
-// note that says what a live sort or condition covers. On a phone everything but the display mode
-// moves into a bottom drawer behind one button that counts the filters.
+// The home view's controls (ADR 0055). One short primary row: report type, date, a "more filters"
+// button, the sort and the display mode. Everything else (category, edition, only favourites, the
+// field conditions and the item picker) is one panel, the same element in both places: it unfolds
+// under the row on a wider screen and is part of the bottom drawer on a phone, where the type, the
+// date and the sort join it. The active filters stay on screen as removable chips under the row
+// whether the panel is open or not, and a note says what a live sort or condition covers.
 
 export interface HomeViewBarProps {
   view: HomeView
@@ -78,9 +77,13 @@ export default function HomeViewBar(props: HomeViewBarProps) {
   const { view, onChange, types, kinds, versions, cards, keyword, onClearKeyword, onClearAll, favCount, liveRange, narrow, total, today } = props
   const { t } = useTranslation()
   const [drawer, setDrawer] = useState(false)
+  const [more, setMore] = useState(false)
+  const panelId = useId()
   const f = view.filters
   const setFilters = (patch: Partial<HomeFilters>) => onChange((v) => ({ ...v, filters: { ...v.filters, ...patch } }))
   const count = activeFilterCount(view)
+  // What the panel holds that is in use: shown on its button, since the panel may be closed.
+  const hiddenCount = (view.filters.kind ? 1 : 0) + (view.filters.version ? 1 : 0) + (view.filters.fav ? 1 : 0) + view.conds.length
 
   const modeOptions: { value: HomeMode; label: string; icon: ReactNode }[] = [
     { value: 'cards', label: t('homeView.mode.cards'), icon: <AppstoreOutlined /> },
@@ -154,7 +157,7 @@ export default function HomeViewBar(props: HomeViewBarProps) {
       onChange={(r) => setFilters({ date: dateFromRange(r?.[0]?.format('YYYY-MM-DD') ?? '', r?.[1]?.format('YYYY-MM-DD') ?? '', today) })}
       allowEmpty={[true, true]}
       inputReadOnly={narrow}
-      style={narrow ? { width: '100%' } : { width: 188 }}
+      style={narrow ? { width: '100%' } : { width: 240 }}
     />
   )
   // On a phone the presets are a Segmented control above the picker: the picker's side panel does not
@@ -202,23 +205,22 @@ export default function HomeViewBar(props: HomeViewBarProps) {
     />
   )
   const favLabel = favCount === undefined ? t('homeView.favOnly') : `${t('homeView.favOnly')} (${favCount})`
-  const favToggle = (
-    <Button
-      className={f.fav ? 'rp-home-favonly rp-home-filter--on' : 'rp-home-favonly'}
-      aria-pressed={f.fav}
-      icon={f.fav ? <StarFilled /> : <StarOutlined />}
-      onClick={() => setFilters({ fav: !f.fav })}
-    >
-      {favLabel}
-    </Button>
-  )
-  const addCond = (c: HomeCond) => {
-    onChange((v) => ({ ...v, conds: [...v.conds, c] }))
-    setPop(null)
-  }
-  const [pop, setPop] = useState<'cond' | 'fields' | null>(null)
+  const addCond = (c: HomeCond) => onChange((v) => ({ ...v, conds: [...v.conds, c] }))
   const condEditor = <CondEditor key={cards.items.length} cards={cards} onAdd={addCond} />
   const fieldsPicker = <FieldsPicker cards={cards} items={view.items} onChange={(items) => onChange((v) => ({ ...v, items }))} />
+  // The panel: one element for the unfolding panel and the phone drawer.
+  const morePanel = (
+    <div className="rp-home-panel" id={panelId}>
+      {kindSelect && <section className="rp-home-sec"><h4>{t('home.category')}</h4>{kindSelect}</section>}
+      {versionSelect && <section className="rp-home-sec"><h4>{t('home.version')}</h4>{versionSelect}</section>}
+      <section className="rp-home-sec rp-home-sec--inline">
+        <h4>{favLabel}</h4>
+        <Switch checked={f.fav} onChange={(fav) => setFilters({ fav })} aria-label={favLabel} />
+      </section>
+      <section className="rp-home-sec rp-home-sec--cond"><h4>{t('homeView.cond.title')}</h4>{condEditor}</section>
+      <section className="rp-home-sec rp-home-sec--fields"><h4>{t('homeView.fields')}</h4>{fieldsPicker}</section>
+    </div>
+  )
 
   const chips: { key: string; text: string; live?: boolean; clear: () => void }[] = []
   if (keyword) chips.push({ key: 'q', text: t('homeView.chip.keyword', { q: keyword }), clear: onClearKeyword })
@@ -298,7 +300,7 @@ export default function HomeViewBar(props: HomeViewBarProps) {
             </div>
           }
         >
-          <section className="rp-home-drawer__sec">
+          <section className="rp-home-sec">
             <h4>{t('home.type')}</h4>
             <Flex wrap gap={8}>
               {types.map((x) => (
@@ -308,25 +310,18 @@ export default function HomeViewBar(props: HomeViewBarProps) {
               ))}
             </Flex>
           </section>
-          <section className="rp-home-drawer__sec">
+          <section className="rp-home-sec">
             <h4>{t('homeView.date.label')}</h4>
             <Flex vertical gap={8}>{datePresets}{datePicker}</Flex>
           </section>
-          {versionSelect && <section className="rp-home-drawer__sec"><h4>{t('home.version')}</h4>{versionSelect}</section>}
-          {kindSelect && <section className="rp-home-drawer__sec"><h4>{t('home.category')}</h4>{kindSelect}</section>}
-          <section className="rp-home-drawer__sec rp-home-drawer__sec--inline">
-            <h4>{favLabel}</h4>
-            <Switch checked={f.fav} onChange={(fav) => setFilters({ fav })} aria-label={t('homeView.favOnly')} />
-          </section>
-          <section className="rp-home-drawer__sec"><h4>{t('homeView.cond.add')}</h4>{condEditor}</section>
-          <section className="rp-home-drawer__sec"><h4>{t('home.sort')}</h4>{sortControls}</section>
-          <section className="rp-home-drawer__sec"><h4>{t('homeView.fields')}</h4>{fieldsPicker}</section>
+          <section className="rp-home-sec"><h4>{t('home.sort')}</h4>{sortControls}</section>
+          {morePanel}
         </Drawer>
       </div>
     )
   }
 
-  const popOpen = (k: 'cond' | 'fields') => ({ open: pop === k, onOpenChange: (o: boolean) => setPop(o ? k : null) })
+  const moreLabel = hiddenCount ? `${t('homeView.moreFilters')} (${hiddenCount})` : t('homeView.moreFilters')
   return (
     <div className="rp-home-viewbar">
       <div className="rp-home-viewbar__row">
@@ -336,22 +331,27 @@ export default function HomeViewBar(props: HomeViewBarProps) {
           </Button>
         </Popover>
         {datePicker}
-        {versionSelect}
-        {kindSelect}
-        {favToggle}
-        <Popover trigger="click" placement="bottomLeft" content={condEditor} destroyOnHidden {...popOpen('cond')}>
-          <Button icon={<PlusOutlined />}>{t('homeView.cond.add')}</Button>
-        </Popover>
-        {/* The sort, the items and the mode keep together at the end; when the row is too narrow they
-            move to a line of their own as one group. */}
+        <Badge count={hiddenCount} size="small">
+          <Button
+            icon={<FilterOutlined />}
+            className={hiddenCount ? 'rp-home-more rp-home-filter--on' : 'rp-home-more'}
+            aria-expanded={more}
+            // The panel is unmounted while closed: name it only while it is there.
+            aria-controls={more ? panelId : undefined}
+            aria-label={moreLabel}
+            onClick={() => setMore((o) => !o)}
+          >
+            {t('homeView.moreFilters')} <DownOutlined className={more ? 'rp-home-caret rp-home-caret--up' : 'rp-home-caret'} />
+          </Button>
+        </Badge>
+        {/* The sort and the mode keep together at the end; when the row is too narrow they move to a
+            line of their own as one group. */}
         <div className="rp-home-viewbar__end">
           {sortControls}
-          <Popover trigger="click" placement="bottomRight" content={fieldsPicker} destroyOnHidden {...popOpen('fields')}>
-            <Button icon={<SettingOutlined />} className={view.items ? 'rp-home-filter--on' : undefined}>{t('homeView.fields')}</Button>
-          </Popover>
           {modes}
         </div>
       </div>
+      <Expand open={more}>{morePanel}</Expand>
       {chipRow}
       {note}
     </div>

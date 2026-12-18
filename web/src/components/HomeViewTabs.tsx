@@ -3,6 +3,7 @@ import { App, Button, Dropdown, Form, Input, Modal, Radio, Tabs, Tag, Tooltip, T
 import { EllipsisOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { confirmAction } from './Confirm'
+import Expand from './Expand'
 import { BUILTIN_VIEW_ID, LIVE_DAYS, VIEW_NAME_MAX, type SavedView } from '../lib/homeViews'
 
 // The saved views above the home view bar (ADR 0055 steps 2 and 3): the site's views, then the
@@ -168,22 +169,20 @@ export default function HomeViewTabs({ tabs, current, dirty, admin, siteDefault,
         onChange={(id) => onAction({ kind: 'select', id })}
         aria-label={t('homeView.views.label')}
       />
-      <div className={dirty ? 'rp-home-dirty rp-home-dirty--open' : 'rp-home-dirty'} aria-hidden={!dirty} inert={!dirty}>
-        <div>
-          <div className="rp-home-dirty__in" role="status">
-            <span className="rp-home-dirty__dot" />
-            <span>{t('homeView.views.dirty')}</span>
-            <span className="rp-home-viewbar__spacer" />
-            <Button size="small" tabIndex={dirty ? 0 : -1} onClick={() => onAction({ kind: 'revert' })}>{t('homeView.views.revert')}</Button>
-            <Button size="small" tabIndex={dirty ? 0 : -1} onClick={() => openDialog({ kind: 'saveAs' })}>{t('homeView.views.saveAs')}</Button>
-            <Tooltip title={saveBlocked}>
-              <Button size="small" type="primary" tabIndex={dirty ? 0 : -1} disabled={!!saveBlocked} onClick={() => onAction({ kind: 'save' })}>
-                {t('homeView.views.save')}
-              </Button>
-            </Tooltip>
-          </div>
+      <Expand open={dirty}>
+        <div className="rp-home-dirty__in" role="status">
+          <span className="rp-home-dirty__dot" />
+          <span>{t('homeView.views.dirty')}</span>
+          <span className="rp-home-viewbar__spacer" />
+          <Button size="small" onClick={() => onAction({ kind: 'revert' })}>{t('homeView.views.revert')}</Button>
+          <Button size="small" onClick={() => openDialog({ kind: 'saveAs' })}>{t('homeView.views.saveAs')}</Button>
+          <Tooltip title={saveBlocked}>
+            <Button size="small" type="primary" disabled={!!saveBlocked} onClick={() => onAction({ kind: 'save' })}>
+              {t('homeView.views.save')}
+            </Button>
+          </Tooltip>
         </div>
-      </div>
+      </Expand>
       <Modal
         open={!!dialog}
         title={dialog?.kind === 'rename' ? t('homeView.views.renameTitle') : t('homeView.views.saveAs')}

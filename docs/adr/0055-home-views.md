@@ -224,7 +224,11 @@ All on the existing cookie-session SPA API.
   read in two queries, as for a page (ADR 0052 section 8); at the size the portal runs at this is a
   few milliseconds, and the feed already reads every matching report to group them.
 - The old "advanced search" popover is replaced by the filter bar. Its keyword field is the search
-  box, which it always duplicated.
+  box, which it always duplicated. The bar keeps one short primary row (report type, date, sort,
+  display mode) and a "more filters" button counting the hidden filters in use; category, edition,
+  only favourites, the field conditions and the item picker are one panel that unfolds under the
+  row, and the same panel is part of the bottom drawer on a phone (frontend guidelines, "Filter
+  bars stay one short row").
 - The Reports / Favorites tabs above the home list are removed: "only favourites" is the one way to
   see the favourites, as a filter of the feed, and its button carries the favourites count. The old
   address `/?view=favorites` (released since v0.4.66) opens the feed with that filter on and is

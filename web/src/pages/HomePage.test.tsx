@@ -206,6 +206,16 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+// The filters past the primary row sit in the "more filters" panel (ADR 0055).
+async function openMore() {
+  const more = await screen.findByRole('button', { name: /homeView.moreFilters/ })
+  if (more.getAttribute('aria-expanded') !== 'true') await userEvent.click(more)
+}
+async function favSwitch() {
+  await openMore()
+  return screen.findByRole('switch', { name: /^homeView.favOnly/ })
+}
+
 const homeUrls = () => state.urls.filter((u) => u.startsWith('/api/home?'))
 const lastHome = () => homeUrls()[homeUrls().length - 1] ?? ''
 
@@ -220,7 +230,8 @@ describe('the version filter', () => {
   it('offers the written forms the server says are visible, by their labels, and asks for the chosen one', async () => {
     state.resp = { ...base, versions: twoVersions }
     renderHome()
-    // A few written forms are a segmented choice beside the other filters.
+    // A few written forms are a segmented choice in the "more filters" panel.
+    await openMore()
     expect(await screen.findByText('versions.default')).toBeTruthy()
     await userEvent.click(await screen.findByText('人工'))
     await waitFor(() => expect(lastHome()).toContain('version=manual'))
@@ -269,7 +280,7 @@ describe('home views (ADR 0055)', () => {
     await waitFor(() => expect(homeUrls()[0]).toContain('fav=1'))
     await waitFor(() => expect(document.querySelector('.rp-home-list')).toBeTruthy())
     // On screen as the saved view, so nothing is "modified".
-    expect(document.querySelector('.rp-home-dirty--open')).toBeNull()
+    expect(document.querySelector('.rp-home-dirty__in')).toBeNull()
     cleanup()
     state.urls = []
     renderHome('/?rtype=X')
@@ -303,18 +314,18 @@ describe('home views (ADR 0055)', () => {
     renderHome()
     await waitFor(() => expect(document.querySelector('.rp-home-table, .ant-table')).toBeTruthy())
     await userEvent.click(screen.getByTitle('homeView.mode.list'))
-    await waitFor(() => expect(document.querySelector('.rp-home-dirty--open')).toBeTruthy())
+    await waitFor(() => expect(document.querySelector('.rp-home-dirty__in')).toBeTruthy())
     expect(address().get('v')).toBe('s1')
     // A reader cannot overwrite a shared view, only save it under a new name.
     expect(screen.getByRole('button', { name: 'homeView.views.save' }).hasAttribute('disabled')).toBe(true)
     await userEvent.click(screen.getByRole('button', { name: 'homeView.views.revert' }))
-    await waitFor(() => expect(document.querySelector('.rp-home-dirty--open')).toBeNull())
+    await waitFor(() => expect(document.querySelector('.rp-home-dirty__in')).toBeNull())
     expect(address().get('mode')).toBeNull()
   })
 
   it('shows each filter as a removable chip and remembers the change', async () => {
     renderHome()
-    await userEvent.click(await screen.findByRole('button', { name: /homeView.favOnly/ }))
+    await userEvent.click(await favSwitch())
     await waitFor(() => expect(lastHome()).toContain('fav=1'))
     const chip = (await screen.findAllByText('homeView.favOnly')).find((n) => n.closest('.rp-home-chip'))!
     await userEvent.click(within(chip.closest('.rp-home-chip') as HTMLElement).getByLabelText(/homeView.chip.remove/))
@@ -325,9 +336,9 @@ describe('home views (ADR 0055)', () => {
   // second on the view the page last drew, and the first was lost.
   it('keeps both of two changes made before the page re-renders', async () => {
     renderHome()
+    const fav = await favSwitch()
     await userEvent.click(await screen.findByPlaceholderText('homeView.date.label'))
     const preset = (await screen.findAllByText('homeView.date.lastDays'))[0]
-    const fav = screen.getByRole('button', { name: /homeView.favOnly/ })
     act(() => {
       fireEvent.click(fav)
       fireEvent.click(preset)
@@ -339,7 +350,7 @@ describe('home views (ADR 0055)', () => {
   it('keeps every report type when "only favourites" is turned on and off', async () => {
     renderHome('/?rtype=A&rtype=B')
     await waitFor(() => expect(homeUrls()[0]).toContain('rtype=A&rtype=B'))
-    await userEvent.click(screen.getByRole('button', { name: /homeView.favOnly/ }))
+    await userEvent.click(await favSwitch())
     await waitFor(() => expect(address().get('fav')).toBe('1'))
     expect(address().getAll('rtype')).toEqual(['A', 'B'])
   })
@@ -351,7 +362,7 @@ describe('home views (ADR 0055)', () => {
     await userEvent.click(screen.getByTitle('homeView.mode.list'))
     await waitFor(() => expect(document.querySelector('.rp-home-list')).toBeTruthy())
     expect(address().get('page')).toBe('3')
-    await userEvent.click(screen.getByRole('button', { name: /homeView.favOnly/ }))
+    await userEvent.click(await favSwitch())
     await waitFor(() => expect(address().get('fav')).toBe('1'))
     expect(address().get('page')).toBeNull()
   })
@@ -409,7 +420,7 @@ describe('home views (ADR 0055)', () => {
 describe('the favourites (ADR 0055: a filter, not a tab)', () => {
   it('has no Reports / Favorites tabs above the list', async () => {
     renderHome()
-    await screen.findByRole('button', { name: /homeView.favOnly/ })
+    await screen.findByRole('button', { name: /homeView.moreFilters/ })
     expect(screen.queryByText('favorite.reports')).toBeNull()
     expect(screen.queryByText(/favorite.title/)).toBeNull()
   })
@@ -427,7 +438,8 @@ describe('the favourites (ADR 0055: a filter, not a tab)', () => {
   it('shows how many favourites the reader has on the toggle', async () => {
     favState.items = [{ market: 'sh', symbol: '600001' }, { market: 'sh', symbol: '600002' }]
     renderHome()
-    expect(await screen.findByRole('button', { name: /homeView.favOnly \(2\)/ })).toBeTruthy()
+    await openMore()
+    expect(await screen.findByRole('switch', { name: 'homeView.favOnly (2)' })).toBeTruthy()
     favState.items = []
   })
 })

@@ -1451,6 +1451,61 @@ body {
   gap: 8px;
   margin-inline-start: auto;
 }
+/* The "more filters" panel under the bar: the controls the primary row leaves out, in columns, so
+   nothing wraps into touching rows. */
+.rp-home-viewbar .rp-home-panel {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(300px, 1.5fr) minmax(220px, 1fr);
+  grid-auto-flow: row dense;
+  gap: 12px 32px;
+  align-items: start;
+  padding: 16px 20px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-bg-container);
+}
+.rp-home-viewbar .rp-home-panel .rp-home-sec {
+  grid-column: 1;
+  padding: 0;
+}
+.rp-home-viewbar .rp-home-panel .rp-home-sec--cond {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+}
+.rp-home-viewbar .rp-home-panel .rp-home-sec--fields {
+  grid-column: 3;
+  grid-row: 1 / span 3;
+}
+.rp-home-viewbar .rp-home-panel .rp-home-sec--inline {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.rp-home-viewbar .rp-home-panel .rp-home-cond {
+  width: 100%;
+}
+.rp-home-viewbar .rp-home-panel .rp-home-fields {
+  max-width: 360px;
+}
+@media (max-width: 1023px) {
+  .rp-home-viewbar .rp-home-panel {
+    grid-template-columns: minmax(160px, 1fr) minmax(280px, 1.5fr);
+  }
+  .rp-home-viewbar .rp-home-panel .rp-home-sec--fields {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+}
+.rp-home-caret--up {
+  transform: rotate(180deg);
+}
+.rp-home-caret {
+  transition: transform 0.2s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-home-caret {
+    transition: none;
+  }
+}
 .rp-home-filter--on.ant-btn {
   color: var(--ant-color-primary);
   border-color: var(--ant-color-primary);
@@ -1554,18 +1609,6 @@ body {
   font-size: 11px;
   color: var(--ant-color-text-tertiary);
 }
-.rp-home-dirty {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.22s ease;
-}
-.rp-home-dirty--open {
-  grid-template-rows: 1fr;
-}
-.rp-home-dirty > div {
-  overflow: hidden;
-  min-height: 0;
-}
 .rp-home-dirty__in {
   display: flex;
   flex-wrap: wrap;
@@ -1602,7 +1645,7 @@ body {
   gap: 8px;
   width: min(340px, calc(100vw - 64px));
 }
-.rp-home-drawer__sec .rp-home-cond {
+.rp-home-sec .rp-home-cond {
   width: 100%;
 }
 .rp-home-cond .ant-btn-primary {
@@ -1666,9 +1709,6 @@ body {
   .rp-home-results,
   .rp-home-empty {
     animation: none;
-  }
-  .rp-home-dirty {
-    transition: none;
   }
 }
 .rp-home-name {
@@ -1838,34 +1878,37 @@ body {
     display: none;
   }
 }
-.rp-home-drawer__sec {
+.rp-home-sec {
   padding-block: 10px;
 }
-.rp-home-drawer__sec + .rp-home-drawer__sec {
+/* In the drawer the sections are one stack, the shared panel's included, divided by hairlines. */
+.rp-home-drawer .rp-home-sec + .rp-home-sec,
+.rp-home-drawer .rp-home-sec + .rp-home-panel > .rp-home-sec:first-child,
+.rp-home-drawer .rp-home-panel + .rp-home-sec {
   border-top: 1px solid var(--ant-color-border-secondary);
 }
-.rp-home-drawer__sec h4 {
+.rp-home-sec h4 {
   margin: 0 0 8px;
   font-size: 13px;
   font-weight: 600;
   color: var(--ant-color-text-secondary);
 }
-.rp-home-drawer__sec--inline {
+.rp-home-sec--inline {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-.rp-home-drawer__sec--inline h4 {
+.rp-home-sec--inline h4 {
   margin: 0;
 }
-.rp-home-drawer__sec .rp-home-type-list,
-.rp-home-drawer__sec .rp-home-date-body {
+.rp-home-sec .rp-home-type-list,
+.rp-home-sec .rp-home-date-body {
   width: 100%;
   max-width: none;
   max-height: none;
 }
-.rp-home-drawer__sec .ant-select,
-.rp-home-drawer__sec .rp-home-sort {
+.rp-home-sec .ant-select,
+.rp-home-sec .rp-home-sort {
   width: 100%;
 }
 .rp-home-drawer__footer {
