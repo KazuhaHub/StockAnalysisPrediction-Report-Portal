@@ -1393,7 +1393,10 @@ export interface TokenRow {
   id: number
   prefix: string
   name: string
+  /** `custom` for a token made from the grid; `all`, `ingest`, `query` or `notify:<service>` for an older one. */
   scope: string
+  /** The grant, canonical resource:level strings (ADR 0054); null for a token that names none. */
+  scopes?: string[] | null
   created: string
   expires: string
   lastUsed: string

@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Alert, App, Button, DatePicker, Form, Input, Modal, Select, Space, Tag, Typography } from 'antd'
+import { Alert, App, Button, DatePicker, Form, Input, Modal, Segmented, Space, Tag, Typography } from 'antd'
 import { CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import Confirm from '../../components/Confirm'
-import { api, errText } from '../../api/client'
+import { api } from '../../api/client'
+import ScopeGrid from '../../components/ScopeGrid'
+import { mcpErrText } from '../../lib/mcp'
+import { useScopes } from '../../lib/useScopes'
+import { gridEntries, gridFromScopes, legacyScopes, machineLimits, sameScopes, scopeRank, scopesFromGrid, scopeTagText, type ScopeGridValue, type ScopeLevel, type ScopesInfo } from '../../lib/scopes'
 import { useLoadFailure } from '../../lib/useOnReconnect'
 import { settleOnAnswer, type LoadOpts } from '../../lib/loadFailure'
 import type { TokenRow } from '../../api/types'
@@ -12,13 +16,41 @@ import useFormDraft from './useFormDraft'
 import CardTable from '../../components/CardTable'
 import { notifyError } from '../../lib/notify'
 
-const SCOPE_COLORS: Record<string, string> = { all: 'gold', ingest: 'blue', query: 'green' }
+// What a token holds, as the list shows it: the stored grant, or for a token made before grants existed the
+// scopes its old single scope means. A notification publisher token (notify:<service>) holds no grant.
+const grantOf = (r: TokenRow): string[] => (r.scopes && r.scopes.length > 0 ? r.scopes : legacyScopes(r.scope))
+const PRESET_KEYS = ['ingest', 'read_only', 'everything'] as const
+
+// The grid of the create form with its three presets. A form field: it takes `value` and `onChange` from the Form.Item.
+function MachineGrant({ info, failed, onRetry, value, onChange }: { info: ScopesInfo | null; failed: boolean; onRetry: () => void; value?: ScopeGridValue; onChange?: (v: ScopeGridValue) => void }) {
+  const { t } = useTranslation()
+  if (failed) return <Alert type="error" showIcon title={t('scopes.loadFailed')} action={<Button size="small" onClick={onRetry}>{t('common.retry')}</Button>} />
+  if (!info) return null
+  const grid = value ?? {}
+  return (
+    <Space orientation="vertical" size={8} style={{ width: '100%' }}>
+      <Space wrap size={8} role="group" aria-label={t('scopes.presets')}>
+        {PRESET_KEYS.map((key) => {
+          const preset = info.machine_presets.find((p) => p.key === key)
+          if (!preset) return null
+          const active = sameScopes(scopesFromGrid(grid), preset.scopes)
+          return (
+            <Button key={key} size="small" type={active ? 'primary' : 'default'} aria-pressed={active} onClick={() => onChange?.(gridFromScopes(preset.scopes))}>
+              {t(`scopes.preset.${key}`)}
+            </Button>
+          )
+        })}
+      </Space>
+      <ScopeGrid resources={info.resources} limits={machineLimits(info.resources)} value={grid} onChange={(v) => onChange?.(v)} />
+    </Space>
+  )
+}
 
 // A token is a fixed-width secret: proportional type makes it unreadable and unverifiable.
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
 
 // Bearer tokens for the machine API (/api/v1 and the legacy ingest/query routes).
-// Scopes: all / ingest / query. A secret is shown once on creation; the table keeps only its prefix.
+// A token holds a grant of resource:level scopes (ADR 0054), chosen on a grid. A secret is shown once on creation; the table keeps only its prefix.
 export default function TokensPage() {
   const { t } = useTranslation()
   const { catchLoad, retryKey } = useLoadFailure()
@@ -33,7 +65,8 @@ export default function TokensPage() {
   const [selected, setSelected] = useState<number[]>([])
   const [form] = Form.useForm()
   const draft = useFormDraft(form, open, creating, () => setOpen(false))
-  const selectedScope = Form.useWatch('scope', form)
+  const kind = Form.useWatch('kind', form)
+  const { info: scopes, error: scopesError, reload: reloadScopes } = useScopes()
 
   const load = (opts?: LoadOpts) => {
     setLoading(true); setLoadErr('')
@@ -50,19 +83,21 @@ export default function TokensPage() {
 
   const openAdd = () => {
     form.resetFields()
-    form.setFieldsValue({ scope: 'all' })
+    const everything = scopes?.machine_presets.find((p) => p.key === 'everything')
+    form.setFieldsValue({ kind: 'grant', grid: gridFromScopes(everything?.scopes) })
     setOpen(true)
   }
 
   const create = async () => {
-    const v = await form.validateFields()
+    // A field the form refuses already says why, beside the field.
+    let v: Awaited<ReturnType<typeof form.validateFields>>
+    try { v = await form.validateFields() } catch { return }
     setCreating(true)
     try {
-    const result = await api.post<{ token: string }>('/api/admin/tokens', {
-      name: v.name || '',
-      scope: v.scope === 'notify' ? `notify:${v.publisher || ''}` : v.scope || 'all',
-      expires: v.expires ? v.expires.format('YYYY-MM-DD') : '',
-    })
+    const expires = v.expires ? v.expires.format('YYYY-MM-DD') : ''
+    const result = await api.post<{ token: string }>('/api/admin/tokens', v.kind === 'notify'
+      ? { name: v.name || '', scope: `notify:${v.publisher || ''}`, expires }
+      : { name: v.name || '', scopes: scopesFromGrid(v.grid ?? {}), expires })
     setOpen(false)
     // The secret is shown exactly once, so this dialog is the only chance to get it out intact.
     // It gets a read-only field rather than running text: a field never breaks the token across
@@ -88,7 +123,7 @@ export default function TokensPage() {
       ),
     })
     load({ quiet: true })
-    } catch (e) { notifyError(errText(e, t)) } finally { setCreating(false) }
+    } catch (e) { notifyError(mcpErrText(e, t)) } finally { setCreating(false) }
   }
 
   // navigator.clipboard needs a secure context; where it is unavailable the field above is still
@@ -101,6 +136,13 @@ export default function TokensPage() {
       message.warning(t('settings.tokenCreatedHint'))
     }
   }
+
+  const grantTags = (r: TokenRow) => {
+    if (r.scope.startsWith('notify:')) return [{ key: 'notify', text: `${t('scope.notify')}: ${r.scope.slice(7)}`, level: 'read' as ScopeLevel }]
+    const grid = gridFromScopes(grantOf(r))
+    return gridEntries(grid).map(([name, level]) => ({ key: name, text: scopeTagText(t, name, level), level }))
+  }
+  const grantText = (r: TokenRow) => grantTags(r).map((x) => x.text).join(' ')
 
   const remove = async (id: number) => {
     await api.del(`/api/admin/tokens/${id}`)
@@ -138,7 +180,7 @@ export default function TokensPage() {
         loading={loading}
         filtered={!!search.trim()}
         onClearFilters={() => setSearch('')}
-        dataSource={tokens.filter((token) => `${token.name} ${token.scope} ${t(`scope.${token.scope}`, token.scope)} ${token.prefix}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))}
+        dataSource={tokens.filter((token) => `${token.name} ${token.scope} ${grantText(token)} ${token.prefix}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))}
         pagination={{ pageSize: 15, hideOnSinglePage: true, showSizeChanger: false }}
         scroll={{ x: 'max-content' }}
         rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]) }}
@@ -156,7 +198,11 @@ export default function TokensPage() {
           {
             title: t('settings.tokenScope'),
             dataIndex: 'scope',
-            render: (s: string) => <Tag color={SCOPE_COLORS[s] || 'default'}>{s.startsWith('notify:') ? `${t('scope.notify')}: ${s.slice(7)}` : t(`scope.${s}`, s)}</Tag>,
+            render: (_: string, r: TokenRow) => {
+              const tags = grantTags(r)
+              if (tags.length === 0) return <Typography.Text type="secondary">{t('scopes.noGrant')}</Typography.Text>
+              return <Space size={[4, 4]} wrap>{tags.map((x) => <Tag key={x.key} color={scopeRank(x.level) > 1 ? 'blue' : 'default'} style={{ marginInlineEnd: 0 }}>{x.text}</Tag>)}</Space>
+            },
           },
           { title: t('settings.tokenExpires'), dataIndex: 'expires', render: (e: string) => e || t('settings.tokenNeverExpires') },
           { title: t('settings.tokenLastUsed'), dataIndex: 'lastUsed', render: (e: string) => e || '—' },
@@ -185,21 +231,24 @@ export default function TokensPage() {
         cancelText={t('common.cancel')}
         destroyOnHidden
       >
-        <Form form={form} disabled={creating} layout="vertical" initialValues={{ scope: 'all' }}>
+        <Form form={form} disabled={creating} layout="vertical" initialValues={{ kind: 'grant' }}>
           <Form.Item name="name" label={t('settings.tokenName')}>
             <Input placeholder={t('settings.tokenName')} />
           </Form.Item>
-          <Form.Item name="scope" label={t('settings.tokenScope')}>
-            <Select
-              options={[
-                { value: 'all', label: t('scope.all') },
-                { value: 'ingest', label: t('scope.ingest') },
-                { value: 'query', label: t('scope.query') },
-                { value: 'notify', label: t('scope.notify') },
-              ]}
-            />
+          <Form.Item name="kind" label={t('tokens.kind')}>
+            <Segmented block options={[{ value: 'grant', label: t('tokens.kind.grant') }, { value: 'notify', label: t('tokens.kind.notify') }]} />
           </Form.Item>
-          {selectedScope === 'notify' && <Form.Item name="publisher" label={t('notify.publisher')} extra={t('notify.publisherHelp')} rules={[{ required: true, pattern: /^[a-z][a-z0-9-]{0,47}$/ }]}><Input /></Form.Item>}
+          {kind !== 'notify' && (
+            <Form.Item
+              name="grid"
+              label={t('settings.tokenScope')}
+              extra={t('scopes.machineHint')}
+              rules={[{ validator: (_, v: ScopeGridValue | undefined) => (scopesFromGrid(v ?? {}).length > 0 ? Promise.resolve() : Promise.reject(new Error(t('scopes.pickOne')))) }]}
+            >
+              <MachineGrant info={scopes} failed={scopesError} onRetry={reloadScopes} />
+            </Form.Item>
+          )}
+          {kind === 'notify' && <Form.Item name="publisher" label={t('notify.publisher')} extra={t('notify.publisherHelp')} rules={[{ required: true, pattern: /^[a-z][a-z0-9-]{0,47}$/ }]}><Input /></Form.Item>}
           <Form.Item name="expires" label={t('settings.tokenExpires')}>
             <DatePicker style={{ width: '100%' }} placeholder={t('settings.tokenNeverExpires')} />
           </Form.Item>
