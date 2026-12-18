@@ -12,7 +12,8 @@ import { prepareCards } from '../lib/cardFields'
 // the administrator's layout, in layout order, with the live price fetched once for the settled list.
 
 type Deferred = { url: string; resolve: (v: unknown) => void }
-const state: { symbols: { symbols: SymbolInfo[]; cards?: CardsPayload }; urls: string[]; quotes: Deferred[] } = {
+type SymbolsBody = { symbols: SymbolInfo[]; cards?: CardsPayload }
+const state: { symbols: SymbolsBody; pages?: Record<number, SymbolsBody>; urls: string[]; quotes: Deferred[] } = {
   symbols: { symbols: [] },
   urls: [],
   quotes: [],
@@ -24,10 +25,15 @@ vi.mock('../api/client', () => ({
     get: (u: string) => {
       state.urls.push(u)
       if (u.startsWith('/api/quotes')) return new Promise((resolve) => state.quotes.push({ url: u, resolve }))
+      if (state.pages) {
+        const offset = Number(new URLSearchParams(u.split('?')[1]).get('offset') ?? 0)
+        return Promise.resolve(state.pages[offset] ?? { symbols: [] })
+      }
       return Promise.resolve(state.symbols)
     },
   },
-  qs: (p: Record<string, string | number>) => `?${new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)])).toString()}`,
+  qs: (p: Record<string, string | number | undefined>) =>
+    `?${new URLSearchParams(Object.entries(p).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]]))).toString()}`,
 }))
 
 const quoteItem: CardItem = { id: 'quote', builtin: 'quote', hide: {} }
@@ -94,6 +100,7 @@ let breakpoint: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
   state.urls = []
   state.quotes = []
+  state.pages = undefined
   state.symbols = { symbols: [moutai], cards: payload([quoteItem, upside, rating]) }
   breakpoint = vi.spyOn(Grid, 'useBreakpoint').mockReturnValue({ xs: true, sm: true, md: true, lg: true })
 })
@@ -169,6 +176,71 @@ describe('Omnibox suggestion rows', () => {
     expect(row.querySelector('.rp-card-kv')).toBeNull()
     await new Promise((r) => setTimeout(r, 700))
     expect(state.urls.some((u) => u.startsWith('/api/quotes'))).toBe(false)
+  })
+})
+
+describe('Omnibox show more', () => {
+  const stock = (i: number): SymbolInfo => ({ ...moutai, symbol: String(600500 + i), name: `S${i}` })
+  const page = (from: number, n: number): SymbolsBody => ({
+    symbols: Array.from({ length: n }, (_, i) => stock(from + i)),
+    cards: payload([quoteItem, upside]),
+  })
+
+  it('offers more only when the server has more, and appends the next page in place', async () => {
+    state.pages = { 0: page(0, 11), 10: page(10, 3) }
+    mount()
+    fireEvent.focus(screen.getByRole('combobox'))
+    fireEvent.mouseDown(screen.getByRole('combobox'))
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '600' } })
+    const more = await screen.findByRole('button', { name: 'home.searchMore' })
+    // Ten shown: the eleventh only says there is more.
+    expect(document.querySelector('[data-testid="omni-row-600510"]')).toBeNull()
+    expect(document.querySelectorAll('[data-testid^="omni-row-"]')).toHaveLength(10)
+    expect(state.urls.find((u) => u.startsWith('/api/symbols'))).toContain('limit=11')
+    fireEvent.click(more)
+    await waitFor(() => expect(state.urls.some((u) => u.startsWith('/api/symbols') && u.includes('offset=10'))).toBe(true))
+    await waitFor(() => expect(document.querySelectorAll('[data-testid^="omni-row-"]')).toHaveLength(13))
+    // The appended rows carry their own card entries.
+    const added = document.querySelector('[data-testid="omni-row-600512"]') as HTMLElement
+    expect(within(added).getByTestId('card-item-upside')).toBeTruthy()
+    // The last page: nothing more to offer.
+    expect(screen.queryByRole('button', { name: 'home.searchMore' })).toBeNull()
+  })
+
+  it('withdraws more of the old list as soon as a new query is typed', async () => {
+    state.pages = { 0: page(0, 11) }
+    mount()
+    const input = screen.getByRole('combobox')
+    fireEvent.focus(input)
+    fireEvent.mouseDown(input)
+    fireEvent.change(input, { target: { value: '600' } })
+    await screen.findByRole('button', { name: 'home.searchMore' })
+    fireEvent.change(input, { target: { value: '6005' } })
+    expect(screen.queryByRole('button', { name: 'home.searchMore' })).toBeNull()
+  })
+
+  it('stops offering more at fifty suggestions, the most one price batch carries', async () => {
+    state.pages = Object.fromEntries([0, 10, 20, 30, 40].map((o) => [o, page(o, 11)]))
+    mount()
+    fireEvent.focus(screen.getByRole('combobox'))
+    fireEvent.mouseDown(screen.getByRole('combobox'))
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '600' } })
+    for (let shown = 10; shown < 50; shown += 10) {
+      // By its text: antd's loading icon may still be fading out of the button's accessible name.
+      fireEvent.click(await screen.findByText('home.searchMore'))
+      await waitFor(() => expect(document.querySelectorAll('[data-testid^="omni-row-"]')).toHaveLength(shown + 10))
+    }
+    expect(screen.queryByRole('button', { name: 'home.searchMore' })).toBeNull()
+  })
+
+  it('offers nothing when everything fits', async () => {
+    state.pages = { 0: page(0, 4) }
+    mount()
+    fireEvent.focus(screen.getByRole('combobox'))
+    fireEvent.mouseDown(screen.getByRole('combobox'))
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '600' } })
+    await waitFor(() => expect(document.querySelectorAll('[data-testid^="omni-row-"]')).toHaveLength(4))
+    expect(screen.queryByText('home.searchMore')).toBeNull()
   })
 })
 

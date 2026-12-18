@@ -1334,6 +1334,7 @@
   "home.reset": "Reset",
   "home.search": "Search",
   "home.searchPlaceholder": "Type a code or name — pick a suggestion, or Enter to search all…",
+  "home.searchMore": "Show more",
   "home.sort": "Sort",
   "home.type": "Report type",
   "home.version": "Version",

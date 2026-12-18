@@ -1369,7 +1369,8 @@ func (s *Server) apiSymbols(w http.ResponseWriter, r *http.Request) {
 	// A browser session is owner-scoped to the viewer; a machine Bearer(query) caller has no session
 	// so currentActiveUser is "" → viewerScope nil → unscoped (internal machine surface).
 	user := s.currentActiveUser(r)
-	list := s.st.ListSymbols(strings.TrimSpace(q.Get("q")), limit, s.viewerScope(user))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	list, _ := s.st.ListSymbolsPage(strings.TrimSpace(q.Get("q")), limit, offset, s.viewerScope(user))
 	out := make([]map[string]any, 0, len(list))
 	for _, si := range list {
 		name := si.Name // name from the DB (stocks); fall back to the in-memory map if absent

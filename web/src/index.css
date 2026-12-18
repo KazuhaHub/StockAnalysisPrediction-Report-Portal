@@ -1681,6 +1681,11 @@ body {
   flex: none;
   white-space: nowrap;
 }
+.rp-omni-more {
+  padding: 4px 4px 0;
+  border-top: 1px solid var(--ant-color-split);
+  text-align: center;
+}
 .rp-omni-row--stacked {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
