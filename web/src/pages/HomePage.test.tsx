@@ -6,7 +6,9 @@ import type { ReactNode } from 'react'
 import HomePage from './HomePage'
 import { ReaderMarketColorsContext } from '../lib/useMarketTone'
 import type { Group, HomeResp } from '../api/types'
-import { DEFAULT_VIEW, rememberHomeView, resetRememberedHomeView } from '../lib/homeView'
+import { DEFAULT_VIEW } from '../lib/homeView'
+import { resetMyViews, saveMyViews, setMyDefault } from '../lib/homeViews'
+import { App as AntApp } from 'antd'
 
 // The browse feed's version filter (ADR 0024) is how the reports people wrote by hand become a set
 // you can ask for rather than something you find one at a time (ADR 0026). What is worth pinning is
@@ -22,7 +24,7 @@ import { DEFAULT_VIEW, rememberHomeView, resetRememberedHomeView } from '../lib/
 
 type Deferred = { url: string; resolve: (v: unknown) => void; reject: (e: unknown) => void }
 
-const state: { resp: Partial<HomeResp>; urls: string[]; quotes: Deferred[]; directory: unknown; directorySignals: AbortSignal[]; homeGate: Promise<void> | null } = { resp: {}, urls: [], quotes: [], directory: { items: [], nextCursor: '' }, directorySignals: [], homeGate: null }
+const state: { resp: Partial<HomeResp>; urls: string[]; quotes: Deferred[]; directory: unknown; directorySignals: AbortSignal[]; homeGate: Promise<void> | null; views: unknown } = { views: null, resp: {}, urls: [], quotes: [], directory: { items: [], nextCursor: '' }, directorySignals: [], homeGate: null }
 const access = vi.hoisted(() => ({ isOpen: (_key: string): boolean => true }))
 
 vi.mock('../api/client', () => ({
@@ -41,6 +43,7 @@ vi.mock('../api/client', () => ({
         if (opts?.signal) state.directorySignals.push(opts.signal)
         return state.directory instanceof Error ? Promise.reject(state.directory) : Promise.resolve(state.directory)
       }
+      if (u === '/api/home/views') return Promise.resolve(state.views)
       if (u.startsWith('/api/home') && state.homeGate) return state.homeGate.then(() => ({ ...state.resp }))
       // A COPY, not the object itself: the server answers a poll with an equal-but-new body, and
       // setState bails out of re-rendering when the next value is Object.is-equal to the current
@@ -56,7 +59,7 @@ vi.mock('../api/client', () => ({
   },
 }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => k }) }))
-vi.mock('../auth', () => ({ useAuth: () => ({ can: () => true }) }))
+vi.mock('../auth', () => ({ useAuth: () => ({ can: () => true }), useIsAdmin: () => false }))
 vi.mock('../appAccess', () => ({ useAppAccess: () => ({ ready: true, isOpen: (key: string) => access.isOpen(key) }) }))
 vi.mock('../site', () => ({ useSite: () => ({ title: 'Portal' }), SiteLogo: () => null }))
 // The real Omnibox is an antd Input, whose affix wrapper takes focus on any click inside it. React
@@ -175,10 +178,12 @@ const quoteUrls = () => state.urls.filter((u) => u.startsWith('/api/quotes'))
 
 function renderHome(path = '/') {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <HomePage />
-      <SearchProbe />
-    </MemoryRouter>,
+    <AntApp>
+      <MemoryRouter initialEntries={[path]}>
+        <HomePage />
+        <SearchProbe />
+      </MemoryRouter>
+    </AntApp>,
   )
 }
 
@@ -193,14 +198,15 @@ beforeEach(() => {
   state.quotes = []
   state.directory = { items: [], nextCursor: '' }
   access.isOpen = () => true
-  resetRememberedHomeView()
+  resetMyViews()
+  state.views = { revision: 0, default: '', liveDays: 90, views: [] }
 })
 
 afterEach(() => {
   vi.useRealTimers()
 })
 
-const homeUrls = () => state.urls.filter((u) => u.startsWith('/api/home'))
+const homeUrls = () => state.urls.filter((u) => u.startsWith('/api/home?'))
 const lastHome = () => homeUrls()[homeUrls().length - 1] ?? ''
 
 describe('the version filter', () => {
@@ -208,16 +214,15 @@ describe('the version filter', () => {
     renderHome()
     await waitFor(() => expect(state.urls.length).toBeGreaterThan(0))
     expect(await screen.findByRole('button', { name: /home.type/ })).toBeTruthy()
-    expect(screen.queryByRole('combobox', { name: 'home.version' })).toBeNull()
+    expect(screen.queryByText('homeView.allVersions')).toBeNull()
   })
 
   it('offers the written forms the server says are visible, by their labels, and asks for the chosen one', async () => {
     state.resp = { ...base, versions: twoVersions }
     renderHome()
-    const select = await screen.findByRole('combobox', { name: 'home.version' })
-    await userEvent.click(select)
-    expect(await screen.findByTitle('versions.default')).toBeTruthy()
-    await userEvent.click(await screen.findByTitle('人工'))
+    // A few written forms are a segmented choice beside the other filters.
+    expect(await screen.findByText('versions.default')).toBeTruthy()
+    await userEvent.click(await screen.findByText('人工'))
     await waitFor(() => expect(lastHome()).toContain('version=manual'))
     // And a chip says so, by the label.
     expect(screen.getByText('home.version: 人工')).toBeTruthy()
@@ -256,17 +261,55 @@ describe('home views (ADR 0055)', () => {
     expect(homeUrls().every((u) => !u.includes('mode='))).toBe(true)
   })
 
-  it('opens the remembered view on a plain address, and the address wins over it', async () => {
-    rememberHomeView({ ...DEFAULT_VIEW, mode: 'list', filters: { ...DEFAULT_VIEW.filters, fav: true } })
+  it('opens the reader\'s default saved view on a plain address, and the address wins over it', async () => {
+    saveMyViews([{ id: 'mine1', name: 'Mine', view: { ...DEFAULT_VIEW, mode: 'list', filters: { ...DEFAULT_VIEW.filters, fav: true } } }])
+    setMyDefault('mine1')
     state.resp = { ...base, groups: [group('a', '600001')], totalRuns: 1 }
     renderHome()
     await waitFor(() => expect(homeUrls()[0]).toContain('fav=1'))
     await waitFor(() => expect(document.querySelector('.rp-home-list')).toBeTruthy())
+    // On screen as the saved view, so nothing is "modified".
+    expect(document.querySelector('.rp-home-dirty--open')).toBeNull()
     cleanup()
     state.urls = []
     renderHome('/?rtype=X')
     await waitFor(() => expect(homeUrls()[0]).toContain('rtype=X'))
     expect(homeUrls()[0]).not.toContain('fav=1')
+  })
+
+  it('asks for the feed only once the site views are known, so the first answer is the default view', async () => {
+    state.views = { revision: 1, default: 's1', liveDays: 90, views: [{ id: 's1', name: 'Site', view: { ...DEFAULT_VIEW, filters: { ...DEFAULT_VIEW.filters, fav: true } } }] }
+    state.resp = { ...base, groups: [group('a', '600001')], totalRuns: 1 }
+    renderHome()
+    await waitFor(() => expect(homeUrls().length).toBeGreaterThan(0))
+    expect(homeUrls()[0]).toContain('fav=1')
+  })
+
+  it('writes no view into the address before the site views are known', async () => {
+    let answer: (v: unknown) => void = () => {}
+    state.views = new Promise((resolve) => { answer = resolve })
+    renderHome('/?q=x')
+    await userEvent.click(await screen.findByLabelText(/homeView.chip.remove/))
+    expect(address().get('v')).toBeNull()
+    expect(address().get('q')).toBe('x')
+    answer({ revision: 1, default: 's1', liveDays: 90, views: [{ id: 's1', name: 'Site', view: { ...DEFAULT_VIEW, mode: 'table' } }] })
+    await waitFor(() => expect(homeUrls().length).toBeGreaterThan(0))
+    expect(homeUrls()[0]).toContain('q=x')
+  })
+
+  it('opens the site default when the reader has none, and marks a change as unsaved', async () => {
+    state.views = { revision: 1, default: 's1', liveDays: 90, views: [{ id: 's1', name: 'Site', view: { ...DEFAULT_VIEW, mode: 'table' } }] }
+    state.resp = { ...base, groups: [group('a', '600001')], totalRuns: 1 }
+    renderHome()
+    await waitFor(() => expect(document.querySelector('.rp-home-table, .ant-table')).toBeTruthy())
+    await userEvent.click(screen.getByTitle('homeView.mode.list'))
+    await waitFor(() => expect(document.querySelector('.rp-home-dirty--open')).toBeTruthy())
+    expect(address().get('v')).toBe('s1')
+    // A reader cannot overwrite a shared view, only save it under a new name.
+    expect(screen.getByRole('button', { name: 'homeView.views.save' }).hasAttribute('disabled')).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: 'homeView.views.revert' }))
+    await waitFor(() => expect(document.querySelector('.rp-home-dirty--open')).toBeNull())
+    expect(address().get('mode')).toBeNull()
   })
 
   it('shows each filter as a removable chip and remembers the change', async () => {
@@ -282,7 +325,7 @@ describe('home views (ADR 0055)', () => {
   // second on the view the page last drew, and the first was lost.
   it('keeps both of two changes made before the page re-renders', async () => {
     renderHome()
-    await userEvent.click(await screen.findByRole('button', { name: /homeView.date.label/ }))
+    await userEvent.click(await screen.findByPlaceholderText('homeView.date.label'))
     const preset = (await screen.findAllByText('homeView.date.lastDays'))[0]
     const fav = screen.getByRole('button', { name: /homeView.favOnly/ })
     act(() => {
@@ -315,8 +358,8 @@ describe('home views (ADR 0055)', () => {
 
   it('says it is the filters when nothing matches, and offers to clear them', async () => {
     renderHome('/?fav=1&mode=table')
-    expect(await screen.findByText('table.noMatches')).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'table.clearFilters' }))
+    expect(await screen.findByText('homeView.empty.title')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'homeView.empty.clear' }))
     await waitFor(() => expect(lastHome()).not.toContain('fav=1'))
   })
 
@@ -334,7 +377,7 @@ describe('home views (ADR 0055)', () => {
     state.resp = { ...base, groups: [outside], totalRuns: 3, cards: cardsPayload, liveRange: { groups: inside, days: 90, max: 500 } }
     renderHome('/?mode=table&sort=price&dir=desc')
     await screen.findByText('N600003')
-    expect(screen.getByText('homeView.liveNote')).toBeTruthy()
+    expect(screen.getByText(/homeView.liveNote.sort/)).toBeTruthy()
     const batch = await waitFor(() => {
       const d = state.quotes.find((q) => q.url.includes('600001'))
       expect(d).toBeTruthy()
@@ -346,6 +389,20 @@ describe('home views (ADR 0055)', () => {
     const names = screen.getAllByRole('link').map((a) => a.textContent).filter((x) => x?.startsWith('N6'))
     expect(names).toEqual(['N600002', 'N600001', 'N600003'])
     expect(screen.getByText('homeView.noQuote')).toBeTruthy()
+  })
+
+  it('shows the last page of what a live condition kept when the address names a page past it', async () => {
+    const inside = [group('a', '600001'), group('b', '600002')]
+    state.resp = { ...base, groups: [], totalRuns: 2, page: 2, pages: 2, size: 15, cards: cardsPayload, liveRange: { groups: inside, days: 90, max: 500 } }
+    renderHome('/?mode=table&cond=price:gt:15&page=2&size=15')
+    const batch = await waitFor(() => {
+      const d = state.quotes.find((q) => q.url.includes('600001'))
+      expect(d).toBeTruthy()
+      return d!
+    })
+    await settle(batch, quoteBody({ sh600001: [1000, 0, '0.00'], sh600002: [2000, 0, '0.00'] }))
+    expect(await screen.findByText('N600002')).toBeTruthy()
+    expect(screen.queryByText('homeView.empty.title')).toBeNull()
   })
 })
 

@@ -119,11 +119,11 @@ describe('account preferences', () => {
   // browser must not inherit it when their account holds none.
   it('forgets a personal key the account does not hold, and on sign-out', async () => {
     const forgot: string[] = []
-    unregister.push(registerPreferenceApplier('home.view', () => {}, () => forgot.push('home.view')))
+    unregister.push(registerPreferenceApplier('home.views', () => {}, () => forgot.push('home.views')))
     apiMock.get.mockResolvedValue({ preferences: { theme: 'dark' } })
     await syncAccountPreferences('bob')
-    expect(forgot).toEqual(['home.view'])
+    expect(forgot).toEqual(['home.views'])
     await syncAccountPreferences('')
-    expect(forgot).toEqual(['home.view', 'home.view'])
+    expect(forgot).toEqual(['home.views', 'home.views'])
   })
 })

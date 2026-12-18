@@ -64,13 +64,14 @@ var userPreferenceRegistry = map[string]func(string) bool{
 	"reader.font_size":   intRange(13, 26),
 	"reader.font_weight": oneOf("400", "500", "600"),
 	"reader.wide":        oneOf("true", "false"),
-	// The home page's current view (ADR 0055): a JSON document rather than a scalar.
-	"home.view": validHomeView,
+	// The home page's personal saved views and the default one (ADR 0055): a JSON document and an id.
+	"home.views":        validHomeViews,
+	"home.view_default": validHomeViewDefault,
 }
 
 // preferenceValueLimits raises the length limit for the preferences that hold a document.
 var preferenceValueLimits = map[string]int{
-	"home.view": homeViewMaxLen,
+	"home.views": homeViewsMaxLen,
 }
 
 func validatePreference(key, value string) error {

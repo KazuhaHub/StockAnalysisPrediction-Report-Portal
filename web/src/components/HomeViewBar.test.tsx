@@ -19,7 +19,7 @@ const cards = prepareCards({
 
 function bar(view: HomeView, narrow: boolean, onChange = vi.fn()) {
   render(
-    <HomeViewBar view={view} onChange={onChange} types={['A', 'B']} kinds={[]} versions={[]} cards={cards} keyword="" onClearKeyword={() => {}} onClearAll={() => {}} narrow={narrow} total={12} />,
+    <HomeViewBar view={view} onChange={onChange} types={['A', 'B']} kinds={[]} versions={[]} cards={cards} keyword="" onClearKeyword={() => {}} onClearAll={() => {}} narrow={narrow} total={12} today="2026-12-18" />,
   )
   return onChange
 }

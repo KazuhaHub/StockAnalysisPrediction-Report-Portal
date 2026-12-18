@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_VIEW,
   activeFilterCount,
-  fitsAccount,
   homeViewFromSearch,
   homeViewQuery,
   homeViewToSearch,
@@ -44,6 +43,8 @@ describe('the view in the address bar', () => {
       mode: 'list',
       sort: { key: 'name', dir: 'asc' },
       filters: { types: ['A', 'B'], date: { from: '2026-12-01', to: '2026-12-09' }, version: 'manual', kind: 'K', fav: true },
+      conds: [],
+      items: null,
     }
     const sp = homeViewToSearch(v)
     expect(sp.getAll('rtype')).toEqual(['A', 'B'])
@@ -88,10 +89,38 @@ describe('what the server is asked', () => {
   })
 })
 
-describe('the account copy of the view', () => {
-  it('keeps a view past the account limits in this browser only', () => {
-    expect(fitsAccount(DEFAULT_VIEW)).toBe(true)
-    expect(fitsAccount({ ...DEFAULT_VIEW, filters: { ...DEFAULT_VIEW.filters, types: ['投'.repeat(22)] } })).toBe(false)
-    expect(fitsAccount({ ...DEFAULT_VIEW, filters: { ...DEFAULT_VIEW.filters, types: Array.from({ length: 50 }, (_, i) => `报告类型第${i}号的较长名称示例`) } })).toBe(false)
+describe('conditions and items in a view (step 2)', () => {
+  const v: HomeView = {
+    ...DEFAULT_VIEW,
+    mode: 'list',
+    conds: [{ item: 'upside', op: 'gt', v: '10' }, { item: 'rating', op: 'in', v: ['买入', '增持'] }],
+    items: ['rating', 'upside'],
+  }
+
+  it('round-trips conditions and the chosen items through the address bar', () => {
+    const sp = homeViewToSearch(v)
+    expect(sp.getAll('cond')).toEqual(['upside:gt:10', 'rating:in:["买入","增持"]'])
+    expect(sp.get('items')).toBe('rating,upside')
+    expect(homeViewFromSearch(sp)).toEqual(v)
+  })
+
+  it('sends conditions to the server but not the items, which only change how cards print', () => {
+    const q = homeViewQuery(v)
+    expect(q.getAll('cond')).toHaveLength(2)
+    expect(q.has('items')).toBe(false)
+  })
+
+  it('reads them from a stored view, dropping a broken condition and repeated items', () => {
+    const raw = JSON.stringify({ ...v, conds: [...v.conds, { item: 'x', op: 'between', v: '1' }], items: ['rating', 'rating', 'BAD', 'upside'] })
+    expect(parseHomeView(raw)).toEqual(v)
+  })
+
+  it('counts each condition as a filter', () => {
+    expect(activeFilterCount(v)).toBe(2)
+  })
+
+  it('names the items "as the site lays them out" with null, which the address never writes', () => {
+    expect(parseHomeView(JSON.stringify({ mode: 'cards' }))?.items).toBeNull()
+    expect(homeViewToSearch(DEFAULT_VIEW).has('items')).toBe(false)
   })
 })

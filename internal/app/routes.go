@@ -257,6 +257,7 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	s.public(mux, "POST /api/password/forgot", s.apiForgotPassword)
 	s.public(mux, "POST /api/password/reset", s.apiResetPassword)
 	s.session(mux, "GET /api/home", s.apiHome)
+	s.session(mux, "GET /api/home/views", s.apiHomeViews)
 	s.session(mux, "GET /api/stock/{symbol}", s.apiStock)
 	// The ledger, for the SPA. The browser needs its own route rather than reusing the v1 one: /api/v1
 	// is classed authBearer, so it sits outside sessionRoutes() and the session policy's wrapper does
@@ -357,6 +358,7 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	s.admin(mux, "POST /api/admin/report-fields/dry-run", s.apiReportFieldsDryRun)
 	s.admin(mux, "POST /api/admin/report-fields/{key}/reextract", s.apiReportFieldsReextract)
 	s.admin(mux, "GET /api/admin/card-fields", s.apiCardFields)
+	s.admin(mux, "PUT /api/admin/home-views", s.apiHomeViewsSave)
 	s.admin(mux, "POST /api/admin/card-fields", s.apiCardFieldsSave)
 	s.admin(mux, "GET /api/admin/card-fields/sample", s.apiCardFieldsSample)
 	s.admin(mux, "GET /api/admin/dashboard/layout", s.apiDashboardLayout)

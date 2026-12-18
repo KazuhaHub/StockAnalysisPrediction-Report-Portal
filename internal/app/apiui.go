@@ -534,17 +534,47 @@ func (s *Server) apiHome(w http.ResponseWriter, r *http.Request, user string) {
 	if q.Get("fav") == "1" {
 		groups = s.onlyFavourites(groups, favs)
 	}
-	if !live {
-		s.sortHome(view, groups, sortKey, desc, today)
+	// Field conditions (ADR 0055): the stored ones filter here, before the live split and paging; a
+	// live one makes the request live, and the browser filters the range.
+	stored, liveConds := splitHomeConds(view, parseHomeConds(q))
+	groups = s.filterHomeConds(view, groups, stored, today)
+	sortLive := live
+	live = live || liveConds
+	if liveConds && favs == nil {
+		favs = s.favouriteSet(user)
+	}
+	if !sortLive {
+		// Not yet sorted when only a condition is live: the range below is.
+		if !liveConds {
+			s.sortHome(view, groups, sortKey, desc, today)
+		}
 	}
 	totalRuns := len(groups)
+	var in, rest []Group
+	liveDays := s.st.HomeViews().LiveDays
+	if live {
+		in, rest = splitLiveRange(groups, favs, today, liveDays)
+		if liveConds {
+			// A card outside the range has no live value and can never match a live condition.
+			rest, totalRuns = nil, len(in)
+			if !sortLive {
+				// The range comes favourites first; a stored sort orders it from the feed's own
+				// order, as it orders the whole feed.
+				pos := make(map[string]int, len(groups))
+				for i, g := range groups {
+					pos[g.Key] = i
+				}
+				sort.SliceStable(in, func(i, j int) bool { return pos[in[i].Key] < pos[in[j].Key] })
+				s.sortHome(view, in, sortKey, desc, today)
+			}
+		}
+	}
 	pages := int(math.Max(1, math.Ceil(float64(totalRuns)/float64(size))))
 	var liveRange map[string]any
 	var shown []Group
 	if live {
 		// The live range comes whole, for the browser to sort; this page's share of the cards
 		// outside it follows the range.
-		in, rest := splitLiveRange(groups, favs, today)
 		lo, hi := pageBounds(totalRuns, page, size)
 		restLo, restHi := max(lo-len(in), 0), max(hi-len(in), 0)
 		shown = rest[min(restLo, len(rest)):min(restHi, len(rest))]
@@ -555,7 +585,7 @@ func (s *Server) apiHome(w http.ResponseWriter, r *http.Request, user string) {
 				inJSON[i]["fields"] = v
 			}
 		}
-		liveRange = map[string]any{"groups": inJSON, "days": homeLiveRangeDays, "max": homeLiveRangeMax}
+		liveRange = map[string]any{"groups": inJSON, "days": liveDays, "max": homeLiveRangeMax}
 	} else {
 		lo, hi := pageBounds(totalRuns, page, size)
 		shown = groups[lo:hi]

@@ -1,6 +1,6 @@
 # ADR 0055 — Home views: display modes, filters, sorting and saved views
 
-**Status: Accepted for step 1; steps 2 and 3 proposed.** 2026-12-18. Builds on
+**Status: Accepted; all three steps ship together.** 2026-12-18. Builds on
 [ADR 0052](0052-configurable-home-card-fields.md) (configurable card items and formulas),
 [ADR 0053](0053-account-preferences.md) (preferences that follow the account),
 [ADR 0033](0033-per-user-stock-favorites.md) (favourites), [ADR 0031](0031-quote-capabilities-intraday-and-home-cards.md)
@@ -51,8 +51,9 @@ see, before grouping into cards:
 
 - report type: any of several (`rtype`, repeatable);
 - report date: a preset (`days` = 7, 30 or 90, counted in the panel timezone with today included) or
-  a custom range (`date_from`, `date_to`); a preset is stored as a preset, so a remembered "last 7
-  days" moves with the calendar;
+  a custom range (`date_from`, `date_to`); a preset is stored as a preset, so a saved "last 7 days"
+  moves with the calendar. The control is one date-range picker whose presets are those three
+  ranges; clearing it means any date;
 - edition (`version`, ADR 0024) and category (`kind`), as before;
 - only favourites (`fav=1`): cards whose code is one of the reader's favourites (ADR 0033).
 
@@ -60,17 +61,26 @@ A card is kept when one of its stock's reports matches every basic filter at onc
 newest matching run, as the home feed always has. The keyword from the search box (`q`) stays in the
 address bar and is shown as a removable chip; it is a search, not part of a view.
 
-**Field conditions** (step 2) compare a card item's value: `>`, `≥`, `<`, `≤`, `=` on numbers (a
-`ratio` or percent item is entered in percent), "is one of" / "is not one of" on enums. A missing
-value fails every comparison; "is not one of" counts a missing value as not one of them, so "rating
-is not 减持" keeps a stock without a rating. Conditions are ANDed.
+**Field conditions** (step 2) compare a card item's value. The operators are `gt`, `gte`, `lt`,
+`lte`, `eq` on numbers (shown as `>`, `≥`, `<`, `≤`, `=`; `v` is a decimal string, and a percent
+item is entered in percent) and `in`, `nin` on enums (shown as "is one of" / "is not one of"; `v` is
+an array of the field's values). A number is compared as the card prints it: a percent value times
+100, rounded half away from zero to the item's digits (percent 1, price and number 2 unless the item
+sets its own), so `= 12.5` matches a card showing `12.5%`. A missing value fails every comparison;
+"is not one of" counts a missing value as not one of them, so "rating is not 减持" keeps a stock
+without a rating. Conditions are ANDed. A condition on an unknown item, an item this reader may not
+see, or with a malformed value is ignored, not refused. The price and change are live items and
+can be compared too.
 
 - A condition on an item whose formula does not read `live` runs on the server, over everything,
   with the formula evaluated in Go (`cardformula.Eval`, already shared with the TypeScript evaluator
   through `cardFormulaCases.json`) and the item's hide rules applied, so a hidden value is a missing
   one there as on the card.
 - A condition on a live-derived item (the price, the change, or a formula reading `live`) runs in the
-  browser over the **live range** (section 3).
+  browser over the **live range** (section 3). The editor groups the items as "from the current price
+  (live range only)" and "from stored values (all stocks)", and says so under the field, so the
+  bound is visible before the condition is added; the chip of a live condition carries a "live"
+  badge.
 
 **Sorting** (step 1) is by any column: name, code, newest report date, or any item.
 
@@ -89,7 +99,8 @@ whose code is a favourite or whose newest (matching) report is at most **90 days
 first and then newest first, at most **500**. 500 matches the favourites limit; ten quote requests of
 50 is what the browser fetches for it, and only while a live sort or condition is active.
 
-- `GET /api/home` sorted by a live column (or with `live=1`) answers the live range whole (`liveRange.groups`, with each card's field
+- `GET /api/home` sorted by a live column, filtered by a live condition (or with `live=1`) answers
+  the live range whole (`liveRange.groups`, with each card's field
   values) together with the cards outside it for the page asked for. The browser fetches the range's
   prices in batches of 50, evaluates, sorts and pages the range itself, and places the cards outside
   it after the range: the server sends the page's share of them (`groups`), in the feed's default
@@ -98,10 +109,15 @@ first and then newest first, at most **500**. 500 matches the favourites limit; 
 - A card outside the range shows "no live quote" (未获取实时行情) instead of a price, and its live
   items show nothing in every display mode. The out-of-range cards come after the whole range, in
   the feed's own order (the server places them; the browser does not reorder them).
+- Under a live condition the server answers the range only: `groups` is empty, and the cards
+  outside the range are not shown, since a condition on a price cannot hold for a card with no
+  price. `totalRuns` is the range's size, and the browser counts and pages what passes. When only a
+  condition is live and the sort is on a stored column, the server sorts the range by that column
+  before answering it.
 - While a live sort or condition is active the page says so, above the results: which stocks the
   live columns cover, and that stored-value filters still cover everything.
-- The 90 days and 500 are constants in step 1. Making the 90 days a site setting is reserved for
-  step 3, with the shared views.
+- The 500 is a constant. The days are a site setting (step 3): `liveDays` in the shared views'
+  document, one of 30, 60 or 90, default 90, chosen by an administrator from a view's menu.
 
 Outside a live sort or condition nothing changes: the page asks for the prices of the cards on
 screen, whatever their age, as before.
@@ -113,62 +129,84 @@ screen, whatever their age, as before.
   "mode": "table",
   "sort": {"key": "item:upside", "dir": "desc"},
   "filters": {"types": ["投资决策建议"], "date": {"days": 7}, "version": "", "kind": "", "fav": false},
-  "conds": [{"item": "upside", "op": ">", "v": "10"}],
+  "conds": [{"item": "upside", "op": "gt", "v": "10"}],
   "items": ["upside", "rating"]
 }
 ```
 
-Sort keys are `date`, `name`, `symbol`, `price`, `change` (live) and `item:<id>`. `conds` arrives in
-step 2, `items` (which items show, a subset of what the site enabled, ADR 0052's reserved personal
-layout) in step 2 as well. Identifiers are the item ids the layout already has, never labels, so an
+Sort keys are `date`, `name`, `symbol`, `price`, `change` (live) and `item:<id>`. `items` is which
+items show and in what order, a subset of what the site enabled (ADR 0052's reserved personal
+layout); `null` means the site's own list. It is chosen with the "fields" picker (show, hide,
+reorder, reset to the site's list) and changes the view only, never the administrator's
+configuration: the cards, the table's columns and the compact list's first two items all follow
+it. Identifiers are the item ids the layout already has, never labels, so an
 administrator renaming an item breaks no saved view; a view naming an item the layout no longer has,
 or one this reader may not see, ignores that part.
 
-**The current view (step 1)** is one account preference, `home.view`: the JSON above. It is a new
-entry in ADR 0053's registry, with its own length limit of 2 KB (the registry's 64 bytes are for
-scalar settings) and a validator that checks the shape: known modes and sort keys, at most 50 types,
-dates as `YYYY-MM-DD`, presets 7/30/90. Unknown members are ignored, so a value written by a newer
-build reads on an older one. The browser keeps the usual local copy (`rp.home.view`) for the first
-paint. No schema change: `user_preferences.v` is already TEXT.
+**The address bar is the current view.** `v=<id>` names the saved view on screen; the view's own
+parameters (`mode`, `sort`, `dir`, `rtype`, `days`, `date_from`, `date_to`, `version`, `kind`,
+`fav`, `cond`, `items`) appear only when the view on screen differs from the saved one, which is
+also what marks it "modified, not saved". A condition is written `cond=<item>:<op>:<value>`, the
+value of `in`/`nin` as a JSON array; `items` is a comma-separated list. A plain `/` opens the view
+chosen below. There is no separately remembered "current view": the step-1 preference `home.view`
+never shipped and is gone.
 
-**Personal saved views (step 2)** are a second preference, `home.views`, limited to 16 KB: at most 20
-views of `{id, name, view}`, with the reader's default view id in `home.view_default`. They follow the
+A view document is checked by one validator wherever it is stored: known modes and sort keys, at
+most 50 types, dates as `YYYY-MM-DD`, presets 7/30/90, at most 20 conditions and 50 items, names of
+1 to 30 characters. Unknown members are ignored, so a value written by a newer build reads on an
+older one. No schema change: `user_preferences.v` is already TEXT.
+
+**Personal saved views (step 2)** are a preference, `home.views`, limited to 16 KB: at most 20 views
+of `{id, name, view}`, with the reader's default view id in `home.view_default`. The browser keeps
+the usual local copies (`rp.home.views`, `rp.home.view_default`) for the first paint. They follow the
 account across devices like every preference. A view is the reader's own: nothing about it is
 visible to anyone else, and account deletion removes it with the account's other preferences.
 
-**Shared views (step 3)** are a site setting, `meta['home_views']`, with a `revision` as
-`home_card_fields` has (a save naming an older revision is refused with 409), at most 30 views, and
-the site default view's id. Administrators create, rename, reorder and delete them and choose the
+**Shared views (step 3)** are a site setting, `meta['home_views']`:
+`{revision, default, liveDays, views}`, with a `revision` as `home_card_fields` has (a save naming
+an older revision is refused with 409), at most 30 views, and the site default view's id (`""` is
+the built-in view). Administrators create, rename, reorder and delete them and choose the
 site default. A reader opens a shared view, may change it on screen, and may save the change only
 under a new name, as a personal view ("save as"); only an administrator may overwrite a shared view.
 The site default cannot be deleted; another view must be made the default first.
 
 **Which view opens.** The reader's default if they set one and it still exists, else the site
-default, else the built-in one (cards, no filters, newest first). In step 1, with no saved views, the
-page opens on the reader's current view (`home.view`).
+default, else the built-in one (cards, no filters, newest first). The built-in view is always first
+in the tabs, with the id `all`; it is never stored, cannot be overwritten, and "save as" is the
+only way to keep a change to it.
+
+**The view tabs.** The shared views, then "my views", as tabs above the filter bar. The active tab's
+menu offers rename, copy, set as my default and delete for the reader's own views; for an
+administrator also set as the site default, share or stop sharing, and the live range's days. A
+modified view shows a bar with revert, save as new view and save; save is disabled, with the reason,
+on the built-in view and for a reader on a shared view.
 
 No database schema change in any step: personal views are account preferences (ADR 0053) and shared
 views a site setting.
 
 ### 5. API
 
-All on the existing cookie-session SPA API; no new route in step 1.
+All on the existing cookie-session SPA API.
 
 - `GET /api/home` gains `rtype` (repeatable), `days`, `fav`, `sort`/`dir` with the keys above (the old
   `sort=date_desc|date_asc` still works), and `live=1`. A live sort key answers the live range
-  (section 3); an unknown key falls back to the default order. Unknown parameters are ignored, as before.
-- `GET`/`PATCH /api/me/preferences` carries `home.view` (step 1) and `home.views`,
-  `home.view_default` (step 2).
-- Step 3 adds `GET /api/home/views` (the shared views, for every signed-in reader) and
-  `PUT /api/admin/home-views` (administrators; the whole list with its revision, refused with 409 on
-  a stale revision).
+  (section 3); an unknown key falls back to the default order. It also takes `cond` (repeatable,
+  the address-bar form above). Unknown parameters are ignored, as before.
+- `GET`/`PATCH /api/me/preferences` carries `home.views` and `home.view_default`.
+- `GET /api/home/views` answers the shared views document for every signed-in reader (the empty
+  document, revision 0, before the first save).
+- `PUT /api/admin/home-views` (administrators) takes the whole document with the revision it was
+  read at and answers the saved document with the next revision. A stale revision is refused with
+  409 `{"code": "stale_revision", "revision": <current>}`; the page then reloads the views and asks
+  the administrator to repeat the change. An invalid document is refused with 400
+  `home_views_invalid`. Each save is written to the audit log.
 
 ### 6. The three steps
 
 1. **Table view, basic filters, column sort.** The mode switcher, the table and the compact list, the
-   basic filters with removable chips and the filtered-empty state, sorting by every column (stored on
-   the server, live over the live range), and the current view remembered in `home.view`. On a phone
-   the filters open in a bottom drawer.
+   basic filters with removable chips and the filtered-empty state, and sorting by every column
+   (stored on the server, live over the live range). On a phone the filters open in a bottom
+   drawer.
 2. **Field conditions and personal saved views.** The condition editor (stored on the server, live
    over the live range), the item picker, and saving, renaming, copying, deleting and choosing a
    default among the reader's own views, with the "modified, not saved" bar.
@@ -177,8 +215,9 @@ All on the existing cookie-session SPA API; no new route in step 1.
 
 ## Consequences
 
-- No schema change. `home.view` and `home.views` are larger than any earlier preference; the 16 KB
-  cap keeps a preferences read cheap.
+- No schema change. `home.views` is larger than any earlier preference; the 16 KB cap keeps a
+  preferences read cheap.
+- The three steps ship in one release, so no build ever wrote `home.view`; nothing converts it.
 - A live sort costs up to ten quote requests per refresh for one reader, and a home answer carrying up
   to 500 cards' values; both only while such a sort or condition is active.
 - Sorting by a stored item reads every matching card's field values, not one page's. The values are

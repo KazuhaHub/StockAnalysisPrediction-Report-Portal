@@ -172,8 +172,9 @@ export function HomeTable({
       key: 'actions',
       title: t('table.actions'),
       fixed: 'right',
-      width: 64,
-      minWidth: 64,
+      // Room for its title beside the table's column-settings button.
+      width: 84,
+      minWidth: 84,
       align: 'center',
       render: (_, g) => (g.symbol && g.market ? <FavoriteButton market={g.market} symbol={g.symbol} /> : null),
     },

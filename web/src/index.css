@@ -1445,6 +1445,12 @@ body {
 .rp-home-viewbar__spacer {
   flex: 1 1 0;
 }
+.rp-home-viewbar__end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
 .rp-home-filter--on.ant-btn {
   color: var(--ant-color-primary);
   border-color: var(--ant-color-primary);
@@ -1494,13 +1500,175 @@ body {
 @keyframes rp-home-chip-in {
   from { opacity: 0; transform: scale(0.92); }
 }
+.rp-home-chip__live {
+  margin-inline-start: 6px;
+  padding: 0 4px;
+  border-radius: var(--ant-border-radius-xs);
+  font-size: 11px;
+  line-height: 16px;
+  background: color-mix(in srgb, var(--ant-color-primary) 16%, transparent);
+}
+/* A new display mode or a new answer slides in; a chip pops; the unsaved bar unfolds. */
 .rp-home-results {
-  animation: rp-fade-in 0.2s ease-out;
+  animation: rp-home-fade-up 0.26s ease-out;
+}
+@keyframes rp-home-fade-up {
+  from { opacity: 0; transform: translateY(8px); }
+}
+.rp-home-feedhead {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rp-home-vtabs.ant-tabs {
+  margin-bottom: -6px;
+}
+.rp-home-vtabs .ant-tabs-nav {
+  margin-bottom: 0;
+}
+.rp-home-vtabs .ant-tabs-tab-disabled {
+  cursor: default;
+}
+.rp-home-vgroup {
+  font-size: 12px;
+  color: var(--ant-color-text-tertiary);
+}
+.rp-home-vtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rp-home-vtab__tag.ant-tag {
+  margin: 0;
+  font-size: 11px;
+  line-height: 16px;
+  padding-inline: 4px;
+}
+.rp-home-vtab__more.ant-btn {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  color: var(--ant-color-text-tertiary);
+}
+.rp-home-vmenu__extra {
+  font-size: 11px;
+  color: var(--ant-color-text-tertiary);
+}
+.rp-home-dirty {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.22s ease;
+}
+.rp-home-dirty--open {
+  grid-template-rows: 1fr;
+}
+.rp-home-dirty > div {
+  overflow: hidden;
+  min-height: 0;
+}
+.rp-home-dirty__in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-warning-bg);
+  border: 1px solid var(--ant-color-warning-border);
+}
+.rp-home-dirty__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ant-color-warning);
+}
+.rp-home-resbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+  color: var(--ant-color-text-tertiary);
+}
+.rp-home-empty {
+  padding: 32px 16px;
+  border: 1px dashed var(--ant-color-border);
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-bg-container);
+  animation: rp-home-fade-up 0.25s ease-out;
+}
+.rp-home-cond {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(340px, calc(100vw - 64px));
+}
+.rp-home-drawer__sec .rp-home-cond {
+  width: 100%;
+}
+.rp-home-cond .ant-btn-primary {
+  align-self: flex-start;
+}
+.rp-home-cond__hint.ant-typography {
+  font-size: 12px;
+}
+.rp-home-fields {
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+}
+.rp-home-fields__title.ant-typography {
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.rp-home-fields__row {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  padding-inline: 4px;
+  border-radius: var(--ant-border-radius-sm);
+}
+.rp-home-fields__row:hover {
+  background: var(--ant-color-fill-quaternary);
+}
+.rp-home-fields__move {
+  margin-inline-start: auto;
+  display: inline-flex;
+}
+.rp-home-fields__reset.ant-btn {
+  align-self: flex-start;
+  padding-inline: 4px;
+}
+.rp-home-check.ant-tag {
+  margin: 0;
+  padding: 3px 10px;
+  border: 1px solid var(--ant-color-border);
+}
+.rp-home-check.ant-tag-checkable-checked {
+  border-color: var(--ant-color-primary);
+}
+.rp-home-cond__values .ant-tag {
+  margin: 0;
+  border: 1px solid var(--ant-color-border);
+}
+.rp-home-cond__values .ant-tag-checkable-checked {
+  border-color: var(--ant-color-primary);
+}
+/* A stock's name reads as its row's headline, not as a link among links; it turns blue on hover. */
+.rp-home-name__link {
+  color: var(--ant-color-text);
+  font-weight: 500;
+}
+.rp-home-name__link:hover {
+  color: var(--ant-color-primary);
 }
 @media (prefers-reduced-motion: reduce) {
   .rp-home-chip.ant-tag,
-  .rp-home-results {
+  .rp-home-results,
+  .rp-home-empty {
     animation: none;
+  }
+  .rp-home-dirty {
+    transition: none;
   }
 }
 .rp-home-name {
@@ -1609,11 +1777,10 @@ body {
 }
 .rp-home-list__item {
   display: inline-flex;
-  justify-content: space-between;
   gap: 6px;
   align-items: baseline;
-  /* A fixed width, so the same item lines up from row to row. */
-  width: 168px;
+  /* A fixed width, so the same item lines up from row to row; the value sits by its label. */
+  width: 190px;
   white-space: nowrap;
   overflow: hidden;
 }
@@ -1627,8 +1794,18 @@ body {
 }
 .rp-home-list__quote {
   flex: none;
-  min-width: 132px;
+  min-width: 92px;
   text-align: end;
+}
+/* In the list the change sits under the price, as on a quote board. */
+.rp-home-list__quote .rp-home-quote {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+  line-height: 1.25;
+}
+.rp-home-list__quote .rp-home-quote > :last-child:not(:first-child) {
+  font-size: 12px;
 }
 .rp-home-list__go {
   flex: none;

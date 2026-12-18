@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from 'react'
-import { Alert, Badge, Button, Checkbox, DatePicker, Drawer, Popover, Radio, Segmented, Select, Space, Switch, Tag, Tooltip } from 'antd'
+import { Alert, Badge, Button, Checkbox, DatePicker, Drawer, Flex, Popover, Segmented, Select, Space, Switch, Tag, Tooltip } from 'antd'
 import {
   AppstoreOutlined,
   BarsOutlined,
   DownOutlined,
   FilterOutlined,
+  PlusOutlined,
+  SettingOutlined,
   SortAscendingOutlined,
   SortDescendingOutlined,
   StarFilled,
@@ -13,15 +15,18 @@ import {
 } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import dayjs from 'dayjs'
+import dayjs, { type Dayjs } from 'dayjs'
 import type { PreparedCards } from '../lib/cardFields'
 import { DATE_PRESETS, activeFilterCount, type HomeDate, type HomeFilters, type HomeMode, type HomeView } from '../lib/homeView'
+import { condIsLive, type HomeCond } from '../lib/homeConds'
+import { CondEditor, FieldsPicker, condText } from './HomeViewControls'
 
 const { RangePicker } = DatePicker
 
-// The home view's controls (ADR 0055): the display mode, the basic filters with their removable
-// chips, the sort, and the note that says what a live sort covers. On a phone the filters and the
-// sort move into a bottom drawer behind one button that counts them.
+// The home view's controls (ADR 0055): the basic filters, the field conditions, the sort, the item
+// picker and the display mode in one row, the active filters as removable chips under it, and the
+// note that says what a live sort or condition covers. On a phone everything but the display mode
+// moves into a bottom drawer behind one button that counts the filters.
 
 export interface HomeViewBarProps {
   view: HomeView
@@ -38,8 +43,10 @@ export interface HomeViewBarProps {
   onClearAll: () => void
   /** How many favourites the reader has, shown on the "only favourites" toggle once known. */
   favCount?: number
-  /** Set while a live sort is on: how many cards its live range holds. */
+  /** Set while a live sort or condition is on: how many cards its live range holds. */
   liveRange?: { count: number; days: number; max: number } | null
+  /** The panel date, which the date presets count back from. */
+  today: string
   narrow: boolean
   /** How many cards the view shows, for the phone drawer's "show N" button. */
   total?: number
@@ -51,8 +58,24 @@ export function dateLabel(d: HomeDate, t: TFunction): string {
   return `${d.from || '…'} ~ ${d.to || '…'}`
 }
 
+/** The dates a preset covers, today included. */
+export function presetRange(days: number, today: string): [Dayjs, Dayjs] {
+  const end = today ? dayjs(today) : dayjs()
+  return [end.subtract(days - 1, 'day'), end]
+}
+
+/** A picked range, kept as a preset when it is one, so a saved "last 7 days" moves with the calendar. */
+export function dateFromRange(from: string, to: string, today: string): HomeDate {
+  if (!from && !to) return null
+  for (const d of DATE_PRESETS) {
+    const [a, b] = presetRange(d, today)
+    if (from === a.format('YYYY-MM-DD') && to === b.format('YYYY-MM-DD')) return { days: d }
+  }
+  return { from, to }
+}
+
 export default function HomeViewBar(props: HomeViewBarProps) {
-  const { view, onChange, types, kinds, versions, cards, keyword, onClearKeyword, onClearAll, favCount, liveRange, narrow, total } = props
+  const { view, onChange, types, kinds, versions, cards, keyword, onClearKeyword, onClearAll, favCount, liveRange, narrow, total, today } = props
   const { t } = useTranslation()
   const [drawer, setDrawer] = useState(false)
   const f = view.filters
@@ -96,7 +119,7 @@ export default function HomeViewBar(props: HomeViewBarProps) {
         options={sortOptions.map((o) => ({ ...o, label: `${t('home.sort')}: ${o.label}` }))}
         onChange={(key) => onChange((v) => ({ ...v, sort: { key, dir: v.sort.key === key ? v.sort.dir : key === 'name' || key === 'symbol' ? 'asc' : 'desc' } }))}
         popupMatchSelectWidth={false}
-        style={{ minWidth: narrow ? 0 : 168, flex: narrow ? 1 : undefined }}
+        style={narrow ? { flex: 1, minWidth: 0 } : { width: 150 }}
       />
       <Tooltip title={t(view.sort.dir === 'asc' ? 'homeView.sort.asc' : 'homeView.sort.desc')}>
         <Button
@@ -116,37 +139,34 @@ export default function HomeViewBar(props: HomeViewBarProps) {
       options={types.map((x) => ({ value: x, label: x }))}
     />
   )
-  const presetValue = f.date && 'days' in f.date ? String(f.date.days) : f.date ? 'custom' : ''
-  const dateBody = (
-    <div className="rp-home-date-body">
-      <Radio.Group
-        value={presetValue}
-        onChange={(e) => {
-          const v = e.target.value as string
-          if (v === '') setFilters({ date: null })
-          else if (v !== 'custom') setFilters({ date: { days: Number(v) } })
-        }}
-        options={[
-          { value: '', label: t('homeView.date.any') },
-          ...DATE_PRESETS.map((d) => ({ value: String(d), label: t('homeView.date.lastDays', { count: d }) })),
-        ]}
-        optionType="button"
-        buttonStyle="solid"
-        size="small"
-      />
-      <RangePicker
-        size="small"
-        aria-label={t('homeView.date.custom')}
-        value={f.date && !('days' in f.date) ? [f.date.from ? dayjs(f.date.from) : null, f.date.to ? dayjs(f.date.to) : null] : null}
-        onChange={(r) => {
-          const from = r?.[0]?.format('YYYY-MM-DD') ?? ''
-          const to = r?.[1]?.format('YYYY-MM-DD') ?? ''
-          setFilters({ date: from || to ? { from, to } : null })
-        }}
-        allowEmpty={[true, true]}
-        style={{ width: '100%' }}
-      />
-    </div>
+  const rangeValue: [Dayjs | null, Dayjs | null] | null = !f.date
+    ? null
+    : 'days' in f.date
+      ? presetRange(f.date.days, today)
+      : [f.date.from ? dayjs(f.date.from) : null, f.date.to ? dayjs(f.date.to) : null]
+  const datePicker = (
+    <RangePicker
+      className={f.date ? 'rp-home-date rp-home-filter--on' : 'rp-home-date'}
+      aria-label={t('homeView.date.label')}
+      placeholder={[t('homeView.date.label'), t('homeView.date.end')]}
+      value={rangeValue}
+      presets={DATE_PRESETS.map((d) => ({ label: t('homeView.date.lastDays', { count: d }), value: presetRange(d, today) }))}
+      onChange={(r) => setFilters({ date: dateFromRange(r?.[0]?.format('YYYY-MM-DD') ?? '', r?.[1]?.format('YYYY-MM-DD') ?? '', today) })}
+      allowEmpty={[true, true]}
+      inputReadOnly={narrow}
+      style={narrow ? { width: '100%' } : { width: 188 }}
+    />
+  )
+  // On a phone the presets are a Segmented control above the picker: the picker's side panel does not
+  // fit a 375 px screen beside its calendar.
+  const presetValue = f.date && 'days' in f.date ? String(f.date.days) : f.date ? '' : '0'
+  const datePresets = (
+    <Segmented
+      block
+      value={presetValue}
+      onChange={(v) => setFilters({ date: v === '0' ? null : { days: Number(v) } })}
+      options={[{ value: '0', label: t('homeView.date.any') }, ...DATE_PRESETS.map((d) => ({ value: String(d), label: t('homeView.date.lastDays', { count: d }) }))]}
+    />
   )
   const kindSelect = kinds.length > 0 && (
     <Select
@@ -157,10 +177,19 @@ export default function HomeViewBar(props: HomeViewBarProps) {
       options={kinds.map((k) => ({ value: k, label: k }))}
       onChange={(v) => setFilters({ kind: v ?? '' })}
       popupMatchSelectWidth={false}
-      style={{ minWidth: 120 }}
+      style={{ minWidth: 104 }}
     />
   )
-  const versionSelect = versions.length > 0 && (
+  const versionSelect = versions.length > 0 && versions.length <= 3 ? (
+    <Segmented
+      className="rp-home-version"
+      aria-label={t('home.version')}
+      block={narrow}
+      value={f.version}
+      onChange={(v) => setFilters({ version: v })}
+      options={[{ value: '', label: t('homeView.allVersions') }, ...versions]}
+    />
+  ) : versions.length > 0 && (
     <Select
       aria-label={t('home.version')}
       allowClear
@@ -169,48 +198,72 @@ export default function HomeViewBar(props: HomeViewBarProps) {
       options={versions}
       onChange={(v) => setFilters({ version: v ?? '' })}
       popupMatchSelectWidth={false}
-      style={{ minWidth: 120 }}
+      style={{ minWidth: 104 }}
     />
   )
   const favLabel = favCount === undefined ? t('homeView.favOnly') : `${t('homeView.favOnly')} (${favCount})`
   const favToggle = (
     <Button
-      className="rp-home-favonly"
+      className={f.fav ? 'rp-home-favonly rp-home-filter--on' : 'rp-home-favonly'}
       aria-pressed={f.fav}
-      type={f.fav ? 'primary' : 'default'}
-      ghost={f.fav}
       icon={f.fav ? <StarFilled /> : <StarOutlined />}
       onClick={() => setFilters({ fav: !f.fav })}
     >
       {favLabel}
     </Button>
   )
+  const addCond = (c: HomeCond) => {
+    onChange((v) => ({ ...v, conds: [...v.conds, c] }))
+    setPop(null)
+  }
+  const [pop, setPop] = useState<'cond' | 'fields' | null>(null)
+  const condEditor = <CondEditor key={cards.items.length} cards={cards} onAdd={addCond} />
+  const fieldsPicker = <FieldsPicker cards={cards} items={view.items} onChange={(items) => onChange((v) => ({ ...v, items }))} />
 
-  const chips: { key: string; text: string; clear: () => void }[] = []
+  const chips: { key: string; text: string; live?: boolean; clear: () => void }[] = []
   if (keyword) chips.push({ key: 'q', text: t('homeView.chip.keyword', { q: keyword }), clear: onClearKeyword })
   if (f.types.length) chips.push({ key: 'types', text: `${t('home.type')}: ${f.types.join(t('common.listSeparator'))}`, clear: () => setFilters({ types: [] }) })
   if (f.date) chips.push({ key: 'date', text: `${t('homeView.date.label')}: ${dateLabel(f.date, t)}`, clear: () => setFilters({ date: null }) })
   if (f.kind) chips.push({ key: 'kind', text: `${t('home.category')}: ${f.kind}`, clear: () => setFilters({ kind: '' }) })
   if (f.version) chips.push({ key: 'version', text: `${t('home.version')}: ${versions.find((v) => v.value === f.version)?.label ?? f.version}`, clear: () => setFilters({ version: '' }) })
   if (f.fav) chips.push({ key: 'fav', text: t('homeView.favOnly'), clear: () => setFilters({ fav: false }) })
-  const clearAll = onClearAll
+  view.conds.forEach((c, i) =>
+    chips.push({
+      key: `c${i}:${JSON.stringify(c)}`,
+      text: condText(c, cards, t),
+      live: condIsLive(c, cards),
+      clear: () => onChange((v) => ({ ...v, conds: v.conds.filter((_, j) => j !== i) })),
+    }),
+  )
 
   const chipRow = chips.length > 0 && (
-    <div className="rp-home-chips" aria-label={t('homeView.activeFilters')}>
+    <Flex wrap gap={8} align="center" className="rp-home-chips" aria-label={t('homeView.activeFilters')}>
       {chips.map((c) => (
-        <Tag key={c.key} className="rp-home-chip" closable onClose={(e) => { e.preventDefault(); c.clear() }} closeIcon={<span aria-label={t('homeView.chip.remove', { name: c.text })}>×</span>}>
+        <Tag
+          key={c.key}
+          className="rp-home-chip"
+          color="blue"
+          closable
+          onClose={(e) => {
+            e.preventDefault()
+            c.clear()
+          }}
+          closeIcon={<span aria-label={t('homeView.chip.remove', { name: c.text })}>×</span>}
+        >
           <span className="rp-home-chip__text" title={c.text}>{c.text}</span>
+          {c.live && <span className="rp-home-chip__live">{t('homeView.cond.liveBadge')}</span>}
         </Tag>
       ))}
-      <Button type="link" size="small" onClick={clearAll}>{t('homeView.clearAll')}</Button>
-    </div>
+      <Button type="link" size="small" onClick={onClearAll}>{t('homeView.clearAll')}</Button>
+    </Flex>
   )
+  const liveConds = view.conds.some((c) => condIsLive(c, cards))
   const note = liveRange && (
     <Alert
       type="info"
       showIcon
       className="rp-home-live-note"
-      title={t('homeView.liveNote', { count: liveRange.count, days: liveRange.days, max: liveRange.max })}
+      title={`${t(liveConds ? 'homeView.liveNote.cond' : 'homeView.liveNote.sort', { count: liveRange.count, days: liveRange.days, max: liveRange.max })} ${t('homeView.liveNote.stored')}`}
     />
   )
 
@@ -238,27 +291,42 @@ export default function HomeViewBar(props: HomeViewBarProps) {
           styles={{ body: { paddingTop: 4 } }}
           footer={
             <div className="rp-home-drawer__footer">
-              <Button disabled={!count} onClick={clearAll}>{t('homeView.clearAll')}</Button>
+              <Button disabled={!count} onClick={onClearAll}>{t('homeView.clearAll')}</Button>
               <Button type="primary" onClick={() => setDrawer(false)}>
                 {total === undefined ? t('common.done') : t('homeView.showCount', { count: total })}
               </Button>
             </div>
           }
         >
-          <section className="rp-home-drawer__sec"><h4>{t('home.type')}</h4>{typeList}</section>
-          <section className="rp-home-drawer__sec"><h4>{t('homeView.date.label')}</h4>{dateBody}</section>
-          {kindSelect && <section className="rp-home-drawer__sec"><h4>{t('home.category')}</h4>{kindSelect}</section>}
+          <section className="rp-home-drawer__sec">
+            <h4>{t('home.type')}</h4>
+            <Flex wrap gap={8}>
+              {types.map((x) => (
+                <Tag.CheckableTag key={x} className="rp-home-check" checked={f.types.includes(x)} onChange={(on) => setFilters({ types: on ? [...f.types, x] : f.types.filter((y) => y !== x) })}>
+                  {x}
+                </Tag.CheckableTag>
+              ))}
+            </Flex>
+          </section>
+          <section className="rp-home-drawer__sec">
+            <h4>{t('homeView.date.label')}</h4>
+            <Flex vertical gap={8}>{datePresets}{datePicker}</Flex>
+          </section>
           {versionSelect && <section className="rp-home-drawer__sec"><h4>{t('home.version')}</h4>{versionSelect}</section>}
+          {kindSelect && <section className="rp-home-drawer__sec"><h4>{t('home.category')}</h4>{kindSelect}</section>}
           <section className="rp-home-drawer__sec rp-home-drawer__sec--inline">
             <h4>{favLabel}</h4>
             <Switch checked={f.fav} onChange={(fav) => setFilters({ fav })} aria-label={t('homeView.favOnly')} />
           </section>
+          <section className="rp-home-drawer__sec"><h4>{t('homeView.cond.add')}</h4>{condEditor}</section>
           <section className="rp-home-drawer__sec"><h4>{t('home.sort')}</h4>{sortControls}</section>
+          <section className="rp-home-drawer__sec"><h4>{t('homeView.fields')}</h4>{fieldsPicker}</section>
         </Drawer>
       </div>
     )
   }
 
+  const popOpen = (k: 'cond' | 'fields') => ({ open: pop === k, onOpenChange: (o: boolean) => setPop(o ? k : null) })
   return (
     <div className="rp-home-viewbar">
       <div className="rp-home-viewbar__row">
@@ -267,17 +335,22 @@ export default function HomeViewBar(props: HomeViewBarProps) {
             {f.types.length ? `${t('home.type')} (${f.types.length})` : t('home.type')} <DownOutlined className="rp-home-caret" />
           </Button>
         </Popover>
-        <Popover trigger="click" placement="bottomLeft" content={dateBody} title={t('homeView.date.label')} destroyOnHidden>
-          <Button className={f.date ? 'rp-home-filter--on' : undefined}>
-            {f.date ? `${t('homeView.date.label')}: ${dateLabel(f.date, t)}` : t('homeView.date.label')} <DownOutlined className="rp-home-caret" />
-          </Button>
-        </Popover>
-        {kindSelect}
+        {datePicker}
         {versionSelect}
+        {kindSelect}
         {favToggle}
-        <span className="rp-home-viewbar__spacer" />
-        {sortControls}
-        {modes}
+        <Popover trigger="click" placement="bottomLeft" content={condEditor} destroyOnHidden {...popOpen('cond')}>
+          <Button icon={<PlusOutlined />}>{t('homeView.cond.add')}</Button>
+        </Popover>
+        {/* The sort, the items and the mode keep together at the end; when the row is too narrow they
+            move to a line of their own as one group. */}
+        <div className="rp-home-viewbar__end">
+          {sortControls}
+          <Popover trigger="click" placement="bottomRight" content={fieldsPicker} destroyOnHidden {...popOpen('fields')}>
+            <Button icon={<SettingOutlined />} className={view.items ? 'rp-home-filter--on' : undefined}>{t('homeView.fields')}</Button>
+          </Popover>
+          {modes}
+        </div>
       </div>
       {chipRow}
       {note}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
+  App,
   Button,
   Col,
   Empty,
@@ -34,11 +35,13 @@ import { loadFailure, settleOnAnswer } from '../lib/loadFailure'
 import { useHomeQuoteBatch } from '../lib/useHomeQuotes'
 import { prepareCards } from '../lib/cardFields'
 import { useNarrow } from '../lib/useNarrow'
+import { notifyError } from '../lib/notify'
 import { versionLabel } from '../lib/versionLabel'
 import { useFavorites } from '../favorites'
 import HomeViewBar from '../components/HomeViewBar'
 import { HomeList, HomeTable } from '../components/HomeResults'
-import { NoMatches } from '../components/CardTable'
+import HomeViewTabs, { type ViewAction, type ViewTab } from '../components/HomeViewTabs'
+import HomeEmpty from '../components/HomeEmpty'
 import {
   DEFAULT_VIEW,
   LEGACY_FAV_PARAM,
@@ -48,11 +51,22 @@ import {
   homeViewFromSearch,
   homeViewQuery,
   homeViewToSearch,
-  rememberHomeView,
-  useRememberedHomeView,
+  sortKeyIsLive,
+  viewKey as keyOfView,
   type HomeView,
 } from '../lib/homeView'
 import { quoteKey, sortGroupsLive } from '../lib/homeSort'
+import { condIsLive, filterGroupsLive } from '../lib/homeConds'
+import { BUILTIN_VIEW_ID, SharedViewsConflict, newViewId, openingViewId, readSharedViews, saveMyViews, setMyDefault, useMyViews, useSharedViews, type SavedView, type SharedViews } from '../lib/homeViews'
+import { useIsAdmin } from '../auth'
+import type { PreparedCards } from '../lib/cardFields'
+
+/** The cards with the view's own choice of items (ADR 0055 step 2): a subset of the site's, reordered. */
+function withItems(cards: PreparedCards, items: string[] | null): PreparedCards {
+  if (!items) return cards
+  const chosen = items.map((id) => cards.items.find((p) => p.item.id === id)).filter((p) => !!p)
+  return { ...cards, items: chosen }
+}
 
 // The most codes a live sort asks the quote vendor about: the server's live range (ADR 0055).
 const LIVE_QUOTES_MAX = 500
@@ -92,10 +106,35 @@ export default function HomePage() {
   const [openGroups, setOpenGroups] = useState<Record<number, boolean>>({}) // per-group reveal state (expand/modal/popover)
   const favorites = useFavorites()
 
-  // The view (ADR 0055): the address bar names it; a plain address opens the one last used.
-  const remembered = useRememberedHomeView()
+  // The view (ADR 0055). Saved views are the site's (with the built-in one first) and the reader's own;
+  // `v` in the address names the open one, and a plain address opens the reader's default, else the
+  // site's. View parameters in the address are the view on screen when it differs from the saved one.
+  const { message } = App.useApp()
+  const admin = useIsAdmin()
+  const my = useMyViews()
+  const { shared: sharedOrNull, save: saveShared } = useSharedViews()
+  const shared: SharedViews = sharedOrNull ?? readSharedViews(null)
+  // Which view opens depends on the site's views: until they are known the page neither asks for
+  // the feed nor writes a view, so its first answer is already the right view's.
+  const viewsReady = sharedOrNull !== null
+  const tabs: ViewTab[] = useMemo(
+    () => [
+      { id: BUILTIN_VIEW_ID, name: t('homeView.views.all'), view: DEFAULT_VIEW, scope: 'shared' as const },
+      ...shared.views.map((v) => ({ ...v, scope: 'shared' as const })),
+      ...my.views.map((v) => ({ ...v, scope: 'mine' as const })),
+    ],
+    [shared.views, my.views, t],
+  )
+  const currentId = (() => {
+    const named = sp.get('v')
+    if (named && tabs.some((x) => x.id === named)) return named
+    const opening = openingViewId(my, shared)
+    return tabs.some((x) => x.id === opening) ? opening : BUILTIN_VIEW_ID
+  })()
+  const currentTab = tabs.find((x) => x.id === currentId) ?? tabs[0]
   const urlView = useMemo(() => homeViewFromSearch(sp), [sp])
-  const view: HomeView = urlView ?? remembered ?? DEFAULT_VIEW
+  const view: HomeView = urlView ?? currentTab.view
+  const dirty = !!urlView && keyOfView(urlView) !== keyOfView(currentTab.view)
   const keyword = sp.get('q') || ''
   const size = sp.get('size') || '30'
   const page = sp.get('page') || '1'
@@ -106,15 +145,19 @@ export default function HomePage() {
     q.set('page', page)
     return q.toString()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(view.filters), view.sort.key, view.sort.dir, keyword, size, page])
+  }, [JSON.stringify(view.filters), JSON.stringify(view.conds), view.sort.key, view.sort.dir, keyword, size, page])
 
   // The address keeps the keyword, size and favourites tab of the page it replaces; the page restarts.
-  const writeView = (next: HomeView, extra: Record<string, string | null> = {}) => {
-    const out = homeViewToSearch(next)
-    const keep: Record<string, string | null> = { q: keyword || null, size: sp.get('size'), ...extra }
+  const writeView = (next: HomeView, extra: Record<string, string | null> = {}, base: SavedView = currentTab) => {
+    // Before the site's views are known the saved view on screen may not be the one that opens.
+    if (!viewsReady) return
+    // The saved view itself is just its id; a view that differs from it is written out in full.
+    const same = keyOfView(next) === keyOfView(base.view)
+    const out = same ? new URLSearchParams() : homeViewToSearch(next)
+    const keep: Record<string, string | null> = { v: base.id, q: keyword || null, size: sp.get('size'), ...extra }
     for (const [k, v] of Object.entries(keep)) if (v) out.set(k, v)
-    // A view equal to the default still has to win over a remembered one, so it names its mode.
-    if (![...out.keys()].some((k) => (VIEW_PARAMS as readonly string[]).includes(k))) out.set('mode', next.mode)
+    // A changed view equal to the built-in one still has to win over the saved one, so it names its mode.
+    if (!same && ![...out.keys()].some((k) => (VIEW_PARAMS as readonly string[]).includes(k))) out.set('mode', next.mode)
     setSp(out)
   }
   // The latest view asked for, ahead of the address bar catching up: a second change made before the
@@ -129,12 +172,16 @@ export default function HomePage() {
     latestView.current = view
   }
   const updateView = (update: (v: HomeView) => HomeView) => {
+    if (!viewsReady) return
     const prev = latestView.current
     const next = update(prev)
     latestView.current = next
-    rememberHomeView(next)
-    // A change of display mode alone keeps the page: the same cards, drawn another way.
-    const sameResults = JSON.stringify(next.filters) === JSON.stringify(prev.filters) && next.sort.key === prev.sort.key && next.sort.dir === prev.sort.dir
+    // A change of display mode or of the items shown keeps the page: the same cards, drawn another way.
+    const sameResults =
+      JSON.stringify(next.filters) === JSON.stringify(prev.filters) &&
+      JSON.stringify(next.conds) === JSON.stringify(prev.conds) &&
+      next.sort.key === prev.sort.key &&
+      next.sort.dir === prev.sort.dir
     writeView(next, sameResults ? { page: sp.get('page') } : {})
   }
   const setView = (next: HomeView) => updateView(() => next)
@@ -168,9 +215,9 @@ export default function HomePage() {
       .catch(catchLoad(setLoadErr))
   }
   useEffect(() => {
-    load()
+    if (viewsReady) load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query])
+  }, [query, viewsReady])
 
   // Auto-refresh: silently refetch the current view (no spinner) on a gentle interval while
   // the tab is visible, and the moment it becomes visible again — new reports appear without a
@@ -197,16 +244,17 @@ export default function HomePage() {
           setLoading(false)
           if (!dataRef.current) setLoadErr(text)
         })
+    if (!viewsReady) return
     return startVisiblePoll(refetch, 60000, { skipLeading: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query])
+  }, [query, viewsReady])
 
   const changePage = (next: number, nextSize: number) => {
+    if (!viewsReady) return
     const out = new URLSearchParams(sp)
     out.set('page', String(next))
     out.set('size', String(nextSize))
-    if (!urlView) for (const [k, v] of homeViewToSearch(view)) out.append(k, v)
-    if (![...out.keys()].some((k) => (VIEW_PARAMS as readonly string[]).includes(k))) out.set('mode', view.mode)
+    if (!out.has('v')) out.set('v', currentTab.id)
     setSp(out)
   }
 
@@ -228,7 +276,8 @@ export default function HomePage() {
   // Which lines a card shows is the administrator's configuration (ADR 0052). With the price line
   // hidden and nothing computed against it, the page asks the vendor for nothing at all.
   // Parsed once per feed, not once per card.
-  const cards = useMemo(() => prepareCards(data?.cards), [data?.cards])
+  const siteCards = useMemo(() => prepareCards(data?.cards), [data?.cards])
+  const cards = useMemo(() => withItems(siteCards, view.items), [siteCards, view.items])
   const phone = useNarrow()
   // A live sort (ADR 0055 section 3): the server answers the live range, every card a price can
   // sort, and this page's share of the rest. The range is quoted whole and sorted here.
@@ -242,24 +291,159 @@ export default function HomePage() {
   // The size the server paged by (it accepts 15, 30 or 50), so the live slice matches its share of the rest.
   const sizeN = data?.size || Number(size)
   const pageN = data?.page ?? 1
-  const { rows, outsideLive } = useMemo(() => {
-    if (!data) return { rows: [], outsideLive: undefined }
-    if (!data.liveRange) return { rows: data.groups, outsideLive: undefined }
-    const sorted = sortGroupsLive(data.liveRange.groups, view.sort, cards, quotes, quotesAnswered)
-    const lo = (pageN - 1) * sizeN
-    const inPage = sorted.slice(lo, lo + sizeN)
-    return { rows: [...inPage, ...data.groups], outsideLive: new Set(data.groups.map((g) => g.key)) }
-  }, [data, view.sort, cards, quotes, quotesAnswered, pageN, sizeN])
-  const filtered = activeFilterCount(view) > 0 || !!keyword
+  const liveConds = view.conds.some((c) => condIsLive(c, siteCards))
+  const { rows, outsideLive, total, shownPage } = useMemo(() => {
+    if (!data) return { rows: [], outsideLive: undefined, total: 0, shownPage: 1 }
+    if (!data.liveRange) return { rows: data.groups, outsideLive: undefined, total: data.totalRuns, shownPage: data.page }
+    // The live range: narrowed by the live conditions, sorted by a live column (the server already
+    // ordered it by a stored one), paged here. Under a live condition nothing outside it can match.
+    let range = filterGroupsLive(data.liveRange.groups, view.conds, siteCards, quotes, quotesAnswered)
+    if (sortKeyIsLive(view.sort.key, siteCards)) range = sortGroupsLive(range, view.sort, siteCards, quotes, quotesAnswered)
+    // The server paged by the range before the browser narrowed it: a page past what the live
+    // conditions kept shows their last page, not an empty one.
+    const p = liveConds ? Math.min(pageN, Math.max(1, Math.ceil(range.length / sizeN))) : pageN
+    const lo = (p - 1) * sizeN
+    const inPage = range.slice(lo, lo + sizeN)
+    return {
+      rows: [...inPage, ...data.groups],
+      outsideLive: new Set(data.groups.map((g) => g.key)),
+      total: liveConds ? range.length : data.totalRuns,
+      shownPage: p,
+    }
+  }, [data, view.sort, view.conds, siteCards, quotes, quotesAnswered, pageN, sizeN, liveConds])
+  const filterCount = activeFilterCount(view) + (keyword ? 1 : 0)
+  const filtered = filterCount > 0
   const clearFilters = () => {
-    const next = { ...latestView.current, filters: NO_FILTERS }
+    const next = { ...latestView.current, filters: NO_FILTERS, conds: [] }
     latestView.current = next
-    rememberHomeView(next)
     writeView(next, { q: null })
   }
 
   // The server sends nothing here until a second written form exists, so the filter appears the day
   // one does and never before.
+  // ---- saved views (ADR 0055 steps 2 and 3) ----
+  const goTo = (id: string) => {
+    const out = new URLSearchParams()
+    out.set('v', id)
+    if (keyword) out.set('q', keyword)
+    if (sp.get('size')) out.set('size', sp.get('size') as string)
+    setSp(out)
+  }
+  const writeMine = (list: SavedView[]) => {
+    if (!saveMyViews(list)) {
+      message.warning(t('homeView.views.tooMany'))
+      return false
+    }
+    return true
+  }
+  const writeShared = async (next: SharedViews) => {
+    try {
+      await saveShared(next)
+      return true
+    } catch (e) {
+      notifyError(e instanceof SharedViewsConflict ? t('homeView.views.conflict') : t('common.error'))
+      return false
+    }
+  }
+  const onViewAction = async (a: ViewAction) => {
+    const working = latestView.current
+    const find = (id: string) => tabs.find((x) => x.id === id)
+    switch (a.kind) {
+      case 'select': {
+        if (a.id === currentTab.id) return
+        if (dirty) message.info(t('homeView.views.discarded'))
+        goTo(a.id)
+        return
+      }
+      case 'revert':
+        goTo(currentTab.id)
+        message.success(t('homeView.views.reverted'))
+        return
+      case 'save': {
+        const v = currentTab
+        const ok =
+          v.scope === 'mine'
+            ? writeMine(my.views.map((x) => (x.id === v.id ? { ...x, view: working } : x)))
+            : await writeShared({ ...shared, views: shared.views.map((x) => (x.id === v.id ? { ...x, view: working } : x)) })
+        if (!ok) return
+        goTo(v.id)
+        message.success(t(v.scope === 'shared' ? 'homeView.views.savedShared' : 'homeView.views.saved', { name: v.name }))
+        return
+      }
+      case 'saveAs': {
+        const nv: SavedView = { id: newViewId(), name: a.name, view: working }
+        const ok = a.scope === 'shared' ? await writeShared({ ...shared, views: [...shared.views, nv] }) : writeMine([...my.views, nv])
+        if (!ok) return
+        goTo(nv.id)
+        message.success(t('homeView.views.savedAs', { name: a.name }))
+        return
+      }
+      case 'rename': {
+        const v = find(a.id)
+        if (!v) return
+        const ok =
+          v.scope === 'mine'
+            ? writeMine(my.views.map((x) => (x.id === a.id ? { ...x, name: a.name } : x)))
+            : await writeShared({ ...shared, views: shared.views.map((x) => (x.id === a.id ? { ...x, name: a.name } : x)) })
+        if (ok) message.success(t('homeView.views.renamed'))
+        return
+      }
+      case 'copy': {
+        const v = find(a.id)
+        if (!v) return
+        const nv: SavedView = { id: newViewId(), name: t('homeView.views.copyName', { name: v.name }).slice(0, 30), view: v.id === currentTab.id ? working : v.view }
+        if (!writeMine([...my.views, nv])) return
+        goTo(nv.id)
+        message.success(t('homeView.views.copied'))
+        return
+      }
+      case 'delete': {
+        const v = find(a.id)
+        if (!v) return
+        const ok = v.scope === 'mine' ? writeMine(my.views.filter((x) => x.id !== a.id)) : await writeShared({ ...shared, views: shared.views.filter((x) => x.id !== a.id) })
+        if (!ok) return
+        if (my.defaultId === a.id) setMyDefault(null)
+        if (currentTab.id === a.id) {
+          const out = new URLSearchParams()
+          if (keyword) out.set('q', keyword)
+          setSp(out)
+        }
+        message.success(t('homeView.views.deleted'))
+        return
+      }
+      case 'myDefault':
+        setMyDefault(a.id)
+        message.success(t(a.id ? 'homeView.views.myDefaultSet' : 'homeView.views.myDefaultUnset'))
+        return
+      case 'siteDefault':
+        if (await writeShared({ ...shared, default: a.id === BUILTIN_VIEW_ID ? '' : a.id })) message.success(t('homeView.views.siteDefaultSet'))
+        return
+      case 'share': {
+        const v = my.views.find((x) => x.id === a.id)
+        if (!v || !(await writeShared({ ...shared, views: [...shared.views, v] }))) return
+        writeMine(my.views.filter((x) => x.id !== a.id))
+        message.success(t('homeView.views.sharedDone'))
+        return
+      }
+      case 'unshare': {
+        const v = shared.views.find((x) => x.id === a.id)
+        if (!v || !writeMine([...my.views, v])) return
+        if (!(await writeShared({ ...shared, views: shared.views.filter((x) => x.id !== a.id) }))) {
+          saveMyViews(my.views)
+          return
+        }
+        message.success(t('homeView.views.unsharedDone'))
+        return
+      }
+      case 'liveDays':
+        if (await writeShared({ ...shared, liveDays: a.days })) {
+          message.success(t('homeView.views.liveDaysSet', { days: a.days }))
+          load()
+        }
+        return
+    }
+  }
+
   const versionOptions = (data?.versions || []).map((v) => ({ value: v.name, label: versionLabel(v.name, v.label, t) }))
 
   // Render one entry button. A shortcut link (url = "rp:<action>[:<target>]") triggers an
@@ -428,22 +612,45 @@ export default function HomePage() {
           </Modal>
         ))}
 
-      {/* The report feed. Its favourites are a filter of it ("only favourites"), not a tab of their own. */}
+      {/* The report feed: the saved views, then the bar that edits the one on screen. Favourites are a
+          filter of the feed ("only favourites"), not a view of their own. */}
+      <div className="rp-home-feedhead">
+      <HomeViewTabs
+        tabs={tabs}
+        current={currentTab.id}
+        dirty={dirty}
+        admin={admin}
+        siteDefault={shared.default}
+        myDefault={my.defaultId}
+        liveDays={shared.liveDays}
+        onAction={(a) => void onViewAction(a)}
+      />
       <HomeViewBar
         view={view}
         onChange={updateView}
         types={data?.types || []}
         kinds={data?.kinds || []}
         versions={versionOptions}
-        cards={cards}
+        cards={siteCards}
+        today={siteCards.today}
         keyword={keyword}
         onClearKeyword={clearKeyword}
         onClearAll={clearFilters}
         favCount={favorites.loaded ? favorites.items.length : undefined}
         liveRange={liveRange ? { count: liveRange.groups.length, days: liveRange.days, max: liveRange.max } : null}
         narrow={phone}
-        total={data?.totalRuns}
+        total={data ? total : undefined}
       />
+      {data && total > 0 && (
+        <div className="rp-home-resbar">
+          <span>{t('homeView.count', { count: total })}</span>
+          {view.mode === 'table' && <span>{t('homeView.tableHint')}</span>}
+          {view.mode === 'list' && cards.items.length > 0 && (
+            <span>{t('homeView.listHint', { items: cards.items.slice(0, 2).map((p) => p.item.label ?? p.item.id).join(t('common.listSeparator')) })}</span>
+          )}
+        </div>
+      )}
+      </div>
       {/* A live sort is not an order until the prices answer: the range waits rather than jumping. */}
       <Spin spinning={loading || (!!liveRange && !quotesAnswered)}>
         {/* A filter change that fails leaves the PREVIOUS answer on screen, which under the new
@@ -466,8 +673,8 @@ export default function HomePage() {
           />
         ) : data && rows.length === 0 && !filtered ? (
           <Empty description={t('home.empty')} style={{ padding: '60px 0' }} />
-        ) : data && rows.length === 0 && view.mode !== 'table' ? (
-          <NoMatches onClear={clearFilters} />
+        ) : data && rows.length === 0 ? (
+          <HomeEmpty filters={filterCount} onClear={clearFilters} />
         ) : (
           // Keyed by mode, so a switch fades the new layout in rather than snapping (guidelines: motion).
           <div key={view.mode} className="rp-home-results">
@@ -509,12 +716,12 @@ export default function HomePage() {
       </Spin>
 
       {/* Pagination — flex-centered (textAlign doesn't center antd's flex Pagination) */}
-      {!!data && data.totalRuns > 0 && (
+      {!!data && total > 0 && (
         <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 8 }}>
           <Pagination
-            current={data.page}
+            current={shownPage}
             pageSize={sizeN}
-            total={data.totalRuns}
+            total={total}
             showSizeChanger
             pageSizeOptions={['15', '30', '50']}
             onChange={changePage}

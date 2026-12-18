@@ -21,7 +21,8 @@ export const PREFERENCE_KEYS = [
   'reader.font_size',
   'reader.font_weight',
   'reader.wide',
-  'home.view',
+  'home.views',
+  'home.view_default',
 ] as const
 export type PreferenceKey = (typeof PREFERENCE_KEYS)[number]
 
