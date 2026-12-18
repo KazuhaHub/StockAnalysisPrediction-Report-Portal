@@ -72,6 +72,18 @@ type mcpCaller struct {
 	via string
 }
 
+// credKindName names which table tokenID is a row of: account_tokens for an account credential, api_tokens
+// for a machine token.
+func (c *mcpCaller) credKindName() string {
+	if c.p != nil {
+		return string(c.p.kind)
+	}
+	if c.user == "" {
+		return string(credMachine)
+	}
+	return string(credAccount)
+}
+
 type mcpCallerKey struct{}
 
 func (s *Server) mcpEnabled() bool { return s.switchOn(setMCPEnabled, false) }

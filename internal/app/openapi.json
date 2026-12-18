@@ -2980,7 +2980,7 @@
         "operationId": "updateSchedule",
         "summary": "Change a scheduled task",
         "x-scope": "schedules:write",
-        "description": "Change the fields you give; the others stay as they are. rows replaces the whole template. enabled pauses or resumes the task in the same request (the MCP surface does this with a separate tool). At least one field is required. Account tokens only: a run needs an account, for its quota, its unit's priority, its notifications and its \"started by\", so machine tokens cannot hold this scope. Calls the same service function as the MCP tool of the same name, so every run rule (run window, urgent tickets, active-run cap, workflow allow-list, quota) applies here too.",
+        "description": "Change the fields you give; the others stay as they are. rows replaces the whole template. enabled pauses or resumes the task in the same request (the MCP surface does this with a separate tool). The request is not atomic: the fields are applied first and enabled second, so if enabled is refused (for instance resuming a task whose workflow the account may no longer schedule) the other changes have already been saved and the answer is the error. At least one field is required. Account tokens only: a run needs an account, for its quota, its unit's priority, its notifications and its \"started by\", so machine tokens cannot hold this scope. Calls the same service function as the MCP tool of the same name, so every run rule (run window, urgent tickets, active-run cap, workflow allow-list, quota) applies here too.",
         "parameters": [
           {
             "name": "id",
@@ -3515,6 +3515,7 @@
     "/api/v1/extensions/{id}/principals": {
       "get": {
         "summary": "List opaque grant principals for the current application",
+        "x-scope": "extensions:write",
         "description": "Only app-bound extension.manage tokens belonging to a current administrator may read this directory. Returns opaque OU or account identities and labels, never profile or credential fields.",
         "tags": [
           "Extensions"

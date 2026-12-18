@@ -504,8 +504,6 @@ func TestTokenGrantsStepShapeAndFailClosedForOlderCode(t *testing.T) {
 		t.Fatalf("re-run: %v", err)
 	}
 
-	// The scope column of the pre-step code: all, or exactly the scope the route needed.
-	preStep := func(scope, need string) bool { return scope == "all" || scope == need }
 	raw := "after-step-" + randToken()
 	g, _ := parseScopes("reports:read tracking:read")
 	if err := st.CreateMachineToken(raw, "after", g, ""); err != nil {
@@ -515,10 +513,14 @@ func TestTokenGrantsStepShapeAndFailClosedForOlderCode(t *testing.T) {
 	if scope != scopeCustom || scopes == nil || *scopes != "reports:read tracking:read" {
 		t.Fatalf("row = %q %v", scope, scopes)
 	}
-	for _, need := range []string{"query", "ingest", ""} {
-		if need != "" && preStep(scope, need) {
-			t.Errorf("the pre-step check admits a token created after the step for %q", need)
-		}
+	// Fail closed for older code: the value stored in `scope` is not one of the names the legacy table maps, so a
+	// reader that only knows `scope` (an older binary restored over this database) grants it nothing. The legacy
+	// reader of this build is that same table, and a row whose grants column is lost reads as an empty grant.
+	if _, ok := legacyMachineGrant(scope); ok {
+		t.Fatalf("scope %q is a legacy name: an older binary would map it to a grant", scope)
+	}
+	if g := machineGrantOf(scope, nil); len(g) != 0 {
+		t.Fatalf("a custom token without its grants column reads as %v, want nothing", g.List())
 	}
 	// The older sweeps are untouched: the notification service scope keeps its name, with no machine grant.
 	svc := "svc-" + randToken()

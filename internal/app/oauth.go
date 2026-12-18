@@ -1247,7 +1247,13 @@ func (s *Server) oauthRefreshGrant(w http.ResponseWriter, r *http.Request, clien
 		return
 	}
 	s.st.TouchOAuthClient(client.ID, now)
-	oauthTokenResponse(w, i, level, grant.Scopes)
+	// The scope answered is what the credential may do now: the grant narrowed by the unit's level and by the
+	// account's role, as every request resolves it, not the grant as approved.
+	scopes := grant.Scopes
+	if scopes != "" {
+		scopes = strings.Join(s.accountPrincipal(&accountSession{tok: &grant, user: u, pol: pol, level: level}).effective(), " ")
+	}
+	oauthTokenResponse(w, i, level, scopes)
 }
 
 // ---------- revocation ----------

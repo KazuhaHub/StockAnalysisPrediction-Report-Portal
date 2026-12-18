@@ -315,7 +315,7 @@ func (s *Server) mcpGetReport(c *mcpCaller) mcp.ToolHandlerFor[mcpGetReportIn, m
 		if offset == 0 {
 			s.st.WriteReportReadAudit(AuditEntry{Actor: c.user, ActorOU: s.st.PrimaryGroupOf(c.user), Action: AuditReportRead,
 				TargetType: "report", TargetID: strconv.FormatInt(rep.ID, 10),
-				Detail: auditJSON(map[string]any{"symbol": rep.Symbol, "date": rep.Date, "title": rep.Title, "via": "mcp", "token_id": c.tokenID}),
+				Detail: auditJSON(map[string]any{"symbol": rep.Symbol, "date": rep.Date, "title": rep.Title, "via": "mcp", "token_id": c.tokenID, "token_kind": c.credKindName()}),
 				IP:     s.auditIP(c.req)})
 		}
 		return nil, out, nil

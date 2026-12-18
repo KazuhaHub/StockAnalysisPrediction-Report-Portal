@@ -106,14 +106,22 @@ func v1PathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
-// v1Call is the whole body of an endpoint that wraps one tool function: authenticate with the scope, build
-// the input, call, answer.
+// v1Tool is the whole body of an endpoint that wraps one tool function: authenticate with the scope, build
+// the input, call, answer. The credential is checked first, so a caller with none is told so (401) before the
+// request's own path or query is looked at; a handler that has input to check calls v1Need itself and then
+// v1ToolAs.
 func v1Tool[In, Out any](s *Server, w http.ResponseWriter, r *http.Request, scope string, status int, in In,
 	handler func(*mcpCaller) mcp.ToolHandlerFor[In, Out]) {
 	p, ok := s.v1Need(w, r, scope)
 	if !ok {
 		return
 	}
+	v1ToolAs(s, w, r, p, status, in, handler)
+}
+
+// v1ToolAs is v1Tool for a caller that is already authenticated.
+func v1ToolAs[In, Out any](s *Server, w http.ResponseWriter, r *http.Request, p *principal, status int, in In,
+	handler func(*mcpCaller) mcp.ToolHandlerFor[In, Out]) {
 	_, out, err := handler(s.v1Caller(r, p))(context.Background(), nil, in)
 	if err != nil {
 		v1ServiceError(w, err)
@@ -126,6 +134,10 @@ func v1Tool[In, Out any](s *Server, w http.ResponseWriter, r *http.Request, scop
 
 // GET /api/v1/run-targets?surface= — the workflows the account may run. scope runs:read.
 func (s *Server) v1RunTargets(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.v1Need(w, r, scopeRunsRead)
+	if !ok {
+		return
+	}
 	in := mcpListTargetsIn{Surface: r.URL.Query().Get("surface")}
 	inst := map[string]any{}
 	if in.Surface != "" {
@@ -134,7 +146,7 @@ func (s *Server) v1RunTargets(w http.ResponseWriter, r *http.Request) {
 	if !v1CheckBody(w, mcpListTargetsSchema(), inst) {
 		return
 	}
-	v1Tool(s, w, r, scopeRunsRead, http.StatusOK, in, s.mcpListRunTargets)
+	v1ToolAs(s, w, r, p, http.StatusOK, in, s.mcpListRunTargets)
 }
 
 // POST /api/v1/runs — start a run. scope runs:write.
@@ -165,6 +177,10 @@ func (s *Server) v1StartRun(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/v1/runs?mine=1 — the account's own runs, newest first. scope runs:read.
 func (s *Server) v1MyRuns(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.v1Need(w, r, scopeRunsRead)
+	if !ok {
+		return
+	}
 	q := r.URL.Query()
 	inst := map[string]any{}
 	for _, k := range []string{"limit", "offset"} {
@@ -181,25 +197,33 @@ func (s *Server) v1MyRuns(w http.ResponseWriter, r *http.Request) {
 	if !v1Decode(w, mcpListRunsSchema(), inst, &in) {
 		return
 	}
-	v1Tool(s, w, r, scopeRunsRead, http.StatusOK, in, s.mcpListMyRuns)
+	v1ToolAs(s, w, r, p, http.StatusOK, in, s.mcpListMyRuns)
 }
 
 // GET /api/v1/runs/{id} — one of the account's own runs. scope runs:read.
 func (s *Server) v1GetRun(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.v1Need(w, r, scopeRunsRead)
+	if !ok {
+		return
+	}
 	id, ok := v1PathID(w, r)
 	if !ok {
 		return
 	}
-	v1Tool(s, w, r, scopeRunsRead, http.StatusOK, mcpRunIDIn{ID: id}, s.mcpGetRun)
+	v1ToolAs(s, w, r, p, http.StatusOK, mcpRunIDIn{ID: id}, s.mcpGetRun)
 }
 
 // POST /api/v1/runs/{id}/cancel — cancel one of the account's own runs. scope runs:write.
 func (s *Server) v1CancelRun(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.v1Need(w, r, scopeRunsWrite)
+	if !ok {
+		return
+	}
 	id, ok := v1PathID(w, r)
 	if !ok {
 		return
 	}
-	v1Tool(s, w, r, scopeRunsWrite, http.StatusOK, mcpRunIDIn{ID: id}, s.mcpCancelRun)
+	v1ToolAs(s, w, r, p, http.StatusOK, mcpRunIDIn{ID: id}, s.mcpCancelRun)
 }
 
 // ---------- schedules ----------
@@ -211,11 +235,15 @@ func (s *Server) v1ListSchedules(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/v1/schedules/{id} — one scheduled task with its template and recent fires. scope schedules:read.
 func (s *Server) v1GetSchedule(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.v1Need(w, r, scopeSchedulesRead)
+	if !ok {
+		return
+	}
 	id, ok := v1PathID(w, r)
 	if !ok {
 		return
 	}
-	v1Tool(s, w, r, scopeSchedulesRead, http.StatusOK, mcpScheduleIDIn{ID: id}, s.mcpGetSchedule)
+	v1ToolAs(s, w, r, p, http.StatusOK, mcpScheduleIDIn{ID: id}, s.mcpGetSchedule)
 }
 
 // POST /api/v1/schedules — create a scheduled task. scope schedules:write.
@@ -242,11 +270,11 @@ func (s *Server) v1CreateSchedule(w http.ResponseWriter, r *http.Request) {
 
 // PATCH /api/v1/schedules/{id} — change a scheduled task. scope schedules:write.
 func (s *Server) v1UpdateSchedule(w http.ResponseWriter, r *http.Request) {
-	id, ok := v1PathID(w, r)
+	p, ok := s.v1Need(w, r, scopeSchedulesWrite)
 	if !ok {
 		return
 	}
-	p, ok := s.v1Need(w, r, scopeSchedulesWrite)
+	id, ok := v1PathID(w, r)
 	if !ok {
 		return
 	}
@@ -297,18 +325,26 @@ func (s *Server) v1UpdateSchedule(w http.ResponseWriter, r *http.Request) {
 
 // DELETE /api/v1/schedules/{id} — delete a scheduled task and its fire history. scope schedules:write.
 func (s *Server) v1DeleteSchedule(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.v1Need(w, r, scopeSchedulesWrite)
+	if !ok {
+		return
+	}
 	id, ok := v1PathID(w, r)
 	if !ok {
 		return
 	}
-	v1Tool(s, w, r, scopeSchedulesWrite, http.StatusOK, mcpScheduleIDIn{ID: id}, s.mcpDeleteSchedule)
+	v1ToolAs(s, w, r, p, http.StatusOK, mcpScheduleIDIn{ID: id}, s.mcpDeleteSchedule)
 }
 
 // POST /api/v1/schedules/{id}/run — queue the task's run now, outside its cadence. scope schedules:write.
 func (s *Server) v1RunSchedule(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.v1Need(w, r, scopeSchedulesWrite)
+	if !ok {
+		return
+	}
 	id, ok := v1PathID(w, r)
 	if !ok {
 		return
 	}
-	v1Tool(s, w, r, scopeSchedulesWrite, http.StatusCreated, mcpScheduleIDIn{ID: id}, s.mcpRunScheduleNow)
+	v1ToolAs(s, w, r, p, http.StatusCreated, mcpScheduleIDIn{ID: id}, s.mcpRunScheduleNow)
 }

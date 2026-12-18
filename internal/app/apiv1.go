@@ -59,8 +59,10 @@ func (s *Server) v1ReportByPathID(id string, sc *ownerScope) *Rep {
 // snapshots a persistent token label and records the API entry point.
 func (s *Server) recordV1Read(r *http.Request, p *principal, rep Rep) {
 	detail := map[string]any{"symbol": rep.Symbol, "date": rep.Date, "title": rep.Title, "via": "api"}
-	if p.kind == credAccount {
+	// token_id is a row id of one of two tables, so it is written with the kind that says which.
+	if p.kind == credAccount || p.kind == credMachine {
 		detail["token_id"] = p.tokenID
+		detail["token_kind"] = string(p.kind)
 	}
 	s.recordChange(r, p.user, AuditReportRead, "report", strconv.FormatInt(rep.ID, 10), detail)
 }
@@ -536,7 +538,7 @@ func (s *Server) v1GetReport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, m)
 }
 
-// DELETE /api/v1/reports/{id} — retract a report (cascades tracking). scope tracking:write.
+// DELETE /api/v1/reports/{id} — retract a report (cascades tracking). scope reports:write.
 func (s *Server) v1DeleteReport(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.v1Need(w, r, scopeReportsWrite); !ok {
 		return
