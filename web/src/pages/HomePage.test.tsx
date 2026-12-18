@@ -74,9 +74,10 @@ vi.mock('../components/Omnibox', () => ({
     </div>
   ),
 }))
+const favState = vi.hoisted(() => ({ items: [] as { market: string; symbol: string }[] }))
 vi.mock('../favorites', () => ({
   useFavorites: () => ({
-    items: [],
+    items: favState.items,
     loaded: true,
     loading: false,
     error: null,
@@ -292,14 +293,11 @@ describe('home views (ADR 0055)', () => {
     expect(lastHome()).toContain('fav=1')
   })
 
-  it('keeps every report type across a trip to the favourites tab', async () => {
+  it('keeps every report type when "only favourites" is turned on and off', async () => {
     renderHome('/?rtype=A&rtype=B')
     await waitFor(() => expect(homeUrls()[0]).toContain('rtype=A&rtype=B'))
-    await userEvent.click(await screen.findByText(/favorite.title/))
-    await waitFor(() => expect(address().get('view')).toBe('favorites'))
-    expect(address().getAll('rtype')).toEqual(['A', 'B'])
-    await userEvent.click(await screen.findByText('favorite.reports'))
-    await waitFor(() => expect(address().get('view')).toBeNull())
+    await userEvent.click(screen.getByRole('button', { name: /homeView.favOnly/ }))
+    await waitFor(() => expect(address().get('fav')).toBe('1'))
     expect(address().getAll('rtype')).toEqual(['A', 'B'])
   })
 
@@ -351,15 +349,29 @@ describe('home views (ADR 0055)', () => {
   })
 })
 
-describe('the home content mode', () => {
-  it('shows favorites as a content view without sending the view flag to the report API', async () => {
-    renderHome('/?view=favorites')
+describe('the favourites (ADR 0055: a filter, not a tab)', () => {
+  it('has no Reports / Favorites tabs above the list', async () => {
+    renderHome()
+    await screen.findByRole('button', { name: /homeView.favOnly/ })
+    expect(screen.queryByText('favorite.reports')).toBeNull()
+    expect(screen.queryByText(/favorite.title/)).toBeNull()
+  })
 
-    expect(await screen.findByText('favorite.empty')).toBeTruthy()
-    // The view bar belongs to the report list, not to the favourites.
-    expect(document.querySelector('.rp-home-viewbar')).toBeNull()
-    await waitFor(() => expect(state.urls.some((url) => url.startsWith('/api/home'))).toBe(true))
-    expect(state.urls.find((url) => url.startsWith('/api/home'))).not.toContain('view=')
+  // `/?view=favorites` was the tab's address in released versions: it still opens the favourites.
+  it('opens the released favourites address as the feed with "only favourites" on, and rewrites it', async () => {
+    renderHome('/?view=favorites')
+    await waitFor(() => expect(homeUrls()[0]).toContain('fav=1'))
+    expect(homeUrls()[0]).not.toContain('view=')
+    await waitFor(() => expect(address().get('view')).toBeNull())
+    expect(address().get('fav')).toBe('1')
+    expect(document.querySelector('.rp-home-viewbar')).toBeTruthy()
+  })
+
+  it('shows how many favourites the reader has on the toggle', async () => {
+    favState.items = [{ market: 'sh', symbol: '600001' }, { market: 'sh', symbol: '600002' }]
+    renderHome()
+    expect(await screen.findByRole('button', { name: /homeView.favOnly \(2\)/ })).toBeTruthy()
+    favState.items = []
   })
 })
 

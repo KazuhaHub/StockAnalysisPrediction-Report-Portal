@@ -84,7 +84,6 @@ describe('price direction colours', () => {
 
   it.each([
     './components/ReportCard.tsx',
-    './components/FavoritesGrid.tsx',
     './components/QuoteStrip.tsx',
     './components/PriceChart.tsx',
     './components/ForecastPathChart.tsx',

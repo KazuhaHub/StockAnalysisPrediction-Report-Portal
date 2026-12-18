@@ -9,7 +9,6 @@ import {
   Popover,
   Result,
   Row,
-  Segmented,
   Space,
   Spin,
   theme,
@@ -37,12 +36,12 @@ import { prepareCards } from '../lib/cardFields'
 import { useNarrow } from '../lib/useNarrow'
 import { versionLabel } from '../lib/versionLabel'
 import { useFavorites } from '../favorites'
-import FavoritesGrid from '../components/FavoritesGrid'
 import HomeViewBar from '../components/HomeViewBar'
 import { HomeList, HomeTable } from '../components/HomeResults'
 import { NoMatches } from '../components/CardTable'
 import {
   DEFAULT_VIEW,
+  LEGACY_FAV_PARAM,
   NO_FILTERS,
   VIEW_PARAMS,
   activeFilterCount,
@@ -92,7 +91,6 @@ export default function HomePage() {
   const [loadErr, setLoadErr] = useState('')
   const [openGroups, setOpenGroups] = useState<Record<number, boolean>>({}) // per-group reveal state (expand/modal/popover)
   const favorites = useFavorites()
-  const favoriteMode = sp.get('view') === 'favorites'
 
   // The view (ADR 0055): the address bar names it; a plain address opens the one last used.
   const remembered = useRememberedHomeView()
@@ -113,7 +111,7 @@ export default function HomePage() {
   // The address keeps the keyword, size and favourites tab of the page it replaces; the page restarts.
   const writeView = (next: HomeView, extra: Record<string, string | null> = {}) => {
     const out = homeViewToSearch(next)
-    const keep: Record<string, string | null> = { q: keyword || null, size: sp.get('size'), view: sp.get('view'), ...extra }
+    const keep: Record<string, string | null> = { q: keyword || null, size: sp.get('size'), ...extra }
     for (const [k, v] of Object.entries(keep)) if (v) out.set(k, v)
     // A view equal to the default still has to win over a remembered one, so it names its mode.
     if (![...out.keys()].some((k) => (VIEW_PARAMS as readonly string[]).includes(k))) out.set('mode', next.mode)
@@ -140,6 +138,16 @@ export default function HomePage() {
     writeView(next, sameResults ? { page: sp.get('page') } : {})
   }
   const setView = (next: HomeView) => updateView(() => next)
+  // The released address of the removed favourites tab opens the feed with "only favourites" on
+  // (homeViewFromSearch reads it); here it is rewritten once to the filter's own form, in place.
+  useEffect(() => {
+    if (sp.get(LEGACY_FAV_PARAM) !== 'favorites') return
+    const out = new URLSearchParams(sp)
+    out.delete(LEGACY_FAV_PARAM)
+    out.set('fav', '1')
+    setSp(out, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sp])
   const clearKeyword = () => writeView(latestView.current, { q: null })
 
   const load = () => {
@@ -225,7 +233,7 @@ export default function HomePage() {
   // A live sort (ADR 0055 section 3): the server answers the live range, every card a price can
   // sort, and this page's share of the rest. The range is quoted whole and sorted here.
   const liveRange = data?.liveRange
-  const quoteGroups = favoriteMode ? [] : liveRange ? liveRange.groups : data?.groups || []
+  const quoteGroups = liveRange ? liveRange.groups : data?.groups || []
   const { quotes, answered: quotesAnswered } = useHomeQuoteBatch(
     quoteGroups.map((g) => (g.market && g.symbol ? `${g.market}:${g.symbol}` : '')).filter(Boolean),
     cards.needsQuotes || !!liveRange,
@@ -420,34 +428,7 @@ export default function HomePage() {
           </Modal>
         ))}
 
-      <div style={{ display: 'flex', justifyContent: 'center' }}>
-        <Segmented
-          value={favoriteMode ? 'favorites' : 'reports'}
-          options={[
-            { label: t('favorite.reports'), value: 'reports' },
-            { label: `${t('favorite.title')} (${favorites.items.length})`, value: 'favorites' },
-          ]}
-          onChange={(value) => {
-            // A copy of the whole address: a repeated parameter (several report types) keeps every value.
-            const next = new URLSearchParams(sp)
-            if (value === 'favorites') next.set('view', 'favorites')
-            else next.delete('view')
-            setSp(next)
-          }}
-        />
-      </div>
-
-      {/* Card list */}
-      {favoriteMode ? (
-        <FavoritesGrid
-          items={favorites.items}
-          loading={!favorites.loaded || favorites.loading}
-          error={favorites.error}
-          reordering={favorites.reordering}
-          onRetry={() => void favorites.ensureLoaded(true).catch(() => {})}
-          onReorder={favorites.reorder}
-        />
-      ) : <>
+      {/* The report feed. Its favourites are a filter of it ("only favourites"), not a tab of their own. */}
       <HomeViewBar
         view={view}
         onChange={updateView}
@@ -458,6 +439,7 @@ export default function HomePage() {
         keyword={keyword}
         onClearKeyword={clearKeyword}
         onClearAll={clearFilters}
+        favCount={favorites.loaded ? favorites.items.length : undefined}
         liveRange={liveRange ? { count: liveRange.groups.length, days: liveRange.days, max: liveRange.max } : null}
         narrow={phone}
         total={data?.totalRuns}
@@ -525,10 +507,9 @@ export default function HomePage() {
           </div>
         )}
       </Spin>
-      </>}
 
       {/* Pagination — flex-centered (textAlign doesn't center antd's flex Pagination) */}
-      {!favoriteMode && !!data && data.totalRuns > 0 && (
+      {!!data && data.totalRuns > 0 && (
         <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 8 }}>
           <Pagination
             current={data.page}

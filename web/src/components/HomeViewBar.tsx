@@ -36,6 +36,8 @@ export interface HomeViewBarProps {
   onClearKeyword: () => void
   /** Clears the filters and the keyword in one step (one history entry). */
   onClearAll: () => void
+  /** How many favourites the reader has, shown on the "only favourites" toggle once known. */
+  favCount?: number
   /** Set while a live sort is on: how many cards its live range holds. */
   liveRange?: { count: number; days: number; max: number } | null
   narrow: boolean
@@ -50,7 +52,7 @@ export function dateLabel(d: HomeDate, t: TFunction): string {
 }
 
 export default function HomeViewBar(props: HomeViewBarProps) {
-  const { view, onChange, types, kinds, versions, cards, keyword, onClearKeyword, onClearAll, liveRange, narrow, total } = props
+  const { view, onChange, types, kinds, versions, cards, keyword, onClearKeyword, onClearAll, favCount, liveRange, narrow, total } = props
   const { t } = useTranslation()
   const [drawer, setDrawer] = useState(false)
   const f = view.filters
@@ -170,6 +172,7 @@ export default function HomeViewBar(props: HomeViewBarProps) {
       style={{ minWidth: 120 }}
     />
   )
+  const favLabel = favCount === undefined ? t('homeView.favOnly') : `${t('homeView.favOnly')} (${favCount})`
   const favToggle = (
     <Button
       className="rp-home-favonly"
@@ -179,7 +182,7 @@ export default function HomeViewBar(props: HomeViewBarProps) {
       icon={f.fav ? <StarFilled /> : <StarOutlined />}
       onClick={() => setFilters({ fav: !f.fav })}
     >
-      {t('homeView.favOnly')}
+      {favLabel}
     </Button>
   )
 
@@ -247,7 +250,7 @@ export default function HomeViewBar(props: HomeViewBarProps) {
           {kindSelect && <section className="rp-home-drawer__sec"><h4>{t('home.category')}</h4>{kindSelect}</section>}
           {versionSelect && <section className="rp-home-drawer__sec"><h4>{t('home.version')}</h4>{versionSelect}</section>}
           <section className="rp-home-drawer__sec rp-home-drawer__sec--inline">
-            <h4>{t('homeView.favOnly')}</h4>
+            <h4>{favLabel}</h4>
             <Switch checked={f.fav} onChange={(fav) => setFilters({ fav })} aria-label={t('homeView.favOnly')} />
           </section>
           <section className="rp-home-drawer__sec"><h4>{t('home.sort')}</h4>{sortControls}</section>

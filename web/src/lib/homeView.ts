@@ -92,9 +92,14 @@ export function parseHomeView(raw: string | null): HomeView | null {
 /** The URL parameters that describe a view, besides the keyword, page and size. */
 export const VIEW_PARAMS = ['mode', 'rtype', 'days', 'date_from', 'date_to', 'version', 'kind', 'fav', 'sort', 'dir'] as const
 
+/** The parameter of the removed favourites tab, still read so its released links keep working. */
+export const LEGACY_FAV_PARAM = 'view'
+
 /** The view the address bar names, or null when it names none. */
 export function homeViewFromSearch(sp: URLSearchParams): HomeView | null {
-  if (!VIEW_PARAMS.some((k) => sp.has(k))) return null
+  // `view=favorites` is the released address of the old favourites tab: the feed with "only favourites".
+  const legacyFav = sp.get(LEGACY_FAV_PARAM) === 'favorites'
+  if (!legacyFav && !VIEW_PARAMS.some((k) => sp.has(k))) return null
   let sort: HomeSort = DEFAULT_SORT
   const rawSort = sp.get('sort') ?? ''
   if (rawSort === 'date_asc') sort = { key: 'date', dir: 'asc' }
@@ -112,7 +117,7 @@ export function homeViewFromSearch(sp: URLSearchParams): HomeView | null {
       date,
       version: sp.get('version') ?? '',
       kind: sp.get('kind') ?? '',
-      fav: sp.get('fav') === '1',
+      fav: legacyFav || sp.get('fav') === '1',
     },
   }
 }

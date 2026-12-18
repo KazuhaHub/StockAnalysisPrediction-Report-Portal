@@ -186,5 +186,9 @@ All on the existing cookie-session SPA API; no new route in step 1.
   few milliseconds, and the feed already reads every matching report to group them.
 - The old "advanced search" popover is replaced by the filter bar. Its keyword field is the search
   box, which it always duplicated.
-- The favourites tab (the reader's own ordering of favourites, ADR 0033) is unchanged; "only
-  favourites" is a filter of the report feed and does not replace it.
+- The Reports / Favorites tabs above the home list are removed: "only favourites" is the one way to
+  see the favourites, as a filter of the feed, and its button carries the favourites count. The old
+  address `/?view=favorites` (released since v0.4.66) opens the feed with that filter on and is
+  rewritten to `/?fav=1`. Two things the tab had are gone with it: the reader's manual ordering of
+  favourites (ADR 0033; the stored order and its API stay), and a favourite with no report, which
+  has no card in the feed (it still counts, and the star on its stock page still shows it).
