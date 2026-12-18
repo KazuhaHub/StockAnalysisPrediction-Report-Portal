@@ -4002,3 +4002,9 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 @media (prefers-reduced-motion: reduce) {
   .rp-recipient-field, .rp-recipient-row { transition: none; }
 }
+
+/* The permission grid (ScopeGrid): tight cells so the resource names keep room on a phone, and a radio's
+   tap area larger than the radio. */
+.rp-scope-grid .ant-table-cell { padding-inline: 6px; }
+.rp-scope-grid .rp-scope-cell { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; }
+.rp-scope-grid .ant-radio-wrapper { margin: 0; }
