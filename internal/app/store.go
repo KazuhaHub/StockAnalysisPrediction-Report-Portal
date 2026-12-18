@@ -1796,6 +1796,46 @@ func (s *Store) ListTokens() []ApiToken {
 	return out
 }
 
+// TokenByID returns one row of the token list.
+func (s *Store) TokenByID(id int64) (ApiToken, bool) {
+	for _, t := range s.ListTokens() {
+		if t.ID == id {
+			return t, true
+		}
+	}
+	return ApiToken{}, false
+}
+
+// UpdateToken changes the fields that are non-nil; the secret is never touched. A non-nil grant is stored as
+// a grid grant, so the row's scope becomes "custom": that is what lifts the legacy write-only limit (ADR 0054).
+func (s *Store) UpdateToken(id int64, name, expires *string, grant scopeGrant) error {
+	var sets []string
+	var args []any
+	if name != nil {
+		sets, args = append(sets, "name=?"), append(args, *name)
+	}
+	if expires != nil {
+		sets, args = append(sets, "expires_at=?"), append(args, *expires)
+	}
+	if grant != nil {
+		sets, args = append(sets, "scope=?", "scopes=?"), append(args, scopeCustom, grant.String())
+	}
+	if len(sets) == 0 {
+		return nil
+	}
+	_, err := s.exec("UPDATE api_tokens SET "+strings.Join(sets, ",")+" WHERE id=?", append(args, id)...)
+	return err
+}
+
+// RotateToken replaces a token's secret with newSecret, stored hashed. The old secret stops authenticating
+// at once; id, name, grant and expiry stay, and last use starts over. A plaintext value left by an older
+// release is cleared too, since the old secret must not survive in any column.
+func (s *Store) RotateToken(id int64, newSecret string) error {
+	_, err := s.exec("UPDATE api_tokens SET token=NULL, token_hash=?, token_prefix=?, last_used_at=NULL WHERE id=?",
+		tokenDigest(newSecret), tokenPrefix(newSecret), id)
+	return err
+}
+
 func (s *Store) DeleteToken(id int64) error {
 	_, err := s.exec("DELETE FROM api_tokens WHERE id=?", id)
 	return err

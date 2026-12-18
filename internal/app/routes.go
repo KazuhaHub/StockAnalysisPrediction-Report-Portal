@@ -444,6 +444,8 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	s.admin(mux, "POST /api/admin/site-asset", s.apiSiteAssetUpload)
 	s.admin(mux, "GET /api/admin/tokens", s.apiAdminTokens)
 	s.admin(mux, "POST /api/admin/tokens", s.apiTokenAdd)
+	s.admin(mux, "PATCH /api/admin/tokens/{id}", s.apiTokenEdit)
+	s.admin(mux, "POST /api/admin/tokens/{id}/rotate", s.apiTokenRotate)
 	s.admin(mux, "DELETE /api/admin/tokens/{id}", s.apiTokenDelete)
 
 	// ---- Batch-run feature (see docs/adr/0001-batch-run-engine.md) ----

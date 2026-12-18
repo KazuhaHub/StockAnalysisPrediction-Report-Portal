@@ -1666,10 +1666,7 @@ func (s *Server) apiTokenAdd(w http.ResponseWriter, r *http.Request, user string
 		jsonError(w, http.StatusBadRequest, "bad json")
 		return
 	}
-	exp := strings.TrimSpace(in.Expires)
-	if len(exp) == 10 { // date only → expires at 23:59:59 that day
-		exp += " 23:59:59"
-	}
+	exp := normalizeTokenExpiry(in.Expires)
 	name := strings.TrimSpace(in.Name)
 	token := randToken()
 	var grant scopeGrant
@@ -1720,6 +1717,104 @@ func (s *Server) apiTokenAdd(w http.ResponseWriter, r *http.Request, user string
 		map[string]any{"scope": in.Scope, "scopes": strings.Join(granted, " "), "expires": exp})
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{"ok": true, "token": token, "scopes": granted})
+}
+
+// normalizeTokenExpiry turns the date a form sends into the stored instant: a date alone expires at the end
+// of that day, and empty means the token never expires.
+func normalizeTokenExpiry(raw string) string {
+	exp := strings.TrimSpace(raw)
+	if len(exp) == 10 {
+		exp += " 23:59:59"
+	}
+	return exp
+}
+
+// PATCH /api/admin/tokens/{id} — edit a machine token. Every field is optional and absent means unchanged;
+// `expires: ""` is an explicit "never expires". The secret does not change (see apiTokenRotate).
+//
+// `scopes` is validated exactly as on create. Saving one stores scope "custom", which is the re-grant ADR 0054
+// describes for a legacy ingest token. A notification publisher token (notify:<name>) is an identity rather
+// than a grant, so only its name and expiry can change.
+func (s *Server) apiTokenEdit(w http.ResponseWriter, r *http.Request, user string) {
+	id := pathID(r, "id")
+	cur, found := s.st.TokenByID(id)
+	if !found {
+		jsonError(w, http.StatusNotFound, "token not found")
+		return
+	}
+	var in struct {
+		Name    *string
+		Scopes  *[]string
+		Expires *string
+	}
+	if err := readJSON(r, &in); err != nil {
+		jsonError(w, http.StatusBadRequest, "bad json")
+		return
+	}
+	var grant scopeGrant
+	if in.Scopes != nil {
+		if _, publisher := notificationServiceScope(cur.Scope); publisher {
+			mcpRefusal(w, http.StatusBadRequest, "notify_grant_fixed")
+			return
+		}
+		var err error
+		grant, err = parseScopeList(*in.Scopes)
+		if err != nil || len(grant) == 0 {
+			mcpRefusal(w, http.StatusBadRequest, "invalid_scope")
+			return
+		}
+		if !grantableTo(credMachine).covers(grant) {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "a machine token cannot hold these scopes", "code": "scope_not_allowed",
+				"scopes": grantBeyond(grant, grantableTo(credMachine))})
+			return
+		}
+	}
+	var name, exp *string
+	if in.Name != nil {
+		v := strings.TrimSpace(*in.Name)
+		name = &v
+	}
+	if in.Expires != nil {
+		v := normalizeTokenExpiry(*in.Expires)
+		exp = &v
+	}
+	if err := s.st.UpdateToken(id, name, exp, grant); err != nil {
+		jsonError(w, http.StatusInternalServerError, "could not update token")
+		return
+	}
+	// Which parts changed, and the new grant and expiry: never the secret, which an edit cannot reach.
+	detail := map[string]any{"name": cur.Name}
+	if name != nil {
+		detail["name"], detail["renamed_from"] = *name, cur.Name
+	}
+	if grant != nil {
+		detail["scopes"] = strings.Join(grant.List(), " ")
+	}
+	if exp != nil {
+		detail["expires"] = *exp
+	}
+	s.recordChange(r, user, AuditTokenUpdate, "token", itoa64(id), detail)
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+// POST /api/admin/tokens/{id}/rotate — issue a new secret for a token. The old secret stops working at once;
+// the response carries the new one once, as create does. Creating a token asks nothing beyond the admin
+// session, so neither does this.
+func (s *Server) apiTokenRotate(w http.ResponseWriter, r *http.Request, user string) {
+	id := pathID(r, "id")
+	cur, found := s.st.TokenByID(id)
+	if !found {
+		jsonError(w, http.StatusNotFound, "token not found")
+		return
+	}
+	token := randToken()
+	if err := s.st.RotateToken(id, token); err != nil {
+		jsonError(w, http.StatusInternalServerError, "could not rotate token")
+		return
+	}
+	s.recordChange(r, user, AuditTokenRotate, "token", itoa64(id), map[string]any{"name": cur.Name})
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string]any{"ok": true, "token": token})
 }
 
 func (s *Server) apiTokenDelete(w http.ResponseWriter, r *http.Request, user string) {
