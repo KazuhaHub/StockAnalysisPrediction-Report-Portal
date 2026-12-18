@@ -5507,7 +5507,7 @@
   "tokens.regenerateAction": "Regenerate key",
   "tokens.regenerated": "New API token key",
   "tokens.notifyGrantFixed": "A notification publisher token has no grant to edit. Its name and expiry can be changed.",
-  "tokens.legacyRegrant": "This token is write only. Saving it grants exactly the access shown below, where write includes read.",
+  "tokens.legacyRegrant": "This token is write only. Renaming it or changing its expiry keeps it that way. To lift the limit, grant the access shown below, where write includes read.",
   "scopes.word.reports.read": "Search and read reports",
   "scopes.word.reports.write": "Ingest and delete reports",
   "scopes.word.tracking.read": "View tracking items",
@@ -5526,5 +5526,10 @@
   "apidoc.scopeNeeded": "Needs: {{scope}}",
   "err.invalid_scope": "This permission is not recognized.",
   "err.scope_not_allowed": "This credential cannot hold: {{scopes}}.",
-  "err.scope_over_level": "A read-level token cannot hold write permissions."
+  "err.scope_over_level": "A read-level token cannot hold write permissions.",
+  "tokens.legacyRegrantAction": "Grant the access shown below",
+  "err.invalid_expires": "The expiry must be empty (never) or a date such as 2027-01-31, optionally with a time (2027-01-31 09:00:00).",
+  "err.token_expired": "This token has expired. Extend its expiry first, then regenerate the key.",
+  "err.token_changed": "The key was changed by someone else just now. Reload the list and try again.",
+  "err.notify_grant_fixed": "A notification publisher token has no grant to edit."
 }

@@ -152,7 +152,7 @@ describe('Editing a token', () => {
     fireEvent.click(cell('predictions', 'read'))
     fireEvent.change(screen.getByPlaceholderText('settings.tokenName'), { target: { value: 'Warehouse 2' } })
     fireEvent.click(within(modal()).getByRole('button', { name: /common.save/ }))
-    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/1', { name: 'Warehouse 2', scopes: ['reports:write', 'tracking:write', 'predictions:read'], expires: '2099-01-02' }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/1', { name: 'Warehouse 2', scopes: ['reports:write', 'tracking:write', 'predictions:read'] }))
     expect(api.post).not.toHaveBeenCalled()
   })
   it('refuses an empty grant when editing, as when creating', async () => {
@@ -164,18 +164,56 @@ describe('Editing a token', () => {
     await screen.findByText('scopes.pickOne')
     expect(api.patch).not.toHaveBeenCalled()
   })
-  it('re-grants a legacy write-only token with what the dialog shows, and says so', async () => {
-    rows([{ id: 3, name: 'Old ingest', prefix: 'ghi', scope: 'ingest', scopes: ['reports:write', 'tracking:write'], legacy_write_only: true, expires: '', lastUsed: '' }])
+  const legacy = { id: 3, name: 'Old ingest', prefix: 'ghi', scope: 'ingest', scopes: ['reports:write', 'tracking:write'], legacy_write_only: true, expires: '2027-01-01 09:00:00', lastUsed: '' }
+  it('keeps a legacy write-only token legacy on a rename or an expiry change', async () => {
+    rows([legacy])
     await edit('Old ingest')
     expect(within(modal()).getByText('tokens.legacyRegrant')).toBeTruthy()
+    fireEvent.change(screen.getByPlaceholderText('settings.tokenName'), { target: { value: 'Old ingest 2' } })
     fireEvent.click(within(modal()).getByRole('button', { name: /common.save/ }))
-    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/3', { name: 'Old ingest', scopes: ['reports:write', 'tracking:write'], expires: '' }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/3', { name: 'Old ingest 2' }))
+    expect(api.patch.mock.calls[0][1]).not.toHaveProperty('scopes')
+  })
+  it('re-grants a legacy write-only token only when the grant box is ticked, with what the dialog shows', async () => {
+    rows([legacy])
+    await edit('Old ingest')
+    const box = within(modal()).getByRole('checkbox', { name: 'tokens.legacyRegrantAction' }) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    fireEvent.click(box)
+    fireEvent.click(within(modal()).getByRole('button', { name: /common.save/ }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/3', { name: 'Old ingest', scopes: ['reports:write', 'tracking:write'] }))
+  })
+  it('re-grants a legacy write-only token when its grid is changed', async () => {
+    rows([legacy])
+    await edit('Old ingest')
+    fireEvent.click(cell('predictions', 'read'))
+    fireEvent.click(within(modal()).getByRole('button', { name: /common.save/ }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/3', { name: 'Old ingest', scopes: ['reports:write', 'tracking:write', 'predictions:read'] }))
+  })
+  it('sends the expiry only when it was changed, so a stored time of day is never truncated', async () => {
+    rows([legacy])
+    await edit('Old ingest')
+    fireEvent.change(screen.getByPlaceholderText('settings.tokenName'), { target: { value: 'Renamed' } })
+    fireEvent.click(within(modal()).getByRole('button', { name: /common.save/ }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalled())
+    expect(api.patch.mock.calls[0][1]).not.toHaveProperty('expires')
+  })
+  it('sends an empty expiry when it was cleared', async () => {
+    rows([legacy])
+    await edit('Old ingest')
+    const picker = modal().querySelector('.ant-picker input') as HTMLInputElement
+    fireEvent.mouseDown(picker)
+    fireEvent.change(picker, { target: { value: '' } })
+    fireEvent.keyDown(picker, { key: 'Enter' })
+    fireEvent.click(modal().querySelector('.ant-picker-clear') as HTMLElement)
+    fireEvent.click(within(modal()).getByRole('button', { name: /common.save/ }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/3', { name: 'Old ingest', expires: '' }))
   })
   it('sends no scopes for a token with a grant, unless its grid was touched', async () => {
     rows()
     await edit('Warehouse')
     fireEvent.click(within(modal()).getByRole('button', { name: /common.save/ }))
-    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/1', { name: 'Warehouse', expires: '2099-01-02' }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/1', { name: 'Warehouse' }))
   })
   it('edits only the name and expiry of a notification publisher token', async () => {
     rows([{ id: 4, name: 'Publisher', prefix: 'jkl', scope: 'notify:crm', scopes: [], expires: '', lastUsed: '' }])
@@ -183,7 +221,7 @@ describe('Editing a token', () => {
     expect(within(modal()).getByText('tokens.notifyGrantFixed')).toBeTruthy()
     expect(screen.queryByLabelText('scopes.resource.reports scopes.level.write')).toBeNull()
     fireEvent.click(within(modal()).getByRole('button', { name: /common.save/ }))
-    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/4', { name: 'Publisher', expires: '' }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/admin/tokens/4', { name: 'Publisher' }))
   })
 })
 

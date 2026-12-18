@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, App, Button, DatePicker, Form, Input, Modal, Segmented, Space, Tag, Tooltip, Typography } from 'antd'
+import { Alert, App, Button, Checkbox, DatePicker, Form, Input, Modal, Segmented, Space, Tag, Tooltip, Typography } from 'antd'
 import { CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
@@ -65,6 +65,8 @@ export default function TokensPage() {
   // The token whose dialog is open for editing; null when the dialog creates one.
   const [editing, setEditing] = useState<TokenRow | null>(null)
   const [open, setOpen] = useState(false)
+  // Ticked to lift a legacy write-only token's limit by saving the grid as its grant (ADR 0054).
+  const [regrant, setRegrant] = useState(false)
   const [selected, setSelected] = useState<number[]>([])
   const [form] = Form.useForm()
   const draft = useFormDraft(form, open, creating, () => setOpen(false))
@@ -156,6 +158,7 @@ export default function TokensPage() {
 
   const openEdit = (r: TokenRow) => {
     setEditing(r)
+    setRegrant(false)
     form.resetFields()
     const publisher = r.scope.startsWith('notify:')
     form.setFieldsValue({
@@ -167,18 +170,21 @@ export default function TokensPage() {
     setOpen(true)
   }
 
-  // Saves the open dialog: PATCH for an existing token, POST for a new one. An edit sends the grant only when
-  // the grid changed, or for a legacy write-only token, whose grant is then stored as shown (ADR 0054).
+  // Saves the open dialog: PATCH for an existing token, POST for a new one. An edit sends only what changed, so
+  // a rename can never rewrite the grant or truncate an expiry set through the API. The grant goes when the grid
+  // changed or, for a legacy write-only token, when the admin ticked the box that lifts the limit (ADR 0054).
   const save = async () => {
     if (!editing) return create()
     let v: Awaited<ReturnType<typeof form.validateFields>>
     try { v = await form.validateFields() } catch { return }
     setCreating(true)
     try {
-      const body: Record<string, unknown> = { name: v.name || '', expires: v.expires ? v.expires.format('YYYY-MM-DD') : '' }
+      const body: Record<string, unknown> = { name: v.name || '' }
+      const expires = v.expires ? v.expires.format('YYYY-MM-DD') : ''
+      if (expires !== editing.expires.slice(0, 10)) body.expires = expires
       if (!editing.scope.startsWith('notify:')) {
         const next = scopesFromGrid(v.grid ?? {})
-        if (editing.legacy_write_only || !sameScopes(next, grantOf(editing))) body.scopes = next
+        if ((editing.legacy_write_only && regrant) || !sameScopes(next, grantOf(editing))) body.scopes = next
       }
       await api.patch(`/api/admin/tokens/${editing.id}`, body)
       setOpen(false)
@@ -310,7 +316,14 @@ export default function TokensPage() {
           {!editing && <Form.Item name="kind" label={t('tokens.kind')}>
             <Segmented block options={[{ value: 'grant', label: t('tokens.kind.grant') }, { value: 'notify', label: t('tokens.kind.notify') }]} />
           </Form.Item>}
-          {editing?.legacy_write_only && <Alert type="warning" showIcon title={t('tokens.legacyRegrant')} />}
+          {editing?.legacy_write_only && (
+            <Alert
+              type="warning"
+              showIcon
+              title={t('tokens.legacyRegrant')}
+              description={<Checkbox checked={regrant} onChange={(e) => setRegrant(e.target.checked)}>{t('tokens.legacyRegrantAction')}</Checkbox>}
+            />
+          )}
           {kind !== 'notify' && (
             <Form.Item
               name="grid"

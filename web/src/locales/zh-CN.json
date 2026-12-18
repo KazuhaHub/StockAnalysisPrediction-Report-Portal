@@ -5507,7 +5507,7 @@
   "tokens.regenerateAction": "重新生成密钥",
   "tokens.regenerated": "API 令牌新密钥",
   "tokens.notifyGrantFixed": "通知发布令牌没有可编辑的权限，只能修改名称和有效期。",
-  "tokens.legacyRegrant": "此令牌目前只能写入。保存后将按下方所示授权，即写入包含读取。",
+  "tokens.legacyRegrant": "这个令牌只能写入。仅改名称或有效期，它仍保持只写。要解除限制，请授予下方所示的权限（写入包含读取）。",
   "scopes.word.reports.read": "搜索和阅读研报",
   "scopes.word.reports.write": "入库和删除研报",
   "scopes.word.tracking.read": "查看跟踪项",
@@ -5526,5 +5526,10 @@
   "apidoc.scopeNeeded": "所需权限：{{scope}}",
   "err.invalid_scope": "无法识别这项权限。",
   "err.scope_not_allowed": "这个凭据不能持有：{{scopes}}。",
-  "err.scope_over_level": "只读级别的令牌不能持有写入权限。"
+  "err.scope_over_level": "只读级别的令牌不能持有写入权限。",
+  "tokens.legacyRegrantAction": "授予下方所示的权限",
+  "err.invalid_expires": "有效期必须留空（永不过期）或是日期，如 2027-01-31，也可带时间（2027-01-31 09:00:00）。",
+  "err.token_expired": "这个令牌已过期。请先延长有效期，再重新生成密钥。",
+  "err.token_changed": "密钥刚刚被其他人更换。请刷新列表后重试。",
+  "err.notify_grant_fixed": "通知发布令牌没有可编辑的权限。"
 }
