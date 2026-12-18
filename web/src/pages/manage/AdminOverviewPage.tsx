@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, Card, Collapse, Space, Statistic, Tag, Typography } from 'antd'
 import { ArrowRightOutlined, ControlOutlined, FileTextOutlined, FundProjectionScreenOutlined } from '@ant-design/icons'
 import { Link } from 'react-router'
@@ -12,6 +12,8 @@ import { evaluatorStatus, EVALUATOR_TAG_TONE } from '../../lib/forecastEvaluator
 import { MetricChart, ReportKinds, ReportTrend, ReportBars, ReportDonut, type ReportOverview } from './DashboardCharts'
 import { DASHBOARD_METRICS, DEFAULT_METRICS } from './dashboardMetrics'
 import DashboardLayoutEditor from './DashboardLayoutEditor'
+import { readCachedDashboardBlocks, writeCachedDashboardLayout } from './dashboardLayoutCache'
+import { animateDashboardChange } from './dashboardMotion'
 import DashboardChartCard from './DashboardChartCard'
 import { dashboardBlockKind, dashboardChartType, defaultDashboardChart, isDashboardChart, type DashboardBlock, type DashboardLayout } from './dashboardLayout'
 import { ADMIN_GROUPS, adminPage } from './adminNavigation'
@@ -41,12 +43,22 @@ export default function AdminOverviewPage() {
   const { t } = useTranslation()
   const [revision, refresh] = useState(0)
   const [layout, setLayout] = useState<DashboardLayout | null>(null)
+  // Placeholder shape for the pending state only; the server's answer replaces it.
+  const [cachedBlocks] = useState(readCachedDashboardBlocks)
+  const shownBlocks = useRef<string | null>(cachedBlocks ? JSON.stringify(cachedBlocks) : null)
   const [layoutError, setLayoutError] = useState('')
   const [previewBlocks, setPreviewBlocks] = useState<DashboardBlock[] | null>(null)
   useEffect(() => {
     let cancelled = false
     api.get<DashboardLayout>('/api/admin/dashboard/layout').then((next) => {
-      if (!cancelled) { setLayout(next); setLayoutError('') }
+      if (cancelled) return
+      writeCachedDashboardLayout(next)
+      setLayoutError('')
+      const shape = JSON.stringify(next.blocks)
+      const changed = shape !== shownBlocks.current
+      shownBlocks.current = shape
+      // A different answer from what was on screen (the cached shape or the neutral placeholder) eases in.
+      if (changed) animateDashboardChange(() => setLayout(next)); else setLayout(next)
     }).catch((error) => {
       const failure = loadFailure(error, t)
       if (!cancelled && failure !== null) setLayoutError(failure)
@@ -123,7 +135,8 @@ export default function AdminOverviewPage() {
     </div> }]} />,
   }
   return <div className="rp-dashboard">
-    <DashboardLayoutEditor layout={layout} error={layoutError} onSaved={setLayout} onPreview={setPreviewBlocks}
+    <DashboardLayoutEditor layout={layout} error={layoutError} placeholder={layoutError ? null : cachedBlocks}
+      onSaved={(next) => { writeCachedDashboardLayout(next); shownBlocks.current = JSON.stringify(next.blocks); setLayout(next) }} onPreview={setPreviewBlocks}
       renderBlock={(instance) => {
         const block = {...instance, id: dashboardBlockKind(instance.id)}
         if (DASHBOARD_METRICS[block.id]) return renderMetrics(block)
