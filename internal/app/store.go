@@ -2112,12 +2112,6 @@ func (s *Store) ListSymbols(q string, limit int, sc *ownerScope) []SymbolInfo {
 
 // ListSymbolsErr is ListSymbols that reports a failed query instead of answering as if nothing matched.
 func (s *Store) ListSymbolsErr(q string, limit int, sc *ownerScope) ([]SymbolInfo, error) {
-	return s.ListSymbolsPage(q, limit, 0, sc)
-}
-
-// ListSymbolsPage is ListSymbolsErr from the offset-th match on. The order (count, then code) is
-// total, so consecutive pages neither repeat nor skip a symbol while the data stands still.
-func (s *Store) ListSymbolsPage(q string, limit, offset int, sc *ownerScope) ([]SymbolInfo, error) {
 	// Only real stocks (skip reports with no code — those aren't a symbol).
 	where := "WHERE t.sym != ''"
 	var args []any
@@ -2145,7 +2139,7 @@ func (s *Store) ListSymbolsPage(q string, limit, offset int, sc *ownerScope) ([]
 			SELECT symbol AS sym, COUNT(*) AS cnt, MAX(rdate) AS latest FROM reports%s GROUP BY symbol
 		) t LEFT JOIN stocks s ON s.code = t.sym
 		%s
-		GROUP BY t.sym, s.name ORDER BY c DESC, t.sym LIMIT %d OFFSET %d`, innerWhere, where, limit, max(offset, 0)), args...)
+		GROUP BY t.sym, s.name ORDER BY c DESC, t.sym LIMIT %d`, innerWhere, where, limit), args...)
 	if err != nil {
 		return nil, err
 	}

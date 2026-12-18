@@ -1,6 +1,6 @@
 import { App, Grid, theme } from 'antd'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CardItem, CardsPayload, SymbolInfo } from '../api/types'
 import { marketTone } from '../lib/marketTone'
@@ -13,7 +13,7 @@ import { prepareCards } from '../lib/cardFields'
 
 type Deferred = { url: string; resolve: (v: unknown) => void }
 type SymbolsBody = { symbols: SymbolInfo[]; cards?: CardsPayload }
-const state: { symbols: SymbolsBody; pages?: Record<number, SymbolsBody>; urls: string[]; quotes: Deferred[] } = {
+const state: { symbols: SymbolsBody; urls: string[]; quotes: Deferred[] } = {
   symbols: { symbols: [] },
   urls: [],
   quotes: [],
@@ -25,10 +25,6 @@ vi.mock('../api/client', () => ({
     get: (u: string) => {
       state.urls.push(u)
       if (u.startsWith('/api/quotes')) return new Promise((resolve) => state.quotes.push({ url: u, resolve }))
-      if (state.pages) {
-        const offset = Number(new URLSearchParams(u.split('?')[1]).get('offset') ?? 0)
-        return Promise.resolve(state.pages[offset] ?? { symbols: [] })
-      }
       return Promise.resolve(state.symbols)
     },
   },
@@ -78,10 +74,16 @@ function mount() {
       <ReaderMarketColorsContext.Provider value="red_up">
         <MemoryRouter>
           <Omnibox />
+          <LocationReadout />
         </MemoryRouter>
       </ReaderMarketColorsContext.Provider>
     </App>,
   )
+}
+
+function LocationReadout() {
+  const location = useLocation()
+  return <output data-testid="location">{location.pathname}{location.search}</output>
 }
 
 async function typeQuery(q: string) {
@@ -100,7 +102,6 @@ let breakpoint: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
   state.urls = []
   state.quotes = []
-  state.pages = undefined
   state.symbols = { symbols: [moutai], cards: payload([quoteItem, upside, rating]) }
   breakpoint = vi.spyOn(Grid, 'useBreakpoint').mockReturnValue({ xs: true, sm: true, md: true, lg: true })
 })
@@ -179,68 +180,50 @@ describe('Omnibox suggestion rows', () => {
   })
 })
 
-describe('Omnibox show more', () => {
-  const stock = (i: number): SymbolInfo => ({ ...moutai, symbol: String(600500 + i), name: `S${i}` })
-  const page = (from: number, n: number): SymbolsBody => ({
-    symbols: Array.from({ length: n }, (_, i) => stock(from + i)),
-    cards: payload([quoteItem, upside]),
+describe('Omnibox all-results row', () => {
+  it('ends the list with a row for the full search of what was typed, and runs it on click', async () => {
+    mount()
+    const row = await typeQuery('600')
+    expect(row).toBeTruthy()
+    screen.getByRole('combobox').focus()
+    const all = screen.getByTestId('omni-all-results')
+    expect(all.textContent).toContain('home.searchAll')
+    expect(all.textContent).toContain('home.searchAllHint')
+    expect(state.urls.find((u) => u.startsWith('/api/symbols'))).toContain('limit=10')
+    fireEvent.click(all)
+    expect(screen.getByTestId('location').textContent).toBe('/?q=600')
+    // The list closes, as it does on Enter: focus leaves the input.
+    expect(document.activeElement).not.toBe(screen.getByRole('combobox'))
+    // (jsdom never finishes the close animation, so ask the input rather than the popup.)
+    await waitFor(() => expect(screen.getByRole('combobox').getAttribute('aria-expanded')).toBe('false'))
   })
 
-  it('offers more only when the server has more, and appends the next page in place', async () => {
-    state.pages = { 0: page(0, 11), 10: page(10, 3) }
+  it('runs the full search on Enter, not the first stock, until the reader picks one', async () => {
     mount()
-    fireEvent.focus(screen.getByRole('combobox'))
-    fireEvent.mouseDown(screen.getByRole('combobox'))
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '600' } })
-    const more = await screen.findByRole('button', { name: 'home.searchMore' })
-    // Ten shown: the eleventh only says there is more.
-    expect(document.querySelector('[data-testid="omni-row-600510"]')).toBeNull()
-    expect(document.querySelectorAll('[data-testid^="omni-row-"]')).toHaveLength(10)
-    expect(state.urls.find((u) => u.startsWith('/api/symbols'))).toContain('limit=11')
-    fireEvent.click(more)
-    await waitFor(() => expect(state.urls.some((u) => u.startsWith('/api/symbols') && u.includes('offset=10'))).toBe(true))
-    await waitFor(() => expect(document.querySelectorAll('[data-testid^="omni-row-"]')).toHaveLength(13))
-    // The appended rows carry their own card entries.
-    const added = document.querySelector('[data-testid="omni-row-600512"]') as HTMLElement
-    expect(within(added).getByTestId('card-item-upside')).toBeTruthy()
-    // The last page: nothing more to offer.
-    expect(screen.queryByRole('button', { name: 'home.searchMore' })).toBeNull()
-  })
-
-  it('withdraws more of the old list as soon as a new query is typed', async () => {
-    state.pages = { 0: page(0, 11) }
-    mount()
+    await typeQuery('600')
     const input = screen.getByRole('combobox')
-    fireEvent.focus(input)
-    fireEvent.mouseDown(input)
-    fireEvent.change(input, { target: { value: '600' } })
-    await screen.findByRole('button', { name: 'home.searchMore' })
-    fireEvent.change(input, { target: { value: '6005' } })
-    expect(screen.queryByRole('button', { name: 'home.searchMore' })).toBeNull()
+    expect(document.querySelector('.ant-select-item-option-active')).toBeNull()
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13 })
+    expect(screen.getByTestId('location').textContent).toBe('/?q=600')
+    // The list closes over the results.
+    // (jsdom never finishes the close animation, so ask the input rather than the popup.)
+    await waitFor(() => expect(screen.getByRole('combobox').getAttribute('aria-expanded')).toBe('false'))
   })
 
-  it('stops offering more at fifty suggestions, the most one price batch carries', async () => {
-    state.pages = Object.fromEntries([0, 10, 20, 30, 40].map((o) => [o, page(o, 11)]))
+  it('opens the stock the arrow keys picked', async () => {
     mount()
-    fireEvent.focus(screen.getByRole('combobox'))
-    fireEvent.mouseDown(screen.getByRole('combobox'))
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '600' } })
-    for (let shown = 10; shown < 50; shown += 10) {
-      // By its text: antd's loading icon may still be fading out of the button's accessible name.
-      fireEvent.click(await screen.findByText('home.searchMore'))
-      await waitFor(() => expect(document.querySelectorAll('[data-testid^="omni-row-"]')).toHaveLength(shown + 10))
-    }
-    expect(screen.queryByRole('button', { name: 'home.searchMore' })).toBeNull()
+    await typeQuery('600')
+    const input = screen.getByRole('combobox')
+    fireEvent.keyDown(input, { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40 })
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13 })
+    expect(screen.getByTestId('location').textContent).toBe('/stock/600519')
   })
 
-  it('offers nothing when everything fits', async () => {
-    state.pages = { 0: page(0, 4) }
+  it('leaves out the Enter hint on a phone, which has no Enter key to press', async () => {
+    breakpoint.mockReturnValue({ xs: true, sm: true, md: false })
     mount()
-    fireEvent.focus(screen.getByRole('combobox'))
-    fireEvent.mouseDown(screen.getByRole('combobox'))
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '600' } })
-    await waitFor(() => expect(document.querySelectorAll('[data-testid^="omni-row-"]')).toHaveLength(4))
-    expect(screen.queryByText('home.searchMore')).toBeNull()
+    await typeQuery('600')
+    expect(screen.getByTestId('omni-all-results').textContent).not.toContain('home.searchAllHint')
   })
 })
 

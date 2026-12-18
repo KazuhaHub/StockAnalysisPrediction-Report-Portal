@@ -236,8 +236,8 @@ func (s *Server) groupValues(v cardView, groups []Group) map[string]map[string]h
 	return out
 }
 
-// symbolCardsMax is how many omnibox suggestions carry their card's values: one page of the
-// dropdown. A caller asking for more gets the rest listed without values.
+// symbolCardsMax is how many omnibox suggestions carry their card's values. The omnibox asks for
+// this many suggestions; a caller asking for more gets the rest listed without values.
 const symbolCardsMax = 10
 
 // attachSymbolCards gives the omnibox's first suggestions what their home cards show (ADR 0052):

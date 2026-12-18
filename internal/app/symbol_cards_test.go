@@ -6,7 +6,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -209,40 +208,5 @@ func TestLatestDayReportsForSymbols(t *testing.T) {
 		if r.Title == "old" {
 			t.Fatalf("an older day was read: %v", titles)
 		}
-	}
-}
-
-// "Show more" pages through the suggestions: offset skips the ones already listed, in the same
-// order, and each page's first symbolCardsMax carry their values.
-func TestSymbolSuggestionsPage(t *testing.T) {
-	t.Parallel()
-	s := symbolCardServer(t)
-	for i := 0; i < 5; i++ {
-		sym := "60010" + string(rune('0'+i))
-		if _, _, err := s.st.UpsertReport(Rep{Symbol: sym, Date: "2026-10-17", RType: predTestRtype, Title: "t" + sym}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	codes := func(path string) []string {
-		out := symbolsAs(t, s, sessionForPath(t, s, "admin", "GET /api/symbols", path))
-		var got []string
-		list, _ := out["symbols"].([]any)
-		for _, e := range list {
-			m, _ := e.(map[string]any)
-			if _, ok := m["market"]; !ok {
-				t.Fatalf("%s: suggestion %v carries no card", path, m)
-			}
-			got = append(got, m["symbol"].(string))
-		}
-		return got
-	}
-	all := codes("/api/symbols?q=6001&limit=5")
-	first := codes("/api/symbols?q=6001&limit=3")
-	rest := codes("/api/symbols?q=6001&limit=3&offset=3")
-	if fmt.Sprint(append(first, rest...)) != fmt.Sprint(all) {
-		t.Fatalf("pages %v + %v, want %v", first, rest, all)
-	}
-	if got, err := s.st.ListSymbolsPage("6001", 3, 4, nil); err != nil || len(got) != 1 {
-		t.Fatalf("last page = %v %v", got, err)
 	}
 }

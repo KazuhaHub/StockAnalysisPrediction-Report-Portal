@@ -1681,10 +1681,42 @@ body {
   flex: none;
   white-space: nowrap;
 }
-.rp-omni-more {
-  padding: 4px 4px 0;
+.rp-omni-all {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px -4px -4px;
+  padding: 9px 12px 9px 9px;
   border-top: 1px solid var(--ant-color-split);
-  text-align: center;
+  border-left: 3px solid var(--ant-color-primary);
+  border-radius: 0 0 var(--ant-border-radius-lg) var(--ant-border-radius-lg);
+  background: var(--ant-color-fill-tertiary);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.rp-omni-all:hover {
+  background: var(--ant-color-fill-secondary);
+}
+.rp-omni-all__icon {
+  flex: none;
+  color: var(--ant-color-text-secondary);
+}
+.rp-omni-all__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-omni-all__hint {
+  flex: none;
+  font-size: 12px;
+  color: var(--ant-color-text-tertiary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-omni-all {
+    transition: none;
+  }
 }
 .rp-omni-row--stacked {
   display: grid;

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { AutoComplete, Button, Grid, Input, Tag, Typography } from 'antd'
+import { AutoComplete, Grid, Input, Tag, Typography } from 'antd'
+import type { RefSelectProps } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
@@ -23,13 +24,10 @@ import { CardItemCell, evaluateItems } from './CardItems'
 // layout, in its order, so the dropdown and the cards are configured in one place. The server sends
 // the values for a signed-in reader; the live price is asked for once the list has settled.
 
-/**
- * How many suggestions one page shows: as many as the server attaches card values to. One more is
- * asked for, only to learn whether "show more" has anything to show.
- */
+/** How many suggestions the server is asked for: as many as it attaches card values to. */
 const SUGGESTIONS = 10
-/** The most suggestions "show more" grows the list to: the most prices one quote batch carries. */
-const SUGGESTIONS_MAX = 50
+/** Option values: a key nobody types, never a prefix match for the query. */
+const OPTION_PREFIX = 'stock:'
 /** How long the list must stay unchanged before its prices are asked for. */
 const QUOTE_SETTLE_MS = 300
 
@@ -134,10 +132,8 @@ export default function Omnibox({
   const [suggestions, setSuggestions] = useState<SymbolInfo[]>([])
   const [cardsPayload, setCardsPayload] = useState<CardsPayload | undefined>(undefined)
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  const [hasMore, setHasMore] = useState(false)
-  const [loadingMore, setLoadingMore] = useState(false)
   const timer = useRef<number | undefined>(undefined)
+  const select = useRef<RefSelectProps>(null)
   // Each lookup's number: an answer to an older query that lands late is dropped, not shown.
   const lookup = useRef(0)
 
@@ -168,61 +164,29 @@ export default function Omnibox({
   // An answer for an older list says nothing about this one.
   const quotesAnswered = batch.answered && settledKey === listKey && settledKey !== ''
 
-  // One page of suggestions from `offset` on: the first SUGGESTIONS, and whether there are more.
-  const fetchPage = async (q: string, offset: number) => {
-    const res = await api.get<{ symbols: SymbolInfo[]; cards?: CardsPayload }>(
-      `/api/symbols${qs({ q, limit: SUGGESTIONS + 1, offset: offset || undefined })}`,
-    )
-    const list = res.symbols || []
-    return { list: list.slice(0, SUGGESTIONS), more: list.length > SUGGESTIONS, cards: res.cards }
-  }
-
   const fetchOptions = (q: string) => {
     window.clearTimeout(timer.current)
     const id = ++lookup.current
-    setLoadingMore(false)
-    // The list on screen belongs to the previous query until the new one answers: offer no more of it.
-    setHasMore(false)
     if (!q.trim()) {
       setSuggestions([])
-      setHasMore(false)
       return
     }
     timer.current = window.setTimeout(async () => {
       try {
-        const page = await fetchPage(q, 0)
+        const res = await api.get<{ symbols: SymbolInfo[]; cards?: CardsPayload }>(`/api/symbols${qs({ q, limit: SUGGESTIONS })}`)
         if (id !== lookup.current) return
-        setQuery(q)
-        setSuggestions(page.list)
-        setHasMore(page.more)
-        setCardsPayload(page.cards)
+        setSuggestions(res.symbols || [])
+        setCardsPayload(res.cards)
       } catch {
-        if (id === lookup.current) {
-          setSuggestions([])
-          setHasMore(false)
-        }
+        if (id === lookup.current) setSuggestions([])
       }
     }, 200)
   }
 
-  // "Show more": the next page, appended in place, each with its own card values.
-  const loadMore = async () => {
-    const id = lookup.current
-    setLoadingMore(true)
-    try {
-      const page = await fetchPage(query, suggestions.length)
-      if (id !== lookup.current) return
-      setSuggestions((prev) => [...prev, ...page.list.filter((s) => !prev.some((p) => p.symbol === s.symbol))])
-      setHasMore(page.more)
-    } catch {
-      // The list already shown stays; the button stays for another try.
-    } finally {
-      if (id === lookup.current) setLoadingMore(false)
-    }
-  }
-
   const options = suggestions.map((s) => ({
-    value: `${s.symbol} ${s.name}`,
+    // Not the code itself: the select marks active the first option whose value starts with what was
+    // typed, and Enter would then open that stock instead of running the full search.
+    value: `${OPTION_PREFIX}${s.symbol}`,
     sym: s.symbol,
     label: (
       <SuggestionRow
@@ -239,6 +203,9 @@ export default function Omnibox({
   // Full search: filter the home list by a query (name / code / title, new + legacy).
   const search = (raw: string) => {
     const q = raw.trim()
+    // The results show on the page behind: close the list over them and leave the input.
+    setOpen(false)
+    select.current?.blur()
     navigate(q ? `/?q=${encodeURIComponent(q)}` : '/')
   }
   // Open one stock's dedicated page (its full report timeline).
@@ -248,27 +215,36 @@ export default function Omnibox({
 
   return (
     <AutoComplete
+      ref={select}
       value={value}
       options={options}
-      onChange={setValue}
+      // Picking a stock navigates away; the input keeps what was typed rather than the option's key.
+      onChange={(v) => {
+        if (!v.startsWith(OPTION_PREFIX)) setValue(v)
+      }}
       onSearch={fetchOptions}
+      open={open}
       onOpenChange={setOpen}
-      // A button under the list, not an option: arrow keys and Enter behave as before.
+      // The list ends, Gmail-style, with the full search of what was typed: what Enter does, shown
+      // where it can be seen and clicked. It sits below the scrolling list, so it is always in view,
+      // and it is not an option, so the arrow keys move through the stocks exactly as before.
       popupRender={(menu) => (
         <>
           {menu}
-          {hasMore && suggestions.length < SUGGESTIONS_MAX && (
-            <div className="rp-omni-more">
-              <Button
-                type="link"
-                size="small"
-                loading={loadingMore}
-                // Keep focus in the input, so the list stays open.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => void loadMore()}
-              >
-                {t('home.searchMore')}
-              </Button>
+          {value.trim() && (
+            <div
+              className="rp-omni-all"
+              role="button"
+              tabIndex={-1}
+              data-testid="omni-all-results"
+              // Keep focus in the input, as an option click does.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => search(value)}
+            >
+              <SearchOutlined className="rp-omni-all__icon" />
+              <span className="rp-omni-all__text">{t('home.searchAll', { q: value.trim() })}</span>
+              {/* A phone's keyboard has no Enter key to name. */}
+              {!mobile && <span className="rp-omni-all__hint">{t('home.searchAllHint')}</span>}
             </div>
           )}
         </>
@@ -277,8 +253,7 @@ export default function Omnibox({
       onSelect={(_v, opt) => openStock((opt as { sym: string }).sym)}
       // Don't auto-select the first option on Enter — Enter should run a full search.
       defaultActiveFirstOption={false}
-      // A short list that grows only by "show more", with rows of two heights on phones: render it
-      // whole rather than virtualised.
+      // Ten rows, of two heights on phones: render them whole rather than virtualised.
       virtual={false}
       style={{ width: '100%' }}
       // A fixed popup overflows a phone and pushes the names off-screen; match the input width on
