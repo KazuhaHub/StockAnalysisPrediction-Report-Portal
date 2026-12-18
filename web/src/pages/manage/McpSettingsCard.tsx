@@ -13,15 +13,16 @@ import { useLoadFailure } from '../../lib/useOnReconnect'
 import SettingsField from './SettingsField'
 import SettingsSaveBar from './SettingsSaveBar'
 
-// The portal-wide MCP switch and the address clients connect to (ADR 0050, "Administration"). The switch is
-// off by default. Turning it off stops every assistant at once, so that save asks first; turning it on does
-// not.
+// The portal-wide switches and the address clients connect to (ADR 0050, "Administration"; ADR 0054, "Separate
+// switches"). MCP and the REST API are separate products, each with a switch that is off by default. Turning one
+// off stops every account token on that surface at once, so that save asks first; turning one on does not.
 export default function McpSettingsCard() {
   const { t } = useTranslation()
   const { message, modal } = App.useApp()
   const { catchLoad, retryKey } = useLoadFailure({ guardDrafts: true })
   const [saved, setSaved] = useState<McpSettings | null>(null)
   const [enabled, setEnabled] = useState(false)
+  const [apiEnabled, setApiEnabled] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -29,7 +30,7 @@ export default function McpSettingsCard() {
   const load = (opts?: LoadOpts) => {
     setError('')
     return api.get<McpSettings>('/api/admin/mcp/settings')
-      .then((r) => { setSaved(r); setEnabled(r.enabled) })
+      .then((r) => { setSaved(r); setEnabled(r.enabled); setApiEnabled(r.api_enabled === true) })
       .then(...settleOnAnswer(() => setLoading(false), opts))
       .catch(catchLoad(setError, opts))
   }
@@ -38,9 +39,14 @@ export default function McpSettingsCard() {
   const put = async () => {
     setSaving(true)
     try {
-      const r = await api.put<McpSettings>('/api/admin/mcp/settings', { enabled })
+      // Only a switch that changed is sent, so saving one never rewrites the other.
+      const body: { enabled?: boolean; api_enabled?: boolean } = {}
+      if (enabled !== saved?.enabled) body.enabled = enabled
+      if (apiEnabled !== (saved?.api_enabled === true)) body.api_enabled = apiEnabled
+      const r = await api.put<McpSettings>('/api/admin/mcp/settings', body)
       setSaved(r)
       setEnabled(r.enabled)
+      setApiEnabled(r.api_enabled === true)
       message.success(t('common.saved'))
     } catch (e) {
       notifyError(mcpErrText(e, t))
@@ -49,11 +55,16 @@ export default function McpSettingsCard() {
     }
   }
   const save = () => {
-    if (saved?.enabled && !enabled) {
+    // What this save turns off, each with its own consequence.
+    const mcpOff = saved?.enabled === true && !enabled
+    const apiOff = saved?.api_enabled === true && !apiEnabled
+    if (mcpOff || apiOff) {
+      const both = mcpOff && apiOff
+      const key = both ? 'bothOff' : mcpOff ? 'off' : 'apiOff'
       confirmAction(modal, {
-        title: t('mcp.page.offConfirm'),
-        description: t('mcp.page.offConsequence'),
-        okText: t('mcp.page.offAction'),
+        title: t(`mcp.page.${key}Confirm`),
+        description: t(`mcp.page.${key}Consequence`),
+        okText: t(`mcp.page.${key}Action`),
         onOk: put,
       }, t)
       return
@@ -79,6 +90,9 @@ export default function McpSettingsCard() {
           <SettingsField label={t('mcp.page.enabled')} hint={t('mcp.page.enabledHint')}>
             <Switch checked={enabled} onChange={setEnabled} />
           </SettingsField>
+          <SettingsField label={t('mcp.page.apiEnabled')} hint={t('mcp.page.apiEnabledHint')}>
+            <Switch checked={apiEnabled} onChange={setApiEnabled} />
+          </SettingsField>
           <SettingsField label={t('mcp.page.endpoint')} hint={`${t('mcp.page.endpointHint')} ${t(fromPublicUrl ? 'mcp.page.endpointFromPublicUrl' : 'mcp.page.endpointFromOrigin')} ${t('mcp.page.urlHint')}`}>
             <Input
               readOnly
@@ -89,7 +103,7 @@ export default function McpSettingsCard() {
             />
           </SettingsField>
         </Space>
-        <SettingsSaveBar dirty={!!saved && enabled !== saved.enabled} saving={saving} onSave={save} onDiscard={() => setEnabled(saved?.enabled ?? false)} />
+        <SettingsSaveBar dirty={!!saved && (enabled !== saved.enabled || apiEnabled !== (saved.api_enabled === true))} saving={saving} onSave={save} onDiscard={() => { setEnabled(saved?.enabled ?? false); setApiEnabled(saved?.api_enabled === true) }} />
       </LoadGate>
     </Card>
   )

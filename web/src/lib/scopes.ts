@@ -1,3 +1,4 @@
+import type { McpSurface } from '../api/mcp'
 import type { Translate } from './translate'
 
 // The permission vocabulary of ADR 0054, as the browser sees it: GET /api/scopes describes the registry, a
@@ -29,7 +30,17 @@ export interface ScopesInfo {
     grantable: string[]
     /** What a credential that names no grant holds at each token level: the backend's own default, never a copy of it here. */
     defaults?: { read: string[]; account: string[] }
+    /** The same for the REST API, which has its own switch and unit level; the fields above describe MCP. */
+    api?: SurfaceScopes
   }
+}
+
+/** One surface as the account sees it: its unit's level and what a token for it may hold. */
+export interface SurfaceScopes {
+  level: 'off' | 'read' | 'account'
+  enabled: boolean
+  grantable: string[]
+  defaults?: { read: string[]; account: string[] }
 }
 
 /** One resource's chosen level; a resource that is absent holds none. */
@@ -178,4 +189,27 @@ export function scopeSentence(t: Translate, scope: string): string {
  * What a new personal token or an approval holds at a level until the grid is changed: the backend's own
  * default (GET /api/scopes). A server that sends none leaves the grid empty rather than guessing one.
  */
-export const defaultScopesFor = (info: ScopesInfo, level: 'read' | 'account'): string[] => info.account.defaults?.[level] ?? []
+export const defaultScopesFor = (info: ScopesInfo, level: 'read' | 'account', surfaces: readonly McpSurface[] = ['mcp']): string[] =>
+  accountFor(info, surfaces).defaults[level]
+
+/** One surface's side of GET /api/scopes. A server that sends no API side leaves the API nothing to grant. */
+const surfaceOf = (info: ScopesInfo, surface: McpSurface): SurfaceScopes =>
+  surface === 'api' ? (info.account.api ?? { level: 'off', enabled: false, grantable: [] }) : info.account
+
+const both = (a: string[], b: string[]): string[] => a.filter((x) => b.includes(x))
+
+/**
+ * What a token made for these surfaces may hold: only what every one of them allows, since the token is
+ * used on each. A token for no surface holds nothing.
+ */
+export function accountFor(info: ScopesInfo, surfaces: readonly McpSurface[]): { grantable: string[]; defaults: { read: string[]; account: string[] } } {
+  const each = surfaces.map((s) => surfaceOf(info, s))
+  if (each.length === 0) return { grantable: [], defaults: { read: [], account: [] } }
+  return each.slice(1).reduce(
+    (acc, cur) => ({
+      grantable: both(acc.grantable, cur.grantable),
+      defaults: { read: both(acc.defaults.read, cur.defaults?.read ?? []), account: both(acc.defaults.account, cur.defaults?.account ?? []) },
+    }),
+    { grantable: each[0].grantable, defaults: { read: each[0].defaults?.read ?? [], account: each[0].defaults?.account ?? [] } },
+  )
+}

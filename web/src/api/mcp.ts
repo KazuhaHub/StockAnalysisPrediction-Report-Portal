@@ -1,7 +1,7 @@
 // The MCP management API (ADR 0050): an account's own tokens, the administrator's view of them, the
 // per-unit policy and the portal-wide switch. Backend: internal/app/mcp_api.go.
 
-/** A place a personal token can be used: the MCP server or the REST API. */
+/** A place a personal token can be used: the MCP server or the REST API. They are separate products with separate switches. */
 export type McpSurface = 'mcp' | 'api'
 export type McpLevel = 'off' | 'read' | 'account'
 /** The level a token is created with: a token is never "off". */
@@ -30,6 +30,10 @@ export interface McpToken {
   /** The first characters of the value, enough to recognise it in a list. */
   prefix: string
   level: McpTokenLevel
+  /** Where it may be used. A token from before the field reads as MCP only; a connected app is always MCP only. */
+  surfaces?: McpSurface[]
+  /** The level it acts at now on each surface it carries (the lower of its own and its unit's for that surface). */
+  effective_levels?: Partial<Record<McpSurface, McpLevel>>
   /** The grant it was given (ADR 0054), canonical resource:level; null when it names none and holds whatever its account may. */
   scopes?: string[] | null
   /** What it may do right now: its grant narrowed by its unit's level and its account's role. Only on an account's own list. */
@@ -55,7 +59,10 @@ export interface McpToken {
 
 /** What the holder's unit grants right now. `ou` is the unit the account sits in. */
 export interface McpHolderPolicy {
+  /** The unit's level for account tokens on the MCP endpoint. */
   access: McpLevel
+  /** The unit's level for account tokens on the REST API. A server that does not send it reads as off. */
+  api_access?: McpLevel
   /** The longest token lifetime in days; 0 means no limit (tokens may never expire). */
   max_days: number
   /** The sign-in methods the unit allows. */
@@ -65,7 +72,10 @@ export interface McpHolderPolicy {
 
 /** GET /api/me/mcp/tokens, and the same shape for an administrator reading one account. */
 export interface McpTokenList {
+  /** The portal's MCP switch. */
   enabled: boolean
+  /** The portal's API switch. */
+  api_enabled?: boolean
   /** The portal's trusted public URL, '' when none is set. */
   public_url: string
   policy: McpHolderPolicy
@@ -80,8 +90,8 @@ export interface McpTokenCreate {
   days?: number
   /** A permanent token; only a unit with no lifetime limit allows it. */
   never?: boolean
-  /** The surfaces the token may be used on. Not sent yet: the server learns this field in a later change. */
-  surfaces?: McpSurface[]
+  /** The surfaces the token may be used on; at least one. */
+  surfaces: McpSurface[]
   /** The grant, canonical resource:level; left out, the token holds whatever its account, role and unit allow. */
   scopes?: string[]
 }
@@ -112,6 +122,7 @@ export interface McpPolicyEntry {
   parent_id: number
   is_default: boolean
   access: McpPolicyResult<McpLevel>
+  api_access: McpPolicyResult<McpLevel>
   token_max_days: McpPolicyResult<number>
   auth_methods: McpPolicyResult<McpAuthMethods>
   live_tokens: number
@@ -125,6 +136,7 @@ export interface McpPolicyList {
 /** Tri-state body of PUT /api/admin/mcp/policy/{ou}: absent = unchanged, null = inherit. */
 export interface McpPolicyPatch {
   access?: McpLevel | null
+  api_access?: McpLevel | null
   token_max_days?: number | null
   auth_methods?: McpAuthMethodsChoice | null
 }
@@ -135,7 +147,10 @@ export interface McpPolicySaved {
 }
 
 export interface McpSettings {
+  /** The MCP switch. */
   enabled: boolean
+  /** The API switch (account tokens on /api/v1). */
+  api_enabled: boolean
   path: string
   /** The portal's trusted public URL, '' when none is set. */
   public_url: string
@@ -144,6 +159,10 @@ export interface McpSettings {
   /** The issuer is plain http on a host that is not this computer: the Public URL setting is missing. */
   issuer_insecure?: boolean
 }
+
+export const MCP_SURFACES: McpSurface[] = ['mcp', 'api']
+/** Where a token works: a token that names nothing is MCP only, as every token from before the field was. */
+export const tokenSurfaces = (token: Pick<McpToken, 'surfaces'>): McpSurface[] => (token.surfaces && token.surfaces.length > 0 ? token.surfaces : ['mcp'])
 
 export const MCP_LEVELS: McpLevel[] = ['off', 'read', 'account']
 export const MCP_RANK: Record<McpLevel, number> = { off: 0, read: 1, account: 2 }

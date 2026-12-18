@@ -9,7 +9,7 @@ import StatusTag from './StatusTag'
 import { useTableView } from './TableView'
 import { auditTime } from '../lib/auditTime'
 import { mcpStatusTone } from '../lib/mcp'
-import type { McpToken } from '../api/mcp'
+import { tokenSurfaces, type McpToken } from '../api/mcp'
 import { gridEntries, gridFromScopes, scopeRank, scopeTagText } from '../lib/scopes'
 
 /**
@@ -70,6 +70,17 @@ export default function McpTokenTable({
       },
       { key: 'ou', title: t('mcp.col.ou'), dataIndex: 'ou_name', render: (name?: string) => name || '—' },
     ] : []),
+    {
+      // Where the token works: an account token is made for MCP, the API or both, and an app's is always MCP.
+      key: 'surfaces',
+      title: t('mcp.col.surfaces'),
+      dataIndex: 'surfaces',
+      render: (_: unknown, token) => (
+        <Space size={[4, 4]} wrap>
+          {tokenSurfaces(token).map((surface) => <Tag key={surface} className="rp-surface-tag" style={{ marginInlineEnd: 0 }}>{t(`mcp.surface.${surface}`)}</Tag>)}
+        </Space>
+      ),
+    },
     {
       key: 'level',
       title: t('mcp.col.level'),

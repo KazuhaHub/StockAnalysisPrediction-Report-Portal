@@ -16,7 +16,8 @@ vi.mock('../api/client', () => ({ api: apiMock, ApiError: class extends Error {}
 vi.mock('../auth', () => ({ useAuth: () => authMock }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string, o?: Record<string, unknown>) => (o ? `${k}:${JSON.stringify(o)}` : k) }) }))
 
-const list = { enabled: true, public_url: 'https://portal.example.com', policy: { access: 'read', max_days: 90, ou: 1, auth_methods: 'both' }, tokens: [] }
+// The API's own switch and level decide this page; MCP's are left off here to show they do not.
+const list = { enabled: false, api_enabled: true, public_url: 'https://portal.example.com', policy: { access: 'off', api_access: 'read', max_days: 90, ou: 1, auth_methods: 'both' }, tokens: [] }
 const mount = () => render(<MemoryRouter initialEntries={['/api-access']}><ConfigProvider theme={{ token: { motion: false } }}><App><Routes><Route path="/api-access" element={<RequireApi><ApiAccessPage /></RequireApi>} /><Route path="/" element={<div>home</div>} /></Routes></App></ConfigProvider></MemoryRouter>)
 const codeBlocks = () => {
   document.querySelectorAll('.rp-code-collapse .ant-collapse-header').forEach((h) => fireEvent.click(h))
@@ -56,26 +57,49 @@ describe('ApiAccessPage', () => {
     expect(screen.getByRole('button', { name: /apiAccess\.createToken$/ })).toBeTruthy()
   })
 
-  it('does not send surfaces yet', async () => {
-    apiMock.stepUp.mockReset().mockResolvedValue({ ok: true, token: 'rpm_x', item: {} })
-    mount()
+  const submitToken = async (open: () => void = () => {}) => {
+    apiMock.stepUp.mockReset().mockResolvedValue({ ok: true, token: 'rpm_x', item: { surfaces: ['api'] } })
     fireEvent.click(await screen.findByRole('button', { name: /mcp\.me\.create$/ }))
     fireEvent.change(await screen.findByPlaceholderText('mcp.me.namePlaceholder'), { target: { value: 'laptop' } })
+    open()
     fireEvent.click(screen.getByRole('button', { name: 'mcp.me.createAction' }))
     await waitFor(() => { if (!document.querySelector('input[type="password"]')) throw new Error('no proof field') })
     fireEvent.change(document.querySelector('input[type="password"]')!, { target: { value: 'pw' } })
     fireEvent.click(screen.getByRole('button', { name: 'account.confirmOk' }))
     await waitFor(() => expect(apiMock.stepUp).toHaveBeenCalled())
-    expect(apiMock.stepUp.mock.calls[0][3]).not.toHaveProperty('surfaces')
+    return apiMock.stepUp.mock.calls[0][3]
+  }
+
+  it('creates a token for the API surface, and nothing about assistants in its dialog', async () => {
+    mount()
+    expect(await submitToken()).toMatchObject({ surfaces: ['api'] })
+    await screen.findByLabelText('mcp.me.tokenValue')
+    expect(screen.queryByText('mcp.me.pickClient')).toBeNull()
+  })
+
+  it('offers MCP as a second box, unavailable while MCP is off for the account', async () => {
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: /mcp\.me\.create$/ }))
+    const api = (await screen.findByRole('checkbox', { name: 'mcp.surface.api' })) as HTMLInputElement
+    const mcp = screen.getByRole('checkbox', { name: /mcp\.surface\.mcp/ }) as HTMLInputElement
+    expect(api.checked).toBe(true)
+    expect(mcp.checked).toBe(false)
+    expect(mcp.disabled).toBe(true)
+  })
+
+  it('titles the panel for the API, not for both products', async () => {
+    mount()
+    expect(await screen.findByText('apiAccess.tokens.title')).toBeTruthy()
+    expect(screen.queryByText('mcp.me.title')).toBeNull()
   })
 
   it('says why when the portal or the unit has API access off, with no create shortcut', async () => {
-    apiMock.get.mockReset().mockResolvedValue({ ...list, enabled: false })
+    apiMock.get.mockReset().mockResolvedValue({ ...list, api_enabled: false })
     mount()
     expect(await screen.findByText('apiAccess.offPortal')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /apiAccess\.createToken$/ })).toBeNull()
     cleanup()
-    apiMock.get.mockReset().mockResolvedValue({ ...list, policy: { ...list.policy, access: 'off' } })
+    apiMock.get.mockReset().mockResolvedValue({ ...list, policy: { ...list.policy, api_access: 'off' } })
     mount()
     expect(await screen.findByText('apiAccess.offOU')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /apiAccess\.createToken$/ })).toBeNull()
@@ -89,7 +113,7 @@ describe('ApiAccessPage', () => {
 })
 
 describe('API access copy', () => {
-  const keys = ['navTitle', 'intro', 'title', 'baseUrl', 'auth', 'nowExample', 'searchExample', 'openapi', 'permissions', 'createToken', 'offPortal', 'offOU'].map((k) => `apiAccess.${k}`)
+  const keys = ['navTitle', 'intro', 'title', 'baseUrl', 'auth', 'nowExample', 'searchExample', 'openapi', 'permissions', 'createToken', 'offPortal', 'offOU', 'tokens.title', 'tokens.hint', 'tokens.createTitle'].map((k) => `apiAccess.${k}`)
   for (const [name, loc] of [['zh-CN', zhCN], ['zh-TW', zhTW], ['en-US', enUS]] as const) {
     it(`${name} has every key and leaves the connect title alone`, () => {
       const l = loc as Record<string, string>

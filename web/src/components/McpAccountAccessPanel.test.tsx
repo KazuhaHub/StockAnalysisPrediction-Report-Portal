@@ -95,6 +95,19 @@ describe('McpAccountAccessPanel', () => {
     expect((screen.getByRole('button', { name: 'mcp.user.revokeAll' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('shows the MCP and API levels apart, and says when the API switch is off', async () => {
+    own.api_enabled = false
+    own.policy = { access: 'read', api_access: 'account', max_days: 90, ou: 8 }
+    mount()
+    expect(await screen.findByText('mcp.user.mcpLevel')).toBeTruthy()
+    expect(screen.getByText('mcp.user.apiLevel')).toBeTruthy()
+    const row = (label: string) => screen.getByText(label).closest('tr, .ant-descriptions-row, .ant-descriptions-item')?.textContent ?? ''
+    expect(row('mcp.user.mcpLevel')).toContain('mcp.level.read')
+    expect(row('mcp.user.apiLevel')).toContain('mcp.level.account')
+    expect(screen.getByText('mcp.user.apiPortalOff')).toBeTruthy()
+    expect(screen.queryByText('mcp.user.portalOff')).toBeNull()
+  })
+
   it('says when the whole portal has MCP off, and still lists the tokens', async () => {
     own.enabled = false
     mount()

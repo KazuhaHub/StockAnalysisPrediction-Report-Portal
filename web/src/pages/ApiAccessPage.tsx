@@ -20,8 +20,9 @@ export default function ApiAccessPage() {
   const { data, error, loading, reload } = source
   const tokens = useRef<HTMLDivElement>(null)
   const base = apiBaseUrl()
-  const portalOff = data ? !data.enabled : false
-  const unitOff = data ? mcpRank(data.policy.access) === 0 : false
+  // The API has its own switch and its own unit level; MCP's do not decide anything here.
+  const portalOff = data ? data.api_enabled !== true : false
+  const unitOff = data ? mcpRank(data.policy.api_access ?? 'off') === 0 : false
   const tokensAllowed = methodAllows(data?.policy.auth_methods, 'token')
   const canCreate = !!data && !portalOff && !unitOff && tokensAllowed
   return (
@@ -34,8 +35,6 @@ export default function ApiAccessPage() {
         <div className="rp-connect-add">
           <section className="rp-connect-guide" aria-labelledby="rp-api-guide">
             <Typography.Title level={5} id="rp-api-guide" style={{ margin: 0 }}>{t('apiAccess.title')}</Typography.Title>
-            {portalOff && <Alert type="warning" showIcon title={t('apiAccess.offPortal')} />}
-            {!portalOff && unitOff && <Alert type="warning" showIcon title={t('apiAccess.offOU')} />}
             {!portalOff && !unitOff && !tokensAllowed && <Alert type="info" showIcon title={t('mcp.me.tokenOff')} />}
             <CopyField label={t('apiAccess.baseUrl')} value={base} size="middle" />
             <CodeSnippet label={t('apiAccess.auth')} text={API_AUTH_HEADER} />
@@ -54,7 +53,7 @@ export default function ApiAccessPage() {
             </div>
           </section>
           <div ref={tokens}>
-            <McpTokensPanel source={source} surfaces={['api']} />
+            <McpTokensPanel source={source} surface="api" />
           </div>
         </div>
       </LoadGate>
