@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { api } from '../api/client'
-import { registerPreferenceApplier, savePreference } from './accountPrefs'
+import { preferencesSettling, registerPreferenceApplier, savePreference, subscribePreferencesSettling } from './accountPrefs'
 import { parseHomeView, type HomeView } from './homeView'
 
 // Saved home views (ADR 0055 section 4). The reader's own views follow the account (the preferences
@@ -132,6 +132,9 @@ registerPreferenceApplier(
 )
 
 export const getMyViews = () => mine
+// Whether the account's views have arrived: the opening view depends on the reader's default, which a
+// read under way (at sign-in, or the one registering above starts when this module loads late) may change.
+export const myViewsSettled = () => !preferencesSettling()
 
 /** Saves the reader's views to this browser and the account; false (and nothing saved) past the account's limit. */
 export function saveMyViews(views: SavedView[]): boolean {
@@ -164,6 +167,11 @@ const subscribe = (l: () => void) => {
 
 export function useMyViews(): MyViews {
   return useSyncExternalStore(subscribe, () => mine)
+}
+
+/** False while the account's views and default may still change (see myViewsSettled). */
+export function useMyViewsSettled(): boolean {
+  return useSyncExternalStore(subscribePreferencesSettling, myViewsSettled)
 }
 
 /** Which view a plain home address opens: the reader's default, else the site's, else the built-in one. */

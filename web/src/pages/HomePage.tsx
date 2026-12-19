@@ -58,7 +58,7 @@ import {
 } from '../lib/homeView'
 import { quoteKey, sortGroupsLive } from '../lib/homeSort'
 import { condIsLive, filterGroupsLive } from '../lib/homeConds'
-import { BUILTIN_VIEW_ID, SharedViewsConflict, newViewId, openingViewId, readSharedViews, saveMyViews, setMyDefault, useMyViews, useSharedViews, type SavedView, type SharedViews } from '../lib/homeViews'
+import { BUILTIN_VIEW_ID, SharedViewsConflict, newViewId, openingViewId, readSharedViews, saveMyViews, setMyDefault, useMyViews, useMyViewsSettled, useSharedViews, type SavedView, type SharedViews } from '../lib/homeViews'
 import { useIsAdmin } from '../auth'
 import type { PreparedCards } from '../lib/cardFields'
 
@@ -115,9 +115,11 @@ export default function HomePage() {
   const my = useMyViews()
   const { shared: sharedOrNull, save: saveShared } = useSharedViews()
   const shared: SharedViews = sharedOrNull ?? readSharedViews(null)
-  // Which view opens depends on the site's views: until they are known the page neither asks for
-  // the feed nor writes a view, so its first answer is already the right view's.
-  const viewsReady = sharedOrNull !== null
+  // Which view opens depends on the site's views and the reader's own default: until both are known
+  // the page neither asks for the feed nor writes a view, so its first answer is already the right view's.
+  // The tabs and the bar are drawn meanwhile and may move to the reader's default when it arrives.
+  const mySettled = useMyViewsSettled()
+  const viewsReady = sharedOrNull !== null && mySettled
   const tabs: ViewTab[] = useMemo(
     () => [
       { id: BUILTIN_VIEW_ID, name: t('homeView.views.all'), view: DEFAULT_VIEW, scope: 'shared' as const },

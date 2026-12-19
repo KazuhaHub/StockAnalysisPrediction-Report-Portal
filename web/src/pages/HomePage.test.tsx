@@ -8,6 +8,7 @@ import { ReaderMarketColorsContext } from '../lib/useMarketTone'
 import type { Group, HomeResp } from '../api/types'
 import { DEFAULT_VIEW } from '../lib/homeView'
 import { resetMyViews, saveMyViews, setMyDefault } from '../lib/homeViews'
+import { syncAccountPreferences } from '../lib/accountPrefs'
 import { App as AntApp } from 'antd'
 
 // The browse feed's version filter (ADR 0024) is how the reports people wrote by hand become a set
@@ -24,7 +25,7 @@ import { App as AntApp } from 'antd'
 
 type Deferred = { url: string; resolve: (v: unknown) => void; reject: (e: unknown) => void }
 
-const state: { resp: Partial<HomeResp>; urls: string[]; quotes: Deferred[]; directory: unknown; directorySignals: AbortSignal[]; homeGate: Promise<void> | null; views: unknown } = { views: null, resp: {}, urls: [], quotes: [], directory: { items: [], nextCursor: '' }, directorySignals: [], homeGate: null }
+const state: { resp: Partial<HomeResp>; urls: string[]; quotes: Deferred[]; directory: unknown; directorySignals: AbortSignal[]; homeGate: Promise<void> | null; views: unknown; prefs: Promise<unknown> | null } = { prefs: null, views: null, resp: {}, urls: [], quotes: [], directory: { items: [], nextCursor: '' }, directorySignals: [], homeGate: null }
 const access = vi.hoisted(() => ({ isOpen: (_key: string): boolean => true }))
 
 vi.mock('../api/client', () => ({
@@ -44,6 +45,7 @@ vi.mock('../api/client', () => ({
         return state.directory instanceof Error ? Promise.reject(state.directory) : Promise.resolve(state.directory)
       }
       if (u === '/api/home/views') return Promise.resolve(state.views)
+      if (u === '/api/me/preferences') return state.prefs ?? Promise.resolve({ preferences: {} })
       if (u.startsWith('/api/home') && state.homeGate) return state.homeGate.then(() => ({ ...state.resp }))
       // A COPY, not the object itself: the server answers a poll with an equal-but-new body, and
       // setState bails out of re-rendering when the next value is Object.is-equal to the current
@@ -287,6 +289,29 @@ describe('home views (ADR 0055)', () => {
     renderHome('/?rtype=X')
     await waitFor(() => expect(homeUrls()[0]).toContain('rtype=X'))
     expect(homeUrls()[0]).not.toContain('fav=1')
+  })
+
+  // Views saved on another device arrive with the account's preferences: the page waits for them, so its
+  // first request is already the reader's default view rather than the site's.
+  it('asks for the feed only once the account\'s own views are known', async () => {
+    let answer!: (v: unknown) => void
+    state.prefs = new Promise((r) => (answer = r))
+    state.resp = { ...base, groups: [group('a', '600001')], totalRuns: 1 }
+    const reading = syncAccountPreferences('admin')
+    try {
+      renderHome()
+      await waitFor(() => expect(state.urls).toContain('/api/home/views'))
+      await act(() => new Promise((r) => setTimeout(r, 20)))
+      expect(homeUrls()).toEqual([])
+      const mine = [{ id: 'mine1', name: 'Mine', view: { ...DEFAULT_VIEW, filters: { ...DEFAULT_VIEW.filters, fav: true } } }]
+      answer({ preferences: { 'home.views': JSON.stringify(mine), 'home.view_default': 'mine1' } })
+      await act(() => reading)
+      await waitFor(() => expect(homeUrls().length).toBeGreaterThan(0))
+      expect(homeUrls()[0]).toContain('fav=1')
+    } finally {
+      state.prefs = null
+      await syncAccountPreferences('')
+    }
   })
 
   it('asks for the feed only once the site views are known, so the first answer is the default view', async () => {

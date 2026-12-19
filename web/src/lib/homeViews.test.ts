@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const saved: [string, string | null][] = []
 vi.mock('./accountPrefs', () => ({
   registerPreferenceApplier: () => () => {},
+  preferencesSettling: () => false,
+  subscribePreferencesSettling: () => () => {},
   savePreference: (k: string, v: string | null) => saved.push([k, v]),
 }))
 

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn() }))
 vi.mock('../api/client', () => ({ api: apiMock }))
 
-import { registerPreferenceApplier, savePreference, syncAccountPreferences } from './accountPrefs'
+import { preferencesSettling, registerPreferenceApplier, subscribePreferencesSettling, savePreference, syncAccountPreferences } from './accountPrefs'
 
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
@@ -119,11 +119,135 @@ describe('account preferences', () => {
   // browser must not inherit it when their account holds none.
   it('forgets a personal key the account does not hold, and on sign-out', async () => {
     const forgot: string[] = []
+    await syncAccountPreferences('')
     unregister.push(registerPreferenceApplier('home.views', () => {}, () => forgot.push('home.views')))
+    // Nobody is signed in, so registering already drops it.
+    expect(forgot).toEqual(['home.views'])
     apiMock.get.mockResolvedValue({ preferences: { theme: 'dark' } })
     await syncAccountPreferences('bob')
-    expect(forgot).toEqual(['home.views'])
-    await syncAccountPreferences('')
     expect(forgot).toEqual(['home.views', 'home.views'])
+    await syncAccountPreferences('')
+    expect(forgot).toEqual(['home.views', 'home.views', 'home.views'])
+  })
+  // A module loaded after the read (a lazily loaded page) still gets the account's values: the read
+  // answered before its applier existed.
+  it('hands the account\'s values to an applier registered after the read', async () => {
+    apiMock.get.mockResolvedValue({ preferences: { 'home.views': '[1]' } })
+    await syncAccountPreferences('alice')
+    // Another tab saved newer views since: the late applier reads the account again, not the old answer.
+    apiMock.get.mockResolvedValue({ preferences: { 'home.views': '[2]' } })
+    const got: string[] = []
+    const forgot: string[] = []
+    unregister.push(registerPreferenceApplier('home.views', (v) => got.push(v)))
+    unregister.push(registerPreferenceApplier('home.view_default', () => got.push('x'), () => forgot.push('default')))
+    await flush()
+    expect(got).toEqual(['[2]'])
+    // The account holds no default: the browser's copy is dropped, as the read would have done.
+    expect(forgot).toEqual(['default'])
+    // One read for both keys, and nothing sent back.
+    expect(apiMock.get).toHaveBeenCalledTimes(2)
+    expect(apiMock.patch).not.toHaveBeenCalled()
+  })
+
+  it('does not replay over a change made in this tab, nor before the read answers', async () => {
+    let answer!: (v: unknown) => void
+    apiMock.get.mockReturnValue(new Promise((r) => (answer = r)))
+    const reading = syncAccountPreferences('alice')
+    const got: string[] = []
+    unregister.push(registerPreferenceApplier('home.views', (v) => got.push(v)))
+    expect(got).toEqual([]) // nothing known yet; the read itself applies it
+    answer({ preferences: { 'home.views': '[1]', 'home.view_default': 'a' } })
+    await reading
+    expect(got).toEqual(['[1]'])
+    savePreference('home.view_default', 'b')
+    const late: string[] = []
+    unregister.push(registerPreferenceApplier('home.view_default', (v) => late.push(v)))
+    await flush()
+    expect(late).toEqual([])
+  })
+
+  it('makes a late personal key forget the browser\'s copy after sign-out', async () => {
+    apiMock.get.mockResolvedValue({ preferences: { 'home.views': '[1]' } })
+    await syncAccountPreferences('alice')
+    await syncAccountPreferences('')
+    const got: string[] = []
+    const forgot: string[] = []
+    unregister.push(registerPreferenceApplier('home.views', (v) => got.push(v), () => forgot.push('views')))
+    expect(got).toEqual([])
+    expect(forgot).toEqual(['views'])
+  })
+
+  it('never hands a late answer to the next reader', async () => {
+    apiMock.get.mockResolvedValue({ preferences: {} })
+    await syncAccountPreferences('alice')
+    let answer!: (v: unknown) => void
+    apiMock.get.mockReturnValueOnce(new Promise((r) => (answer = r)))
+    const got: string[] = []
+    unregister.push(registerPreferenceApplier('home.views', (v) => got.push(v)))
+    apiMock.get.mockResolvedValue({ preferences: {} })
+    await syncAccountPreferences('bob')
+    answer({ preferences: { 'home.views': '["alice"]' } })
+    await flush()
+    expect(got).toEqual([])
+  })
+
+  it('leaves the browser copy when the late read fails, and reads again for the next page', async () => {
+    apiMock.get.mockResolvedValue({ preferences: {} })
+    await syncAccountPreferences('alice')
+    apiMock.get.mockRejectedValueOnce(new Error('down'))
+    const got: string[] = []
+    const forgot: string[] = []
+    unregister.push(registerPreferenceApplier('home.views', (v) => got.push(v), () => forgot.push('x')))
+    await flush()
+    expect([got, forgot]).toEqual([[], []])
+    apiMock.get.mockResolvedValue({ preferences: { 'home.view_default': 'a' } })
+    unregister.push(registerPreferenceApplier('home.view_default', (v) => got.push(v)))
+    await flush()
+    expect(got).toEqual(['a'])
+  })
+
+  // StrictMode registers, unregisters and registers again: one read, applied by the live applier only.
+  it('applies a late answer only to the applier still registered', async () => {
+    apiMock.get.mockResolvedValue({ preferences: {} })
+    await syncAccountPreferences('alice')
+    apiMock.get.mockClear().mockResolvedValue({ preferences: { 'home.views': '[1]' } })
+    const first: string[] = []
+    const second: string[] = []
+    registerPreferenceApplier('home.views', (v) => first.push(v))()
+    unregister.push(registerPreferenceApplier('home.views', (v) => second.push(v)))
+    const gone: string[] = []
+    registerPreferenceApplier('home.view_default', (v) => gone.push(v))()
+    await flush()
+    expect([first, second, gone]).toEqual([[], ['[1]'], []])
+    expect(apiMock.get).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports when the account\'s values are still on their way', async () => {
+    let answer!: (v: unknown) => void
+    apiMock.get.mockReturnValue(new Promise((r) => (answer = r)))
+    const seen: boolean[] = []
+    const off = subscribePreferencesSettling(() => seen.push(preferencesSettling()))
+    const reading = syncAccountPreferences('alice')
+    expect(preferencesSettling()).toBe(true)
+    answer({ preferences: {} })
+    await reading
+    await flush()
+    off()
+    expect(preferencesSettling()).toBe(false)
+    expect(seen).toEqual([true, false])
+  })
+
+  // A read that never answers must not hold a page back for good: after a while it stops counting.
+  it('stops waiting for a read that does not answer', async () => {
+    vi.useFakeTimers()
+    try {
+      apiMock.get.mockReturnValue(new Promise(() => {}))
+      void syncAccountPreferences('alice')
+      expect(preferencesSettling()).toBe(true)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(preferencesSettling()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
