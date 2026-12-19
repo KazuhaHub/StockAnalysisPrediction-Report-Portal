@@ -172,14 +172,18 @@ The site default cannot be deleted; another view must be made the default first.
 
 **Which view opens.** The reader's default if they set one and it still exists, else the site
 default, else the built-in one (cards, no filters, newest first). The built-in view is always first
-in the tabs, with the id `all`; it is never stored, cannot be overwritten, and "save as" is the
+in the view list, with the id `all`; it is never stored, cannot be overwritten, and "save as" is the
 only way to keep a change to it.
 
-**The view tabs.** The shared views, then "my views", as tabs above the filter bar. The active tab's
-menu offers rename, copy, set as my default and delete for the reader's own views; for an
-administrator also set as the site default, share or stop sharing, and the live range's days. A
-modified view shows a bar with revert, save as new view and save; save is disabled, with the reason,
-on the built-in view and for a reader on a shared view.
+**The view picker.** The saved views are one dropdown, the first control of the home toolbar (the
+pattern of Linear, Notion and GitHub Projects), not a strip of tabs. The button names the view on
+screen and shows a dot once it differs from the saved one. Its menu groups the shared views and
+"my views", with the site default and the reader's default tagged there only, never on the bar;
+then save, save as new view and revert; then rename, copy, set as my default and delete for the
+open view, and for an administrator set as the site default, share or stop sharing, and the live
+range's days. While the view is modified, revert and save also sit beside the button; where save is
+not allowed (the built-in view, a reader on a shared view) the inline button is "save as new view"
+instead, and save in the menu is disabled with the reason. On a phone the button stands alone.
 
 No database schema change in any step: personal views are account preferences (ADR 0053) and shared
 views a site setting.
@@ -224,11 +228,14 @@ All on the existing cookie-session SPA API.
   read in two queries, as for a page (ADR 0052 section 8); at the size the portal runs at this is a
   few milliseconds, and the feed already reads every matching report to group them.
 - The old "advanced search" popover is replaced by the filter bar. Its keyword field is the search
-  box, which it always duplicated. The bar keeps one short primary row (report type, date, sort,
-  display mode) and a "more filters" button counting the hidden filters in use; category, edition,
-  only favourites, the field conditions and the item picker are one panel that unfolds under the
-  row, and the same panel is part of the bottom drawer on a phone (frontend guidelines, "Filter
-  bars stay one short row").
+  box, which it always duplicated. The bar is one toolbar row that never wraps: on the left the view
+  picker, report type, a date button (the chosen preset or range; the range picker and its presets
+  open in a popover) and a filter button counting the filters in use behind it; on the right the
+  count, one sort dropdown holding column and direction, and the display mode as icons. When the
+  row does not fit, the report type, then the date, then the sort move into the filter panel; the
+  view, the filter button and the mode always stay. Category, edition, only favourites, the field
+  conditions and the item picker are that one panel, which unfolds under the row and is part of
+  the bottom drawer on a phone (frontend guidelines, "Filter bars stay one short row").
 - The Reports / Favorites tabs above the home list are removed: "only favourites" is the one way to
   see the favourites, as a filter of the feed, and its button carries the favourites count. The old
   address `/?view=favorites` (released since v0.4.66) opens the feed with that filter on and is

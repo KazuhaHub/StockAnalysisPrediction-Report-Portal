@@ -1438,18 +1438,80 @@ body {
 }
 .rp-home-viewbar__row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
 }
-.rp-home-viewbar__spacer {
-  flex: 1 1 0;
+/* On a phone the row is the view, the filter button and the mode: the view's name gives way. */
+.rp-home-viewbar__row:not(.rp-home-viewbar__row--fit) .rp-home-item--view {
+  flex: 0 1 auto;
+  min-width: 0;
 }
-.rp-home-viewbar__end {
+/* The narrowest phones keep the view's name readable: the filter button keeps its icon and badge. */
+@media (max-width: 359px) {
+  .rp-home-filter-text {
+    display: none;
+  }
+}
+.rp-home-viewbar__row:not(.rp-home-viewbar__row--fit) .rp-home-vpick,
+.rp-home-viewbar__row:not(.rp-home-viewbar__row--fit) .rp-home-vpick__btn.ant-btn {
+  min-width: 0;
+  max-width: 100%;
+}
+.rp-home-viewbar__row--fit {
+  /* One line, always: what does not fit moves into the filter panel (HomeViewBar fitLevel). */
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+/* HomeViewBar measures its foldable controls here: laid out at full size, never seen. */
+.rp-home-viewbar__sizer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  /* Its own width, never the row's: nothing in it shrinks, whatever the row's state. */
+  width: max-content;
   display: flex;
-  align-items: center;
   gap: 8px;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.rp-home-viewbar__row--fit {
+  position: relative;
+}
+.rp-home-viewbar__sizer > *,
+.rp-home-viewbar__sizer .rp-home-vpick,
+.rp-home-viewbar__sizer .rp-home-vpick__btn.ant-btn {
+  flex: none !important;
+  min-width: auto !important;
+}
+/* Nothing is left to fold: the view's name gives up width (ellipsis) so the row still fits. */
+.rp-home-viewbar__row--tight .rp-home-item--view,
+.rp-home-viewbar__row--tight .rp-home-vpick,
+.rp-home-viewbar__row--tight .rp-home-vpick__btn.ant-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.rp-home-item {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.rp-home-item--end,
+.rp-home-count {
   margin-inline-start: auto;
+}
+/* The count keeps its whole text: it is measured like any control, and something folds first. */
+.rp-home-count {
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--ant-color-text-tertiary);
+}
+.rp-home-sort.ant-btn {
+  gap: 6px;
+}
+.rp-home-date-pop {
+  width: 280px;
 }
 /* The "more filters" panel under the bar: the controls the primary row leaves out, in columns, so
    nothing wraps into touching rows. */
@@ -1510,7 +1572,9 @@ body {
   color: var(--ant-color-primary);
   border-color: var(--ant-color-primary);
 }
-.rp-home-caret {
+.rp-home-caret,
+/* The same size on a dropdown trigger (antd sizes its caret) as on the measuring copy. */
+.rp-home-viewbar .ant-btn .anticon.rp-home-caret {
   font-size: 10px;
   color: var(--ant-color-text-tertiary);
 }
@@ -1575,55 +1639,48 @@ body {
   flex-direction: column;
   gap: 10px;
 }
-.rp-home-vtabs.ant-tabs {
-  margin-bottom: -6px;
-}
-.rp-home-vtabs .ant-tabs-nav {
-  margin-bottom: 0;
-}
-.rp-home-vtabs .ant-tabs-tab-disabled {
-  cursor: default;
-}
-.rp-home-vgroup {
-  font-size: 12px;
-  color: var(--ant-color-text-tertiary);
-}
-.rp-home-vtab {
+.rp-home-vpick {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
-.rp-home-vtab__tag.ant-tag {
+.rp-home-vpick__btn.ant-btn {
+  max-width: 220px;
+  font-weight: 500;
+}
+.rp-home-vpick__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The view on screen differs from the one saved. */
+.rp-home-vpick__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ant-color-warning);
+}
+.rp-home-vpick__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.rp-home-vpick__tag.ant-tag {
   margin: 0;
   font-size: 11px;
   line-height: 16px;
   padding-inline: 4px;
 }
-.rp-home-vtab__more.ant-btn {
-  width: 22px;
-  height: 22px;
-  min-width: 22px;
-  color: var(--ant-color-text-tertiary);
+.rp-home-vpick__check {
+  color: var(--ant-color-primary);
+}
+.rp-home-vpick__check--off {
+  visibility: hidden;
 }
 .rp-home-vmenu__extra {
   font-size: 11px;
   color: var(--ant-color-text-tertiary);
-}
-.rp-home-dirty__in {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: var(--ant-border-radius-lg);
-  background: var(--ant-color-warning-bg);
-  border: 1px solid var(--ant-color-warning-border);
-}
-.rp-home-dirty__dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ant-color-warning);
 }
 .rp-home-resbar {
   display: flex;

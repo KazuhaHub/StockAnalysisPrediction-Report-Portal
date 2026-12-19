@@ -206,9 +206,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-// The filters past the primary row sit in the "more filters" panel (ADR 0055).
+// The filters past the toolbar row sit in the filter panel (ADR 0055).
 async function openMore() {
-  const more = await screen.findByRole('button', { name: /homeView.moreFilters/ })
+  const more = await screen.findByRole('button', { name: /^homeView\.filter( \(\d+\))?$/ })
   if (more.getAttribute('aria-expanded') !== 'true') await userEvent.click(more)
 }
 async function favSwitch() {
@@ -314,12 +314,14 @@ describe('home views (ADR 0055)', () => {
     renderHome()
     await waitFor(() => expect(document.querySelector('.rp-home-table, .ant-table')).toBeTruthy())
     await userEvent.click(screen.getByTitle('homeView.mode.list'))
-    await waitFor(() => expect(document.querySelector('.rp-home-dirty__in')).toBeTruthy())
+    await waitFor(() => expect(document.querySelector('.rp-home-vpick__dot')).toBeTruthy())
+    expect(screen.getByRole('button', { name: 'homeView.views.label: Site, homeView.views.dirty' })).toBeTruthy()
     expect(address().get('v')).toBe('s1')
     // A reader cannot overwrite a shared view, only save it under a new name.
-    expect(screen.getByRole('button', { name: 'homeView.views.save' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.queryByRole('button', { name: 'homeView.views.save' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'homeView.views.saveAs' })).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'homeView.views.revert' }))
-    await waitFor(() => expect(document.querySelector('.rp-home-dirty__in')).toBeNull())
+    await waitFor(() => expect(document.querySelector('.rp-home-vpick__dot')).toBeNull())
     expect(address().get('mode')).toBeNull()
   })
 
@@ -337,7 +339,7 @@ describe('home views (ADR 0055)', () => {
   it('keeps both of two changes made before the page re-renders', async () => {
     renderHome()
     const fav = await favSwitch()
-    await userEvent.click(await screen.findByPlaceholderText('homeView.date.label'))
+    await userEvent.click(screen.getByRole('button', { name: 'homeView.date.label' }))
     const preset = (await screen.findAllByText('homeView.date.lastDays'))[0]
     act(() => {
       fireEvent.click(fav)
@@ -420,7 +422,7 @@ describe('home views (ADR 0055)', () => {
 describe('the favourites (ADR 0055: a filter, not a tab)', () => {
   it('has no Reports / Favorites tabs above the list', async () => {
     renderHome()
-    await screen.findByRole('button', { name: /homeView.moreFilters/ })
+    await screen.findByRole('button', { name: /^homeView\.filter( \(\d+\))?$/ })
     expect(screen.queryByText('favorite.reports')).toBeNull()
     expect(screen.queryByText(/favorite.title/)).toBeNull()
   })

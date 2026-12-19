@@ -40,7 +40,7 @@ import { versionLabel } from '../lib/versionLabel'
 import { useFavorites } from '../favorites'
 import HomeViewBar from '../components/HomeViewBar'
 import { HomeList, HomeTable } from '../components/HomeResults'
-import HomeViewTabs, { type ViewAction, type ViewTab } from '../components/HomeViewTabs'
+import HomeViewPicker, { type ViewAction, type ViewTab } from '../components/HomeViewPicker'
 import HomeEmpty from '../components/HomeEmpty'
 import {
   DEFAULT_VIEW,
@@ -612,20 +612,23 @@ export default function HomePage() {
           </Modal>
         ))}
 
-      {/* The report feed: the saved views, then the bar that edits the one on screen. Favourites are a
-          filter of the feed ("only favourites"), not a view of their own. */}
+      {/* The report feed: one toolbar that starts with the saved view and edits the one on screen.
+          Favourites are a filter of the feed ("only favourites"), not a view of their own. */}
       <div className="rp-home-feedhead">
-      <HomeViewTabs
-        tabs={tabs}
-        current={currentTab.id}
-        dirty={dirty}
-        admin={admin}
-        siteDefault={shared.default}
-        myDefault={my.defaultId}
-        liveDays={shared.liveDays}
-        onAction={(a) => void onViewAction(a)}
-      />
       <HomeViewBar
+        lead={
+          <HomeViewPicker
+            tabs={tabs}
+            current={currentTab.id}
+            dirty={dirty}
+            admin={admin}
+            siteDefault={shared.default}
+            myDefault={my.defaultId}
+            liveDays={shared.liveDays}
+            onAction={(a) => void onViewAction(a)}
+            compact={phone}
+          />
+        }
         view={view}
         onChange={updateView}
         types={data?.types || []}
@@ -641,9 +644,10 @@ export default function HomePage() {
         narrow={phone}
         total={data ? total : undefined}
       />
-      {data && total > 0 && (
+      {data && total > 0 && (phone || view.mode !== 'cards') && (
         <div className="rp-home-resbar">
-          <span>{t('homeView.count', { count: total })}</span>
+          {/* The count is on the toolbar row; a phone's row has no room for it. */}
+          {phone && <span>{t('homeView.count', { count: total })}</span>}
           {view.mode === 'table' && <span>{t('homeView.tableHint')}</span>}
           {view.mode === 'list' && cards.items.length > 0 && (
             <span>{t('homeView.listHint', { items: cards.items.slice(0, 2).map((p) => p.item.label ?? p.item.id).join(t('common.listSeparator')) })}</span>

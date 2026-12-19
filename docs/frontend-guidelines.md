@@ -40,15 +40,33 @@ When in doubt, look at how they solve it before inventing a pattern.
   cannot wrap become one swipeable line (`.rp-scroll-row` + `useScrollEdges`) that fades at the side
   with more. A mouse can scroll such a row with its wheel or by dragging; a trackpad's vertical swipe
   still scrolls the page.
-- **Filter bars stay one short row.** A list with many filters (the home feed is the model) shows
-  only its primary filters, its sort and its display mode in one row, plus a "more filters" button
-  that counts the hidden filters in use. Everything else is one panel: it unfolds under the row with
-  `Expand` (`aria-expanded` and `aria-controls` on the button) and is the same element inside the
-  bottom drawer on a phone, so the two never drift apart. Every active filter, hidden or not, stays
-  on screen as a removable chip with "clear all" in one row under the bar. Controls in the bar
-  share the default control height and an 8 px gap. A group that cannot fit moves to its own line
-  as a whole; nothing wraps into touching rows (date presets belong in the range picker's
-  `presets`). At 1280 px the row fits on one line with room to spare.
+- **One content column.** Every page sits in the layout's centred column (`contentMaxWidth` in
+  `AppLayout`: 1240 px; the report reader 1440, or 1760 in its wide mode; the console and chat run
+  full width); never add a page-level max width of its own. Inside it, a page's bars, chips and
+  lists span the whole column so their edges line up; a hero element (the home search box) may be
+  a narrower column centred inside it. A card grid therefore never grows past the column, and a
+  table wider than the column scrolls inside itself.
+- **Filter bars stay one short row.** A list with saved views and many filters (the home feed is the
+  model) has one toolbar row that never wraps. Left: the saved-view dropdown (name, a dot when
+  modified; the views, their defaults' tags and every view action live in its menu), the primary
+  filters as compact buttons that show their value (a date is "报告日期 ▾" or "近 30 天", its range
+  picker and presets open in a popover, never a wide input on the row), and a filter button counting
+  the filters in use behind it. Right: the result count in secondary text, ONE sort dropdown that
+  holds the column and the direction ("报告日期 ↓"), and the display mode as an icon-only
+  `Segmented` with tooltips and accessible names. When the row does not fit, controls move into the
+  filter panel in a fixed order (measured, not guessed by breakpoint: a folded control is measured
+  in an invisible copy, so it is never pulled back to the row to find out); the view, the filter
+  button and the mode always stay, and once nothing is left to fold the view's name gives up width. The panel unfolds under the row with `Expand` (`aria-expanded` and
+  `aria-controls` on the button) and is the same element inside the bottom drawer on a phone, so the
+  two never drift apart. No tab strips, group labels or default tags on the bar; the filter button's count is its only badge. Every active
+  filter, hidden or not, stays on screen as a removable chip with "clear all" on its own line under
+  the bar, shown only when there is one. Controls share the default height and an 8 px gap.
+- **A tab's label is its text and icon, nothing else.** Actions (a ⋯ menu), badges and tags never go
+  inside an antd `Tabs` label: the ink bar is sized to the label, so extra content pushes it past the
+  text and off the strip's baseline. Put actions in `tabBarExtraContent` or a menu, and a list of
+  things that each need actions and tags in a dropdown (the home view picker), not a tab strip.
+  Indicators, underlines and dividers come from the component (`Tabs`, `Segmented`, menu
+  `type: 'divider'`), never from hand-placed borders or pseudo-elements.
 - **Card headers wrap.** When a title and its controls do not fit, the controls move to their own
   line (global `.ant-card-head` rule). A title is never squeezed to an ellipsis by its controls.
 - **A report's actions are one bar.** Every page that shows a report puts `ReportActions` in its card
