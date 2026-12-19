@@ -91,6 +91,7 @@ type homeConfigSnapshot struct {
 	colors map[string]string
 	cards  homecard.Config
 	fields reportfield.Config
+	views  homeViewsDoc
 	at     time.Time
 }
 
@@ -117,7 +118,7 @@ func (s *Store) homeConfigSnap() *homeConfigSnapshot {
 	if cached != nil && now().Sub(cached.at) < homeConfigTTL {
 		return cached
 	}
-	fresh := &homeConfigSnapshot{links: s.Links(), groups: s.LinkGroups(), colors: s.KindColors(), cards: s.readCardLayout(), fields: s.readReportFields(), at: now()}
+	fresh := &homeConfigSnapshot{links: s.Links(), groups: s.LinkGroups(), colors: s.KindColors(), cards: s.readCardLayout(), fields: s.readReportFields(), views: s.readHomeViews(), at: now()}
 	if s.homeFillHook != nil {
 		s.homeFillHook()
 	}

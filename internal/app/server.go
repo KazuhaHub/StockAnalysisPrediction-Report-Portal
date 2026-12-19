@@ -1000,9 +1000,26 @@ func (s *Server) filtersFrom(r *http.Request) (Filters, string, int, int) {
 	q := r.URL.Query()
 	f := Filters{
 		Q: strings.TrimSpace(q.Get("q")), Scope: q.Get("scope"), Symbol: q.Get("symbol"),
-		RType: q.Get("rtype"), Kind: q.Get("kind"), Version: strings.TrimSpace(q.Get("version")),
+		Kind: q.Get("kind"), Version: strings.TrimSpace(q.Get("version")),
 		DateFrom: q.Get("date_from"), DateTo: q.Get("date_to"),
 		Sort: q.Get("sort"),
+	}
+	// One report type stays the plain equality it always was; several are "any of" (ADR 0055).
+	var rtypes []string
+	for _, rt := range q["rtype"] {
+		if rt = strings.TrimSpace(rt); rt != "" && len(rtypes) < homeViewMaxTypes {
+			rtypes = append(rtypes, rt)
+		}
+	}
+	if len(rtypes) == 1 {
+		f.RType = rtypes[0]
+	} else if len(rtypes) > 1 {
+		f.RTypes = rtypes
+	}
+	// A date preset counts days in the panel timezone, today included, and wins over a range.
+	if days, err := strconv.Atoi(q.Get("days")); err == nil && homeDatePresets[days] {
+		today, _ := time.Parse(time.DateOnly, s.panelToday())
+		f.DateFrom, f.DateTo = today.AddDate(0, 0, 1-days).Format(time.DateOnly), ""
 	}
 	src := q.Get("src")
 	if src == "" {

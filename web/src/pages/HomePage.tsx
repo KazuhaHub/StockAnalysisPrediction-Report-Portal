@@ -1,30 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
-  Badge,
+  App,
   Button,
   Col,
-  DatePicker,
   Empty,
-  Form,
-  Input,
   Modal,
   Pagination,
   Popover,
   Result,
   Row,
-  Segmented,
-  Select,
   Space,
   Spin,
   theme,
   Typography,
 } from 'antd'
-import { DownOutlined, FilterOutlined, FolderOutlined } from '@ant-design/icons'
+import { DownOutlined, FolderOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import dayjs from 'dayjs'
-import { api, qs } from '../api/client'
+import { api } from '../api/client'
 import type { HomeResp, LinkItem } from '../api/types'
 import { SiteLogo, useSite } from '../site'
 import { useAuth } from '../auth'
@@ -41,11 +35,42 @@ import { loadFailure, settleOnAnswer } from '../lib/loadFailure'
 import { useHomeQuoteBatch } from '../lib/useHomeQuotes'
 import { prepareCards } from '../lib/cardFields'
 import { useNarrow } from '../lib/useNarrow'
+import { notifyError } from '../lib/notify'
 import { versionLabel } from '../lib/versionLabel'
 import { useFavorites } from '../favorites'
-import FavoritesGrid from '../components/FavoritesGrid'
+import HomeViewBar from '../components/HomeViewBar'
+import { HomeList, HomeTable } from '../components/HomeResults'
+import HomeViewTabs, { type ViewAction, type ViewTab } from '../components/HomeViewTabs'
+import HomeEmpty from '../components/HomeEmpty'
+import {
+  DEFAULT_SORT,
+  DEFAULT_VIEW,
+  LEGACY_FAV_PARAM,
+  NO_FILTERS,
+  VIEW_PARAMS,
+  activeFilterCount,
+  homeViewFromSearch,
+  homeViewQuery,
+  homeViewToSearch,
+  sortKeyIsLive,
+  viewKey as keyOfView,
+  type HomeView,
+} from '../lib/homeView'
+import { quoteKey, sortGroupsLive } from '../lib/homeSort'
+import { condIsLive, filterGroupsLive } from '../lib/homeConds'
+import { BUILTIN_VIEW_ID, SharedViewsConflict, newViewId, openingViewId, readSharedViews, saveMyViews, setMyDefault, useMyViews, useMyViewsSettled, useSharedViews, type SavedView, type SharedViews } from '../lib/homeViews'
+import { useIsAdmin } from '../auth'
+import type { PreparedCards } from '../lib/cardFields'
 
-const { RangePicker } = DatePicker
+/** The cards with the view's own choice of items (ADR 0055 step 2): a subset of the site's, reordered. */
+function withItems(cards: PreparedCards, items: string[] | null): PreparedCards {
+  if (!items) return cards
+  const chosen = items.map((id) => cards.items.find((p) => p.item.id === id)).filter((p) => !!p)
+  return { ...cards, items: chosen }
+}
+
+// The most codes a live sort asks the quote vendor about: the server's live range (ADR 0055).
+const LIVE_QUOTES_MAX = 500
 
 export default function HomePage() {
   const { t, i18n } = useTranslation()
@@ -79,32 +104,107 @@ export default function HomePage() {
   )
   const [loading, setLoading] = useState(true)
   const [loadErr, setLoadErr] = useState('')
-  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [openGroups, setOpenGroups] = useState<Record<number, boolean>>({}) // per-group reveal state (expand/modal/popover)
-  const [form] = Form.useForm()
   const favorites = useFavorites()
-  const favoriteMode = sp.get('view') === 'favorites'
 
-  const params = useMemo(
-    () => ({
-      q: sp.get('q') || '',
-      kind: sp.get('kind') || '',
-      rtype: sp.get('rtype') || '',
-      version: sp.get('version') || '',
-      date_from: sp.get('date_from') || '',
-      date_to: sp.get('date_to') || '',
-      sort: sp.get('sort') || 'date_desc',
-      size: sp.get('size') || '30',
-      page: sp.get('page') || '1',
-    }),
-    [sp],
+  // The view (ADR 0055). Saved views are the site's (with the built-in one first) and the reader's own;
+  // `v` in the address names the open one, and a plain address opens the reader's default, else the
+  // site's. View parameters in the address are the view on screen when it differs from the saved one.
+  const { message } = App.useApp()
+  const admin = useIsAdmin()
+  const my = useMyViews()
+  const { shared: sharedOrNull, save: saveShared } = useSharedViews()
+  const shared: SharedViews = sharedOrNull ?? readSharedViews(null)
+  // Which view opens depends on the site's views and the reader's own default: until both are known
+  // the page neither asks for the feed nor writes a view, so its first answer is already the right view's.
+  // The tabs and the bar are drawn meanwhile and may move to the reader's default when it arrives.
+  const mySettled = useMyViewsSettled()
+  const viewsReady = sharedOrNull !== null && mySettled
+  const tabs: ViewTab[] = useMemo(
+    () => [
+      { id: BUILTIN_VIEW_ID, name: t('homeView.views.all'), view: DEFAULT_VIEW, scope: 'shared' as const },
+      ...shared.views.map((v) => ({ ...v, scope: 'shared' as const })),
+      ...my.views.map((v) => ({ ...v, scope: 'mine' as const })),
+    ],
+    [shared.views, my.views, t],
   )
+  const currentId = (() => {
+    const named = sp.get('v')
+    if (named && tabs.some((x) => x.id === named)) return named
+    const opening = openingViewId(my, shared)
+    return tabs.some((x) => x.id === opening) ? opening : BUILTIN_VIEW_ID
+  })()
+  const currentTab = tabs.find((x) => x.id === currentId) ?? tabs[0]
+  const urlView = useMemo(() => homeViewFromSearch(sp), [sp])
+  const view: HomeView = urlView ?? currentTab.view
+  const dirty = !!urlView && keyOfView(urlView) !== keyOfView(currentTab.view)
+  const keyword = sp.get('q') || ''
+  const size = sp.get('size') || '30'
+  const page = sp.get('page') || '1'
+  const query = useMemo(() => {
+    const q = homeViewQuery(view)
+    if (keyword) q.set('q', keyword)
+    q.set('size', size)
+    q.set('page', page)
+    return q.toString()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(view.filters), JSON.stringify(view.conds), view.sort.key, view.sort.dir, keyword, size, page])
+
+  // The address keeps the keyword, size and favourites tab of the page it replaces; the page restarts.
+  const writeView = (next: HomeView, extra: Record<string, string | null> = {}, base: SavedView = currentTab) => {
+    // Before the site's views are known the saved view on screen may not be the one that opens.
+    if (!viewsReady) return
+    // The saved view itself is just its id; a view that differs from it is written out in full.
+    const same = keyOfView(next) === keyOfView(base.view)
+    const out = same ? new URLSearchParams() : homeViewToSearch(next)
+    const keep: Record<string, string | null> = { v: base.id, q: keyword || null, size: sp.get('size'), ...extra }
+    for (const [k, v] of Object.entries(keep)) if (v) out.set(k, v)
+    // A changed view equal to the built-in one still has to win over the saved one, so it names its mode.
+    if (!same && ![...out.keys()].some((k) => (VIEW_PARAMS as readonly string[]).includes(k))) out.set('mode', next.mode)
+    setSp(out)
+  }
+  // The latest view asked for, ahead of the address bar catching up: a second change made before the
+  // page re-renders builds on the first instead of on the view the page last drew.
+  // It follows the address bar only when the address names a different view, so a render in between
+  // (a feed refresh) cannot take back a change still on its way to the address bar.
+  const latestView = useRef(view)
+  const viewKey = JSON.stringify(view)
+  const syncedKey = useRef(viewKey)
+  if (syncedKey.current !== viewKey) {
+    syncedKey.current = viewKey
+    latestView.current = view
+  }
+  const updateView = (update: (v: HomeView) => HomeView) => {
+    if (!viewsReady) return
+    const prev = latestView.current
+    const next = update(prev)
+    latestView.current = next
+    // A change of display mode or of the items shown keeps the page: the same cards, drawn another way.
+    const sameResults =
+      JSON.stringify(next.filters) === JSON.stringify(prev.filters) &&
+      JSON.stringify(next.conds) === JSON.stringify(prev.conds) &&
+      next.sort.key === prev.sort.key &&
+      next.sort.dir === prev.sort.dir
+    writeView(next, sameResults ? { page: sp.get('page') } : {})
+  }
+  const setView = (next: HomeView) => updateView(() => next)
+  // The released address of the removed favourites tab opens the feed with "only favourites" on
+  // (homeViewFromSearch reads it); here it is rewritten once to the filter's own form, in place.
+  useEffect(() => {
+    if (sp.get(LEGACY_FAV_PARAM) !== 'favorites') return
+    const out = new URLSearchParams(sp)
+    out.delete(LEGACY_FAV_PARAM)
+    out.set('fav', '1')
+    setSp(out, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sp])
+  const clearKeyword = () => writeView(latestView.current, { q: null })
 
   const load = () => {
     setLoading(true)
     setLoadErr('')
     return api
-      .get<HomeResp>(`/api/home${qs(params)}`)
+      .get<HomeResp>(`/api/home?${query}`)
       .then((r) => {
         setData(r)
         setLoadErr('')
@@ -118,9 +218,9 @@ export default function HomePage() {
       .catch(catchLoad(setLoadErr))
   }
   useEffect(() => {
-    load()
+    if (viewsReady) load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params])
+  }, [query, viewsReady])
 
   // Auto-refresh: silently refetch the current view (no spinner) on a gentle interval while
   // the tab is visible, and the moment it becomes visible again — new reports appear without a
@@ -133,7 +233,7 @@ export default function HomePage() {
     // been superseded, and left alone it would sit over a list that is once again current.
     const refetch = () =>
       api
-        .get<HomeResp>(`/api/home${qs(params)}`)
+        .get<HomeResp>(`/api/home?${query}`)
         .then((r) => {
           setData(r)
           setLoadErr('')
@@ -147,43 +247,18 @@ export default function HomePage() {
           setLoading(false)
           if (!dataRef.current) setLoadErr(text)
         })
+    if (!viewsReady) return
     return startVisiblePoll(refetch, 60000, { skipLeading: true })
-  }, [params])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, viewsReady])
 
-  // Keep the form's initial values in sync with the URL
-  useEffect(() => {
-    form.setFieldsValue({
-      q: params.q,
-      kind: params.kind || undefined,
-      rtype: params.rtype || undefined,
-      version: params.version || undefined,
-      range: params.date_from && params.date_to ? [dayjs(params.date_from), dayjs(params.date_to)] : undefined,
-      sort: params.sort,
-    })
-  }, [params, form])
-
-  const applyFilters = () => {
-    const v = form.getFieldsValue()
-    const next: Record<string, string> = { size: params.size, page: '1' }
-    if (v.q) next.q = v.q
-    if (v.kind) next.kind = v.kind
-    if (v.rtype) next.rtype = v.rtype
-    if (v.version) next.version = v.version
-    if (v.range?.[0]) next.date_from = v.range[0].format('YYYY-MM-DD')
-    if (v.range?.[1]) next.date_to = v.range[1].format('YYYY-MM-DD')
-    if (v.sort && v.sort !== 'date_desc') next.sort = v.sort
-    setAdvancedOpen(false)
-    setSp(next)
-  }
-
-  const reset = () => {
-    form.resetFields()
-    setAdvancedOpen(false)
-    setSp({})
-  }
-
-  const changePage = (page: number, size: number) => {
-    setSp({ ...Object.fromEntries(sp), page: String(page), size: String(size) })
+  const changePage = (next: number, nextSize: number) => {
+    if (!viewsReady) return
+    const out = new URLSearchParams(sp)
+    out.set('page', String(next))
+    out.set('size', String(nextSize))
+    if (!out.has('v')) out.set('v', currentTab.id)
+    setSp(out)
   }
 
   // The codes on THIS page of cards, not the whole feed: the feed is paginated and a filter change
@@ -204,28 +279,182 @@ export default function HomePage() {
   // Which lines a card shows is the administrator's configuration (ADR 0052). With the price line
   // hidden and nothing computed against it, the page asks the vendor for nothing at all.
   // Parsed once per feed, not once per card.
-  const cards = useMemo(() => prepareCards(data?.cards), [data?.cards])
+  const siteCards = useMemo(() => prepareCards(data?.cards), [data?.cards])
+  const cards = useMemo(() => withItems(siteCards, view.items), [siteCards, view.items])
   const phone = useNarrow()
+  // A live sort (ADR 0055 section 3): the server answers the live range, every card a price can
+  // sort, and this page's share of the rest. The range is quoted whole and sorted here.
+  const liveRange = data?.liveRange
+  const quoteGroups = liveRange ? liveRange.groups : data?.groups || []
   const { quotes, answered: quotesAnswered } = useHomeQuoteBatch(
-    favoriteMode
-      ? []
-      : (data?.groups || []).map((g) => (g.market && g.symbol ? `${g.market}:${g.symbol}` : '')).filter(Boolean),
-    cards.needsQuotes,
+    quoteGroups.map((g) => (g.market && g.symbol ? `${g.market}:${g.symbol}` : '')).filter(Boolean),
+    cards.needsQuotes || !!liveRange,
+    liveRange ? LIVE_QUOTES_MAX : undefined,
   )
+  // The size the server paged by (it accepts 15, 30 or 50), so the live slice matches its share of the rest.
+  const sizeN = data?.size || Number(size)
+  const pageN = data?.page ?? 1
+  const liveConds = view.conds.some((c) => condIsLive(c, siteCards))
+  const { rows, outsideLive, total, shownPage } = useMemo(() => {
+    if (!data) return { rows: [], outsideLive: undefined, total: 0, shownPage: 1 }
+    if (!data.liveRange) return { rows: data.groups, outsideLive: undefined, total: data.totalRuns, shownPage: data.page }
+    // The live range: narrowed by the live conditions, sorted by a live column (the server already
+    // ordered it by a stored one), paged here. Under a live condition nothing outside it can match.
+    let range = filterGroupsLive(data.liveRange.groups, view.conds, siteCards, quotes, quotesAnswered)
+    if (sortKeyIsLive(view.sort.key, siteCards)) range = sortGroupsLive(range, view.sort, siteCards, quotes, quotesAnswered)
+    // The server paged by the range before the browser narrowed it: a page past what the live
+    // conditions kept shows their last page, not an empty one.
+    const p = liveConds ? Math.min(pageN, Math.max(1, Math.ceil(range.length / sizeN))) : pageN
+    const lo = (p - 1) * sizeN
+    const inPage = range.slice(lo, lo + sizeN)
+    return {
+      rows: [...inPage, ...data.groups],
+      outsideLive: new Set(data.groups.map((g) => g.key)),
+      total: liveConds ? range.length : data.totalRuns,
+      shownPage: p,
+    }
+  }, [data, view.sort, view.conds, siteCards, quotes, quotesAnswered, pageN, sizeN, liveConds])
+  const filterCount = activeFilterCount(view) + (keyword ? 1 : 0)
+  const filtered = filterCount > 0
+  const clearFilters = () => {
+    const next = { ...latestView.current, filters: NO_FILTERS, conds: [] }
+    latestView.current = next
+    writeView(next, { q: null })
+  }
+  // The chip line's "clear all" also clears a changed sort, whose chip sits on that line; an empty
+  // result's "clear filters" leaves the sort, which never hid anything.
+  const clearAll = () => {
+    const next = { ...latestView.current, filters: NO_FILTERS, conds: [], sort: DEFAULT_SORT }
+    latestView.current = next
+    writeView(next, { q: null })
+  }
 
-  const kindOptions = (data?.kinds || []).map((x) => ({ value: x, label: x }))
-  const typeOptions = (data?.types || []).map((x) => ({ value: x, label: x }))
   // The server sends nothing here until a second written form exists, so the filter appears the day
-  // one does and never before. It is also how the reports people wrote by hand become a set you can
-  // ask for, rather than something you find one at a time.
+  // one does and never before.
+  // ---- saved views (ADR 0055 steps 2 and 3) ----
+  const goTo = (id: string) => {
+    const out = new URLSearchParams()
+    out.set('v', id)
+    if (keyword) out.set('q', keyword)
+    if (sp.get('size')) out.set('size', sp.get('size') as string)
+    setSp(out)
+  }
+  const writeMine = (list: SavedView[]) => {
+    if (!saveMyViews(list)) {
+      message.warning(t('homeView.views.tooMany'))
+      return false
+    }
+    return true
+  }
+  const writeShared = async (next: SharedViews) => {
+    try {
+      await saveShared(next)
+      return true
+    } catch (e) {
+      notifyError(e instanceof SharedViewsConflict ? t('homeView.views.conflict') : t('common.error'))
+      return false
+    }
+  }
+  const onViewAction = async (a: ViewAction) => {
+    const working = latestView.current
+    const find = (id: string) => tabs.find((x) => x.id === id)
+    switch (a.kind) {
+      case 'select': {
+        if (a.id === currentTab.id) return
+        if (dirty) message.info(t('homeView.views.discarded'))
+        goTo(a.id)
+        return
+      }
+      case 'revert':
+        goTo(currentTab.id)
+        message.success(t('homeView.views.reverted'))
+        return
+      case 'save': {
+        const v = currentTab
+        const ok =
+          v.scope === 'mine'
+            ? writeMine(my.views.map((x) => (x.id === v.id ? { ...x, view: working } : x)))
+            : await writeShared({ ...shared, views: shared.views.map((x) => (x.id === v.id ? { ...x, view: working } : x)) })
+        if (!ok) return
+        goTo(v.id)
+        message.success(t(v.scope === 'shared' ? 'homeView.views.savedShared' : 'homeView.views.saved', { name: v.name }))
+        return
+      }
+      case 'saveAs': {
+        const nv: SavedView = { id: newViewId(), name: a.name, view: working }
+        const ok = a.scope === 'shared' ? await writeShared({ ...shared, views: [...shared.views, nv] }) : writeMine([...my.views, nv])
+        if (!ok) return
+        goTo(nv.id)
+        message.success(t('homeView.views.savedAs', { name: a.name }))
+        return
+      }
+      case 'rename': {
+        const v = find(a.id)
+        if (!v) return
+        const ok =
+          v.scope === 'mine'
+            ? writeMine(my.views.map((x) => (x.id === a.id ? { ...x, name: a.name } : x)))
+            : await writeShared({ ...shared, views: shared.views.map((x) => (x.id === a.id ? { ...x, name: a.name } : x)) })
+        if (ok) message.success(t('homeView.views.renamed'))
+        return
+      }
+      case 'copy': {
+        const v = find(a.id)
+        if (!v) return
+        const nv: SavedView = { id: newViewId(), name: t('homeView.views.copyName', { name: v.name }).slice(0, 30), view: v.id === currentTab.id ? working : v.view }
+        if (!writeMine([...my.views, nv])) return
+        goTo(nv.id)
+        message.success(t('homeView.views.copied'))
+        return
+      }
+      case 'delete': {
+        const v = find(a.id)
+        if (!v) return
+        const ok = v.scope === 'mine' ? writeMine(my.views.filter((x) => x.id !== a.id)) : await writeShared({ ...shared, views: shared.views.filter((x) => x.id !== a.id) })
+        if (!ok) return
+        if (my.defaultId === a.id) setMyDefault(null)
+        if (currentTab.id === a.id) {
+          const out = new URLSearchParams()
+          if (keyword) out.set('q', keyword)
+          setSp(out)
+        }
+        message.success(t('homeView.views.deleted'))
+        return
+      }
+      case 'myDefault':
+        setMyDefault(a.id)
+        message.success(t(a.id ? 'homeView.views.myDefaultSet' : 'homeView.views.myDefaultUnset'))
+        return
+      case 'siteDefault':
+        if (await writeShared({ ...shared, default: a.id === BUILTIN_VIEW_ID ? '' : a.id })) message.success(t('homeView.views.siteDefaultSet'))
+        return
+      case 'share': {
+        const v = my.views.find((x) => x.id === a.id)
+        if (!v || !(await writeShared({ ...shared, views: [...shared.views, v] }))) return
+        writeMine(my.views.filter((x) => x.id !== a.id))
+        message.success(t('homeView.views.sharedDone'))
+        return
+      }
+      case 'unshare': {
+        const v = shared.views.find((x) => x.id === a.id)
+        if (!v || !writeMine([...my.views, v])) return
+        if (!(await writeShared({ ...shared, views: shared.views.filter((x) => x.id !== a.id) }))) {
+          saveMyViews(my.views)
+          return
+        }
+        message.success(t('homeView.views.unsharedDone'))
+        return
+      }
+      case 'liveDays':
+        if (await writeShared({ ...shared, liveDays: a.days })) {
+          message.success(t('homeView.views.liveDaysSet', { days: a.days }))
+          load()
+        }
+        return
+    }
+  }
+
   const versionOptions = (data?.versions || []).map((v) => ({ value: v.name, label: versionLabel(v.name, v.label, t) }))
-  const advancedFilterCount = [
-    params.kind,
-    params.rtype,
-    params.version,
-    params.date_from || params.date_to,
-    params.sort !== 'date_desc' ? params.sort : '',
-  ].filter(Boolean).length
 
   // Render one entry button. A shortcut link (url = "rp:<action>[:<target>]") triggers an
   // internal action, optionally pre-selected on a specific target; a shortcut whose target the
@@ -317,66 +546,6 @@ export default function HomePage() {
   // own line below), computed once so the triggers row only renders when there is at least one.
   const groupTriggers = linkGroups.filter((g) => g.mode !== 'row').map(renderTrigger).filter(Boolean)
 
-  // The popover hangs off the search field's suffix, so React events from its portal bubble into
-  // that antd Input, whose wrapper takes focus on any click inside it: a Select opened here lost
-  // focus at once and closed, and Enter in the keyword box reached the search field too.
-  const keepInPopover = (e: { stopPropagation: () => void }) => e.stopPropagation()
-  const advancedSearch = (
-    <div className="rp-home-advanced-popover">
-      <Form form={form} layout="vertical" onFinish={applyFilters} onClick={keepInPopover} onMouseDown={keepInPopover} onKeyDown={keepInPopover}>
-        <Row gutter={16}>
-          <Col xs={24} md={8}>
-            <Form.Item name="q" label={t('home.keyword')}>
-              <Input allowClear placeholder={t('home.keyword')} onPressEnter={applyFilters} />
-            </Form.Item>
-          </Col>
-          <Col xs={24} md={8}>
-            <Form.Item name="kind" label={t('home.category')}>
-              {/* Loading, not an empty list: the categories come from the same answer as the
-                  cards, and an empty dropdown reads as "there are none". */}
-              <Select allowClear showSearch loading={!data} options={kindOptions} placeholder={t('home.category')} />
-            </Form.Item>
-          </Col>
-          <Col xs={24} md={8}>
-            <Form.Item name="rtype" label={t('home.type')}>
-              <Select allowClear showSearch loading={!data} options={typeOptions} placeholder={t('home.type')} />
-            </Form.Item>
-          </Col>
-          {versionOptions.length > 0 && (
-            <Col xs={24} md={8}>
-              <Form.Item name="version" label={t('home.version')}>
-                <Select allowClear showSearch loading={!data} options={versionOptions} placeholder={t('home.version')} />
-              </Form.Item>
-            </Col>
-          )}
-          <Col xs={24} md={8}>
-            <Form.Item name="range" label={t('home.dateRange')}>
-              <RangePicker style={{ width: '100%' }} />
-            </Form.Item>
-          </Col>
-          <Col xs={24} md={8}>
-            <Form.Item name="sort" label={t('home.sort')}>
-              <Select
-                options={[
-                  { value: 'date_desc', label: t('sort.dateDesc') },
-                  { value: 'date_asc', label: t('sort.dateAsc') },
-                ]}
-              />
-            </Form.Item>
-          </Col>
-          <Col span={24}>
-            <Space className="rp-home-advanced-popover__actions">
-              <Button type="primary" htmlType="submit">
-                {t('home.search')}
-              </Button>
-              <Button onClick={reset}>{t('home.reset')}</Button>
-            </Space>
-          </Col>
-        </Row>
-      </Form>
-    </div>
-  )
-
   return (
     <Space orientation="vertical" size={24} style={{ width: '100%' }}>
       {/* Hero: main search */}
@@ -390,34 +559,7 @@ export default function HomePage() {
         </Typography.Title>
         <div className="rp-home-search-row">
           <div className="rp-home-search-row__input">
-            <Omnibox
-              initial={params.q}
-              suffix={!favoriteMode ? (
-                <Popover
-                  trigger="click"
-                  placement="bottomRight"
-                  open={advancedOpen}
-                  onOpenChange={setAdvancedOpen}
-                  destroyOnHidden
-                  title={t('home.advanced')}
-                  content={advancedSearch}
-                >
-                  <Badge count={advancedFilterCount} size="small">
-                    <Button
-                      type="text"
-                      size="small"
-                      className="rp-home-search-row__advanced"
-                      icon={<FilterOutlined />}
-                      aria-label={advancedFilterCount ? `${t('home.advanced')} (${advancedFilterCount})` : t('home.advanced')}
-                      aria-expanded={advancedOpen}
-                      title={t('home.advanced')}
-                    >
-                      <span className="rp-home-search-row__advanced-label">{t('home.advanced')}</span>
-                    </Button>
-                  </Badge>
-                </Popover>
-              ) : undefined}
-            />
+            <Omnibox initial={keyword} />
           </div>
         </div>
       </div>
@@ -480,33 +622,51 @@ export default function HomePage() {
           </Modal>
         ))}
 
-      <div style={{ display: 'flex', justifyContent: 'center' }}>
-        <Segmented
-          value={favoriteMode ? 'favorites' : 'reports'}
-          options={[
-            { label: t('favorite.reports'), value: 'reports' },
-            { label: `${t('favorite.title')} (${favorites.items.length})`, value: 'favorites' },
-          ]}
-          onChange={(value) => {
-            const next = Object.fromEntries(sp)
-            if (value === 'favorites') next.view = 'favorites'
-            else delete next.view
-            setSp(next)
-          }}
-        />
+      {/* The report feed: the saved views' tabs, the bar's controls beside them, editing the view on
+          screen. Favourites are a filter of the feed ("only favourites"), not a view of their own. */}
+      <div className="rp-home-feedhead">
+      <HomeViewBar
+        tabs={(extra) => (
+          <HomeViewTabs
+            tabs={tabs}
+            current={currentTab.id}
+            dirty={dirty}
+            admin={admin}
+            siteDefault={shared.default}
+            myDefault={my.defaultId}
+            liveDays={shared.liveDays}
+            onAction={(a) => void onViewAction(a)}
+            compact={phone}
+            extra={extra}
+          />
+        )}
+        view={view}
+        onChange={updateView}
+        types={data?.types || []}
+        kinds={data?.kinds || []}
+        versions={versionOptions}
+        cards={siteCards}
+        today={siteCards.today}
+        keyword={keyword}
+        onClearKeyword={clearKeyword}
+        onClearAll={clearAll}
+        favCount={favorites.loaded ? favorites.items.length : undefined}
+        liveRange={liveRange ? { count: liveRange.groups.length, days: liveRange.days, max: liveRange.max } : null}
+        narrow={phone}
+        total={data ? total : undefined}
+      />
+      {data && total > 0 && (
+        <div className="rp-home-resbar">
+          <span>{t('homeView.count', { count: total })}</span>
+          {view.mode === 'table' && <span>{t('homeView.tableHint')}</span>}
+          {view.mode === 'list' && cards.items.length > 0 && (
+            <span>{t('homeView.listHint', { items: cards.items.slice(0, 2).map((p) => p.item.label ?? p.item.id).join(t('common.listSeparator')) })}</span>
+          )}
+        </div>
+      )}
       </div>
-
-      {/* Card list */}
-      {favoriteMode ? (
-        <FavoritesGrid
-          items={favorites.items}
-          loading={!favorites.loaded || favorites.loading}
-          error={favorites.error}
-          reordering={favorites.reordering}
-          onRetry={() => void favorites.ensureLoaded(true).catch(() => {})}
-          onReorder={favorites.reorder}
-        />
-      ) : <Spin spinning={loading}>
+      {/* A live sort is not an order until the prices answer: the range waits rather than jumping. */}
+      <Spin spinning={loading || (!!liveRange && !quotesAnswered)}>
         {/* A filter change that fails leaves the PREVIOUS answer on screen, which under the new
             filters is the wrong one. Say so above it rather than passing it off as the result. */}
         {loadErr && data && (
@@ -525,33 +685,57 @@ export default function HomePage() {
             subTitle={loadErr}
             extra={<Button onClick={load}>{t('common.retry')}</Button>}
           />
-        ) : data && data.groups.length === 0 ? (
+        ) : data && rows.length === 0 && !filtered ? (
           <Empty description={t('home.empty')} style={{ padding: '60px 0' }} />
+        ) : data && rows.length === 0 ? (
+          <HomeEmpty filters={filterCount} onClear={clearFilters} />
         ) : (
-          <Row gutter={[16, 16]}>
-            {data?.groups.map((g) => (
-              <Col key={g.key} xs={24} sm={12} lg={8} xl={6}>
-                <ReportCard
-                  g={g}
-                  kindColors={data.kindColors}
-                  quote={quotes.get(`${g.market}${g.symbol}`)}
-                  cards={cards}
-                  quotesAnswered={quotesAnswered}
-                  phone={phone}
-                />
-              </Col>
-            ))}
-          </Row>
+          // Keyed by mode, so a switch fades the new layout in rather than snapping (guidelines: motion).
+          <div key={view.mode} className="rp-home-results">
+            {view.mode === 'table' ? (
+              <HomeTable
+                groups={rows}
+                cards={cards}
+                quotes={quotes}
+                quotesAnswered={quotesAnswered}
+                outsideLive={outsideLive}
+                kindColors={data?.kindColors}
+                sort={view.sort}
+                onSort={(sort) => updateView((v) => ({ ...v, sort }))}
+                loading={!data}
+                filtered={filtered}
+                onClearFilters={clearFilters}
+              />
+            ) : view.mode === 'list' ? (
+              <HomeList groups={rows} cards={cards} quotes={quotes} quotesAnswered={quotesAnswered} outsideLive={outsideLive} />
+            ) : (
+              <Row gutter={[16, 16]}>
+                {rows.map((g) => (
+                  <Col key={g.key} xs={24} sm={12} lg={8} xl={6}>
+                    <ReportCard
+                      g={g}
+                      kindColors={data?.kindColors}
+                      quote={outsideLive?.has(g.key) ? undefined : quotes.get(quoteKey(g))}
+                      cards={cards}
+                      quotesAnswered={quotesAnswered}
+                      phone={phone}
+                      outsideLive={!!outsideLive?.has(g.key)}
+                    />
+                  </Col>
+                ))}
+              </Row>
+            )}
+          </div>
         )}
-      </Spin>}
+      </Spin>
 
       {/* Pagination — flex-centered (textAlign doesn't center antd's flex Pagination) */}
-      {!favoriteMode && !!data && data.totalRuns > 0 && (
+      {!!data && total > 0 && (
         <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 8 }}>
           <Pagination
-            current={data.page}
-            pageSize={Number(params.size)}
-            total={data.totalRuns}
+            current={shownPage}
+            pageSize={sizeN}
+            total={total}
             showSizeChanger
             pageSizeOptions={['15', '30', '50']}
             onChange={changePage}
