@@ -5719,5 +5719,10 @@
   "homeView.date.any": "Any time",
   "homeView.date.anyShort": "Any",
   "homeView.date.days_one": "{{count}}d",
-  "homeView.date.days_other": "{{count}}d"
+  "homeView.date.days_other": "{{count}}d",
+  "homeView.allTypes": "All types",
+  "homeView.cond.values": "Values",
+  "homeView.fields.search": "Search fields",
+  "homeView.views.search": "Search views",
+  "homeView.views.noMatch": "No matching views"
 }

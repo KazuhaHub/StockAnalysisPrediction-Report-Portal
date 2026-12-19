@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import HomeViewBar, { sortChanged } from './HomeViewBar'
 import { prepareCards } from '../lib/cardFields'
@@ -33,16 +33,16 @@ const tabsSlot = (extra: ReactNode) => (
   </div>
 )
 
-function bar(view: HomeView, narrow: boolean, onChange = vi.fn(), kinds: string[] = [], versions: { value: string; label: string }[] = []) {
+function bar(view: HomeView, narrow: boolean, onChange = vi.fn(), kinds: string[] = [], versions: { value: string; label: string }[] = [], types = ['A', 'B'], withCards = cards) {
   render(
     <HomeViewBar
       view={view}
       onChange={onChange}
       tabs={tabsSlot}
-      types={['A', 'B']}
+      types={types}
       kinds={kinds}
       versions={versions}
-      cards={cards}
+      cards={withCards}
       keyword=""
       onClearKeyword={() => {}}
       onClearAll={() => {}}
@@ -112,7 +112,7 @@ describe('HomeViewBar', () => {
     const panel = document.querySelector('.rp-home-panel') as HTMLElement
     expect(more.getAttribute('aria-controls')).toBe(panel.id)
     expect(within(panel).getByText('home.type')).toBeTruthy()
-    expect(within(panel).getByRole('checkbox', { name: 'A' })).toBeTruthy()
+    expect(within(panel).getByRole('combobox', { name: 'home.type' })).toBeTruthy()
     expect(within(panel).getByPlaceholderText('homeView.date.label')).toBeTruthy()
     expect(within(panel).getByRole('combobox', { name: 'home.category' })).toBeTruthy()
     expect(within(panel).getByText('Vb')).toBeTruthy()
@@ -225,3 +225,78 @@ describe('HomeViewBar', () => {
     expect(onChange.mock.lastCall![0](view)).toEqual({ ...view, filters: { ...view.filters, fav: false } })
   })
 })
+
+// Every picker is built for its largest count (ADR 0055; frontend guidelines): 50 report types, as
+// many categories as the data holds, up to 8 card items (homecard.MaxItems) and 32 values of an enum
+// field (reportfield.MaxEnumValues). Past 8 options a picker is searchable.
+const many = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => `${prefix} ${String(i + 1).padStart(2, '0')}`)
+
+describe('HomeViewBar at its largest counts', () => {
+  async function openPanel() {
+    await userEvent.click(screen.getByRole('button', { name: /^homeView\.filter/ }))
+    return document.querySelector('.rp-home-panel') as HTMLElement
+  }
+  // The options of the dropdown opened last (an earlier one may linger in the document while it closes).
+  const optionTexts = () => {
+    const pops = document.querySelectorAll('.ant-select-dropdown')
+    const last = pops[pops.length - 1]
+    return last ? [...last.querySelectorAll('.ant-select-item-option')].map((o) => o.textContent) : []
+  }
+
+  it('picks report types from one searchable multiple select, never a grid of checkboxes', async () => {
+    const onChange = bar(DEFAULT_VIEW, false, vi.fn(), [], [], many(50, 'Type'))
+    const panel = await openPanel()
+    const typeSec = within(panel).getByText('home.type').closest('section') as HTMLElement
+    expect(typeSec.querySelectorAll('input[type=checkbox]')).toHaveLength(0)
+    const select = within(typeSec).getByRole('combobox', { name: 'home.type' })
+    await userEvent.type(select, 'Type 47')
+    await waitFor(() => expect(optionTexts()).toEqual(['Type 47']))
+    await userEvent.click(document.querySelector('.ant-select-item-option') as HTMLElement)
+    expect(onChange.mock.lastCall![0](DEFAULT_VIEW).filters.types).toEqual(['Type 47'])
+  })
+
+  it('searches the categories', async () => {
+    bar(DEFAULT_VIEW, false, vi.fn(), many(30, 'Kind'))
+    const panel = await openPanel()
+    await userEvent.type(within(panel).getByRole('combobox', { name: 'home.category' }), 'Kind 29')
+    await waitFor(() => expect(optionTexts()).toEqual(['Kind 29']))
+  })
+
+  it('searches the condition fields, and an enum past 8 values in a searchable multiple select', async () => {
+    const values = many(32, 'Grade').map((v) => ({ v, tone: 'neutral' as const }))
+    const big = prepareCards({
+      items: [{ id: 'grade', label: 'Grade', formula: 'grade', format: 'text', color: 'enum', text: true, hide: {} }, { id: 'tp', label: 'Target', formula: 'target_price', format: 'price', hide: {} }],
+      keys: { grade: { type: 'enum', source: 'ingest', enumValues: values }, target_price: { type: 'price', source: 'ingest' } },
+      maxVisible: 4,
+      phoneMax: 2,
+      today: '2026-12-18',
+    })
+    const onChange = bar(DEFAULT_VIEW, false, vi.fn(), [], [], ['A'], big)
+    const panel = await openPanel()
+    const cond = panel.querySelector('.rp-home-cond') as HTMLElement
+    expect(cond.querySelectorAll('.ant-tag-checkable')).toHaveLength(0)
+    await userEvent.type(within(cond).getByRole('combobox', { name: 'homeView.cond.values' }), 'Grade 31')
+    await waitFor(() => expect(optionTexts()).toEqual(['Grade 31']))
+    const pops = document.querySelectorAll('.ant-select-dropdown')
+    await userEvent.click(pops[pops.length - 1].querySelector('.ant-select-item-option') as HTMLElement)
+    await userEvent.click(within(cond).getByRole('button', { name: 'homeView.cond.add' }))
+    expect(onChange.mock.lastCall![0](DEFAULT_VIEW).conds).toEqual([{ item: 'grade', op: 'in', v: ['Grade 31'] }])
+    await userEvent.type(within(cond).getByRole('combobox', { name: 'homeView.cond.field' }), 'Targ')
+    await waitFor(() => expect(optionTexts()).toEqual(['Target']))
+  })
+
+  it('keeps a short enum as tags to tap', async () => {
+    const few = prepareCards({
+      items: [{ id: 'grade', label: 'Grade', formula: 'grade', format: 'text', color: 'enum', text: true, hide: {} }],
+      keys: { grade: { type: 'enum', source: 'ingest', enumValues: many(4, 'G').map((v) => ({ v, tone: 'neutral' as const })) } },
+      maxVisible: 4,
+      phoneMax: 2,
+      today: '2026-12-18',
+    })
+    bar(DEFAULT_VIEW, false, vi.fn(), [], [], ['A'], few)
+    const panel = await openPanel()
+    expect(panel.querySelectorAll('.rp-home-cond .ant-tag-checkable')).toHaveLength(4)
+    expect(within(panel).queryByRole('combobox', { name: 'homeView.cond.values' })).toBeNull()
+  })
+})
+

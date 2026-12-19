@@ -5719,5 +5719,10 @@
   "homeView.date.any": "不限",
   "homeView.date.anyShort": "不限",
   "homeView.date.days_one": "{{count}} 天",
-  "homeView.date.days_other": "{{count}} 天"
+  "homeView.date.days_other": "{{count}} 天",
+  "homeView.allTypes": "全部类型",
+  "homeView.cond.values": "取值",
+  "homeView.fields.search": "搜索字段",
+  "homeView.views.search": "搜索视图",
+  "homeView.views.noMatch": "没有匹配的视图"
 }

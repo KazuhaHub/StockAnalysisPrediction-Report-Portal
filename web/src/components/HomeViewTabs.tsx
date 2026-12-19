@@ -1,9 +1,10 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { App, Button, Dropdown, Form, Input, Modal, Radio, Tabs, Tag, Tooltip, Typography, type MenuProps } from 'antd'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { App, Button, Dropdown, Form, Input, Modal, Radio, Tabs, Tag, Tooltip, Typography, type InputRef, type MenuProps } from 'antd'
 import { CheckOutlined, EllipsisOutlined, HomeOutlined, PlusOutlined, StarOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { confirmAction } from './Confirm'
 import { BUILTIN_VIEW_ID, LIVE_DAYS, VIEW_NAME_MAX, type SavedView } from '../lib/homeViews'
+import { SEARCH_PAST } from '../lib/homeView'
 
 // The saved views (ADR 0055 steps 2 and 3): one antd tab per view, at the start of the home bar. A tab's
 // label is the view's name, with at most one small icon (a default, its meaning in a tooltip) and a dot
@@ -49,10 +50,36 @@ export interface HomeViewTabsProps {
 
 type Dialog = { kind: 'saveAs' } | { kind: 'rename'; tab: ViewTab } | null
 
+/** The height a menu opened under this element can take on screen, or null before it is laid out. */
+function roomUnder(el: HTMLElement | null): number | null {
+  const below = el?.getBoundingClientRect().bottom
+  return below === undefined ? null : Math.max(240, Math.floor(window.innerHeight - below - 16))
+}
+
 export default function HomeViewTabs({ tabs, current, dirty, admin, siteDefault, myDefault, liveDays, onAction, compact, extra }: HomeViewTabsProps) {
   const { modal } = App.useApp()
   const { t } = useTranslation()
   const [dialog, setDialog] = useState<Dialog>(null)
+  // The manage menu lists every view (up to 30 shared, 20 of the reader's own and the built-in one):
+  // past SEARCH_PAST a search box narrows it, and each group scrolls in a box of its own.
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  // The room under the trigger when the menu opens: the menu scrolls inside it rather than run off-screen.
+  const [menuRoom, setMenuRoom] = useState<number | null>(null)
+  const manageRef = useRef<HTMLButtonElement>(null)
+  const searchRef = useRef<InputRef>(null)
+  const measureRoom = () => setMenuRoom(roomUnder(manageRef.current))
+  // Kept current while the menu is open: a scroll or a resize changes the room under the trigger.
+  useEffect(() => {
+    if (!menuOpen) return
+    const measureRoom = () => setMenuRoom(roomUnder(manageRef.current))
+    window.addEventListener('resize', measureRoom)
+    window.addEventListener('scroll', measureRoom, true)
+    return () => {
+      window.removeEventListener('resize', measureRoom)
+      window.removeEventListener('scroll', measureRoom, true)
+    }
+  }, [menuOpen])
   const [form] = Form.useForm<{ name: string; scope: ViewScope }>()
   const cur = tabs.find((x) => x.id === current) ?? tabs[0]
   const builtin = (v: ViewTab) => v.id === BUILTIN_VIEW_ID
@@ -144,11 +171,20 @@ export default function HomeViewTabs({ tabs, current, dirty, admin, siteDefault,
       </span>
     ),
   })
-  const group = (scope: ViewScope) => tabs.filter((x) => x.scope === scope)
+  const searchable = tabs.length > SEARCH_PAST
+  const q = searchable ? query.trim().toLowerCase() : ''
+  const group = (scope: ViewScope) => tabs.filter((x) => x.scope === scope && (!q || x.name.toLowerCase().includes(q)))
+  const shared = group('shared')
   const mine = group('mine')
-  const menuItems: NonNullable<MenuProps['items']> = [
-    { type: 'group', key: 'g:shared', label: t('homeView.views.shared'), children: group('shared').map(viewItem) },
+  const viewGroups: NonNullable<MenuProps['items']> = [
+    ...(shared.length ? [{ type: 'group' as const, key: 'g:shared', label: t('homeView.views.shared'), children: shared.map(viewItem) }] : []),
     ...(mine.length ? [{ type: 'group' as const, key: 'g:mine', label: t('homeView.views.mine'), children: mine.map(viewItem) }] : []),
+  ]
+  const menuItems: NonNullable<MenuProps['items']> = [
+    // Both groups in one box that scrolls on its own, so the actions under it stay in reach.
+    viewGroups.length
+      ? { type: 'group' as const, key: 'g:views', className: 'rp-home-vmenu__views', children: viewGroups }
+      : { key: 'none', label: t('homeView.views.noMatch'), disabled: true },
     { type: 'divider' },
     {
       key: 'save',
@@ -229,8 +265,39 @@ export default function HomeViewTabs({ tabs, current, dirty, admin, siteDefault,
           />
         </Tooltip>
       )}
-      <Dropdown menu={{ items: menuItems, onClick: onMenu, selectable: true, selectedKeys: [`v:${cur.id}`] }} trigger={['click']} placement="bottomRight">
-        <Button type="text" icon={<EllipsisOutlined />} aria-label={t('homeView.views.manage')} title={t('homeView.views.manage')} />
+      <Dropdown
+        menu={{ items: menuItems, onClick: onMenu, selectable: true, selectedKeys: [`v:${cur.id}`] }}
+        trigger={['click']}
+        placement="bottomRight"
+        open={menuOpen}
+        onOpenChange={(open) => {
+          setMenuOpen(open)
+          if (open) {
+            measureRoom()
+            // Typing can start at once with a mouse; a touch screen keeps its keyboard down until asked.
+            if (window.matchMedia?.('(pointer: fine)').matches) setTimeout(() => searchRef.current?.focus({ preventScroll: true }), 0)
+          } else setQuery('')
+        }}
+        popupRender={(menu) => (
+          <div className={searchable ? 'rp-home-vmenu rp-home-vmenu--many' : 'rp-home-vmenu'} style={menuRoom ? ({ '--rp-home-vmenu-room': `${menuRoom}px` } as CSSProperties) : undefined}>
+            {searchable && (
+              <div className="rp-home-vmenu__search">
+                <Input
+                  ref={searchRef}
+                  type="search"
+                  allowClear
+                  aria-label={t('homeView.views.search')}
+                  placeholder={t('homeView.views.search')}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </div>
+            )}
+            {menu}
+          </div>
+        )}
+      >
+        <Button ref={manageRef} type="text" icon={<EllipsisOutlined />} aria-label={t('homeView.views.manage')} title={t('homeView.views.manage')} />
       </Dropdown>
     </span>
   )

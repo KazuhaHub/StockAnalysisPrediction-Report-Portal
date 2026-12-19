@@ -5719,5 +5719,10 @@
   "homeView.date.any": "不限",
   "homeView.date.anyShort": "不限",
   "homeView.date.days_one": "{{count}} 天",
-  "homeView.date.days_other": "{{count}} 天"
+  "homeView.date.days_other": "{{count}} 天",
+  "homeView.allTypes": "全部類型",
+  "homeView.cond.values": "取值",
+  "homeView.fields.search": "搜尋欄位",
+  "homeView.views.search": "搜尋檢視",
+  "homeView.views.noMatch": "沒有相符的檢視"
 }

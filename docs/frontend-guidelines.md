@@ -94,6 +94,14 @@ When in doubt, look at how they solve it before inventing a pattern.
   a phone drawer stays a `Segmented` (the fold-to-Select rule above is for card headers and bars);
   every option reads whole at 320 px: use the short label ("7 天", "7d") and give the full name as
   its `title`.
+- **Every picker is built for its largest count.** Design and test each list a reader picks from
+  (filter values, fields, views, enum values) at the most the server allows, with 30-character
+  names, at 1440, 1024, 375 and 320 px. Past 8 options (`SEARCH_PAST` in `lib/homeView.ts`) it is
+  searchable, and a list whose length the data decides (report types, categories) always is: a `Select` with `showSearch` (multiple ones with `maxTagCount="responsive"`, so the
+  control stays one row high), or a search box above a list. A long list scrolls in a box of its
+  own with a `max-height`, so the controls after it stay in reach (a short list reads whole, without
+  one); a menu also never runs past the bottom of the screen. A search box inside a menu leaves the
+  menu's own keys alone (Escape still closes it). Seed the limits before a demo instead of judging with three rows.
 - **Segmented options never touch.** A global rule in `index.css` puts a 2 px gap between the
   options of every segmented control, so a hovered option never merges with the selected one.
 - **Alerts never touch their neighbours.** One rule in `index.css` keeps an `Alert` 12 px from the

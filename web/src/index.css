@@ -1510,11 +1510,13 @@ body {
 }
 .rp-home-viewbar .rp-home-panel .rp-home-sec--cond {
   grid-column: 2;
-  grid-row: 1 / span 3;
+  /* Across every row of the first column (the panel sets how many), so a tall column spreads its
+     height over all of them instead of stretching the first few apart. */
+  grid-row: 1 / span var(--rp-home-panel-rows, 4);
 }
 .rp-home-viewbar .rp-home-panel .rp-home-sec--fields {
   grid-column: 3;
-  grid-row: 1 / span 3;
+  grid-row: 1 / span var(--rp-home-panel-rows, 4);
 }
 .rp-home-viewbar .rp-home-panel .rp-home-sec--inline {
   justify-content: flex-start;
@@ -1555,14 +1557,6 @@ body {
 .rp-home-viewbar .ant-btn .anticon.rp-home-caret {
   font-size: 10px;
   color: var(--ant-color-text-tertiary);
-}
-.rp-home-type-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 16px;
-  max-width: min(420px, calc(100vw - 64px));
-  max-height: 320px;
-  overflow-y: auto;
 }
 .rp-home-date-body {
   display: flex;
@@ -1674,6 +1668,47 @@ body {
 }
 .rp-home-fields__title.ant-typography {
   font-size: 12px;
+  margin-bottom: 6px;
+}
+/* The manage-views menu at its largest (51 views): the views, both groups, scroll in one box of their
+   own so the actions under them stay in reach, and the menu as a whole never outgrows the screen. */
+.rp-home-vmenu {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--rp-home-vmenu-room, calc(100dvh - 160px));
+  background: var(--ant-color-bg-elevated);
+  border-radius: var(--ant-border-radius-lg);
+  box-shadow: var(--ant-box-shadow-secondary);
+}
+.rp-home-vmenu > .ant-dropdown-menu {
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  box-shadow: none;
+}
+.rp-home-vmenu__search {
+  padding: 8px 8px 0;
+}
+.rp-home-vmenu .rp-home-vmenu__views > .ant-dropdown-menu-item-group-title {
+  display: none;
+}
+.rp-home-vmenu .rp-home-vmenu__views > .ant-dropdown-menu-item-group-list {
+  margin: 0;
+}
+/* Only a long list gets a box of its own: a few views read whole. */
+.rp-home-vmenu--many .rp-home-vmenu__views > .ant-dropdown-menu-item-group-list {
+  max-height: min(22vh, 200px);
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* The field list keeps to a box of its own, whatever the number of fields. */
+.rp-home-fields__list {
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rp-home-fields__search.ant-input-affix-wrapper {
   margin-bottom: 6px;
 }
 .rp-home-fields__row {
@@ -1915,7 +1950,6 @@ body {
 .rp-home-sec--inline h4 {
   margin: 0;
 }
-.rp-home-sec .rp-home-type-list,
 .rp-home-sec .rp-home-date-body {
   width: 100%;
   max-width: none;

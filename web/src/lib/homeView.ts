@@ -11,6 +11,8 @@ import { MAX_CONDS, condFromParam, condToParam, readCond, type HomeCond } from '
 export type HomeMode = 'cards' | 'table' | 'list'
 export const HOME_MODES: HomeMode[] = ['cards', 'table', 'list']
 export const DATE_PRESETS = [7, 30, 90] as const
+/** A picker with more options than this is searchable (frontend guidelines: pickers at their largest count). */
+export const SEARCH_PAST = 8
 
 export type HomeDate = { days: number } | { from: string; to: string } | null
 

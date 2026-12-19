@@ -1,5 +1,5 @@
-import { useId, useState, type ReactNode } from 'react'
-import { Alert, Badge, Button, Checkbox, ConfigProvider, DatePicker, Drawer, Dropdown, Flex, Segmented, Select, Switch, Tag, type MenuProps } from 'antd'
+import { useId, useState, type CSSProperties, type ReactNode } from 'react'
+import { Alert, Badge, Button, ConfigProvider, DatePicker, Drawer, Dropdown, Flex, Segmented, Select, Switch, Tag, type MenuProps } from 'antd'
 import {
   AppstoreOutlined,
   BarsOutlined,
@@ -165,12 +165,21 @@ export default function HomeViewBar(props: HomeViewBarProps) {
     </Dropdown>
   )
 
+  // One searchable multiple select at any count (up to 50 types): it stays one row high however many
+  // types exist, and the chips under the bar already spell out every type chosen.
   const typeList = (
-    <Checkbox.Group
-      className="rp-home-type-list"
+    <Select<string[]>
+      mode="multiple"
+      className="rp-home-type-select"
+      aria-label={t('home.type')}
+      allowClear
+      showSearch={{ optionFilterProp: 'label' }}
+      maxTagCount="responsive"
       value={f.types}
-      onChange={(v) => setFilters({ types: v as string[] })}
+      placeholder={t('homeView.allTypes')}
       options={types.map((x) => ({ value: x, label: x }))}
+      onChange={(v) => setFilters({ types: v })}
+      style={{ width: '100%' }}
     />
   )
   const rangeValue: [Dayjs | null, Dayjs | null] | null = !f.date
@@ -210,6 +219,7 @@ export default function HomeViewBar(props: HomeViewBarProps) {
     <Select
       aria-label={t('home.category')}
       allowClear
+      showSearch={{ optionFilterProp: 'label' }}
       value={f.kind || undefined}
       placeholder={t('homeView.allKinds')}
       options={kinds.map((k) => ({ value: k, label: k }))}
@@ -231,6 +241,7 @@ export default function HomeViewBar(props: HomeViewBarProps) {
     <Select
       aria-label={t('home.version')}
       allowClear
+      showSearch={{ optionFilterProp: 'label' }}
       value={f.version || undefined}
       placeholder={t('homeView.allVersions')}
       options={versions}
@@ -246,7 +257,7 @@ export default function HomeViewBar(props: HomeViewBarProps) {
   // The panel: one element for the unfolding panel and the phone drawer.
   const dateBody = narrow ? <Flex vertical gap={8} className="rp-home-date-body">{datePresets}{datePicker}</Flex> : datePicker
   const morePanel = (
-    <div className="rp-home-panel" id={panelId}>
+    <div className="rp-home-panel" id={panelId} style={{ '--rp-home-panel-rows': 4 + (kindSelect ? 1 : 0) + (versionSelect ? 1 : 0) } as CSSProperties}>
       <section className="rp-home-sec"><h4>{t('home.type')}</h4>{typeList}</section>
       <section className="rp-home-sec"><h4>{t('homeView.date.label')}</h4>{dateBody}</section>
       <section className="rp-home-sec"><h4>{t('home.sort')}</h4>{sortControls}</section>

@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { Button, Checkbox, Flex, InputNumber, Select, Space, Tag, Typography } from 'antd'
+import { Button, Checkbox, Flex, Input, InputNumber, Select, Space, Tag, Typography } from 'antd'
 import { ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import type { PreparedCards } from '../lib/cardFields'
 import { LIST_OPS, NUMBER_OPS, OP_SIGN, condKind, condNumber, type CondOp, type HomeCond } from '../lib/homeConds'
+import { SEARCH_PAST } from '../lib/homeView'
 
 // The step-2 controls of the home view bar (ADR 0055): the field-condition editor and the item
 // picker. Both work on the card items the site configured; neither changes that configuration.
@@ -77,7 +78,15 @@ export function CondEditor({ cards, onAdd }: { cards: PreparedCards; onAdd: (c: 
   return (
     <div className="rp-home-cond">
       <Space.Compact block>
-        <Select aria-label={t('homeView.cond.field')} value={field} options={groups} onChange={pickField} style={{ flex: 1, minWidth: 0 }} popupMatchSelectWidth={false} />
+        <Select
+          aria-label={t('homeView.cond.field')}
+          showSearch={{ optionFilterProp: 'label' }}
+          value={field}
+          options={groups}
+          onChange={pickField}
+          style={{ flex: 1, minWidth: 0 }}
+          popupMatchSelectWidth={false}
+        />
         <Select
           aria-label={t('homeView.cond.op')}
           value={op}
@@ -86,7 +95,21 @@ export function CondEditor({ cards, onAdd }: { cards: PreparedCards; onAdd: (c: 
           options={ops.map((o) => ({ value: o, label: o === 'in' || o === 'nin' ? t(`homeView.cond.${o}`) : OP_SIGN[o] }))}
         />
       </Space.Compact>
-      {kind.kind === 'enum' ? (
+      {kind.kind === 'enum' && kind.values.length > SEARCH_PAST ? (
+        // Up to 32 values (reportfield.MaxEnumValues): a searchable select keeps it one row high.
+        <Select<string[]>
+          mode="multiple"
+          aria-label={t('homeView.cond.values')}
+          placeholder={t('homeView.cond.values')}
+          showSearch={{ optionFilterProp: 'label' }}
+          maxTagCount="responsive"
+          allowClear
+          value={values}
+          onChange={setValues}
+          options={kind.values.map((x) => ({ value: x, label: x }))}
+          style={{ width: '100%' }}
+        />
+      ) : kind.kind === 'enum' ? (
         <Flex wrap gap={6} className="rp-home-cond__values">
           {kind.values.map((x) => (
             <Tag.CheckableTag
@@ -119,22 +142,44 @@ export function CondEditor({ cards, onAdd }: { cards: PreparedCards; onAdd: (c: 
 /** Which card items show, and in what order: the table's columns, the list's first two. */
 export function FieldsPicker({ cards, items, onChange }: { cards: PreparedCards; items: string[] | null; onChange: (items: string[] | null) => void }) {
   const { t } = useTranslation()
+  const [query, setQuery] = useState('')
   const all = cards.items.map((p) => p.item.id)
   const on = items ? items.filter((id) => all.includes(id)) : all
   const off = all.filter((id) => !on.includes(id))
   const label = (id: string) => cards.items.find((p) => p.item.id === id)?.item.label ?? id
+  const q = query.trim().toLowerCase()
+  const shown = [...on, ...off].filter((id) => !q || label(id).toLowerCase().includes(q))
+  // A move swaps with the next shown field, so it visibly moves while the list is filtered.
+  const shownOn = shown.filter((id) => on.includes(id))
   const move = (id: string, d: -1 | 1) => {
-    const i = on.indexOf(id)
-    const j = i + d
-    if (j < 0 || j >= on.length) return
+    const k = shownOn.indexOf(id)
+    const other = shownOn[k + d]
+    if (other === undefined) return
     const next = [...on]
+    const i = next.indexOf(id)
+    const j = next.indexOf(other)
     ;[next[i], next[j]] = [next[j], next[i]]
     onChange(next)
   }
   return (
     <div className="rp-home-fields">
       <Typography.Text type="secondary" className="rp-home-fields__title">{t('homeView.fields.title')}</Typography.Text>
-      {[...on, ...off].map((id) => {
+      {/* The site allows 8 card items today (homecard.MaxItems); past 8 the list is searchable, and it
+          scrolls in a box of its own either way. */}
+      {all.length > SEARCH_PAST && (
+        <Input
+          type="search"
+          size="small"
+          allowClear
+          className="rp-home-fields__search"
+          aria-label={t('homeView.fields.search')}
+          placeholder={t('homeView.fields.search')}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
+      <div className="rp-home-fields__list">
+        {shown.map((id) => {
         const i = on.indexOf(id)
         return (
           <div key={id} className="rp-home-fields__row">
@@ -143,13 +188,14 @@ export function FieldsPicker({ cards, items, onChange }: { cards: PreparedCards;
             </Checkbox>
             {i >= 0 && (
               <span className="rp-home-fields__move">
-                <Button type="text" size="small" icon={<ArrowUpOutlined />} disabled={i === 0} aria-label={`${t('homeView.fields.up')} ${label(id)}`} onClick={() => move(id, -1)} />
-                <Button type="text" size="small" icon={<ArrowDownOutlined />} disabled={i === on.length - 1} aria-label={`${t('homeView.fields.down')} ${label(id)}`} onClick={() => move(id, 1)} />
+                <Button type="text" size="small" icon={<ArrowUpOutlined />} disabled={shownOn.indexOf(id) === 0} aria-label={`${t('homeView.fields.up')} ${label(id)}`} onClick={() => move(id, -1)} />
+                <Button type="text" size="small" icon={<ArrowDownOutlined />} disabled={shownOn.indexOf(id) === shownOn.length - 1} aria-label={`${t('homeView.fields.down')} ${label(id)}`} onClick={() => move(id, 1)} />
               </span>
             )}
           </div>
         )
       })}
+      </div>
       {items && (
         <Button type="link" size="small" className="rp-home-fields__reset" onClick={() => onChange(null)}>
           {t('homeView.fields.reset')}

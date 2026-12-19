@@ -22,12 +22,12 @@ afterEach(cleanup)
 const tab = (id: string, scope: ViewTab['scope'], name = id): ViewTab => ({ id, name, scope, view: DEFAULT_VIEW })
 const TABS = [tab(BUILTIN_VIEW_ID, 'shared', 'All'), tab('s1', 'shared', 'Site'), tab('m1', 'mine', 'Mine')]
 
-function show(current: string, opts: { admin?: boolean; dirty?: boolean; siteDefault?: string; myDefault?: string | null } = {}) {
+function show(current: string, opts: { admin?: boolean; dirty?: boolean; siteDefault?: string; myDefault?: string | null; tabs?: ViewTab[] } = {}) {
   const onAction = vi.fn<(a: ViewAction) => void>()
   render(
     <AntApp>
       <HomeViewTabs
-        tabs={TABS}
+        tabs={opts.tabs ?? TABS}
         current={current}
         dirty={opts.dirty ?? false}
         admin={opts.admin ?? false}
@@ -230,3 +230,60 @@ describe('HomeViewTabs', () => {
     expect(screen.getByRole('dialog')).toBeTruthy()
   })
 })
+
+// At the limits (30 shared views, 20 of the reader's own, the built-in one), scrolling the tabs is not
+// a way to find a view: the manage menu lists them all, searchable, in one scroll box of their own.
+describe('HomeViewTabs at its largest counts', () => {
+  const long = (i: number, who: string) => `${who} view number ${String(i).padStart(2, '0')} long name`.slice(0, 30)
+  const MANY = [
+    tab(BUILTIN_VIEW_ID, 'shared', 'All'),
+    ...Array.from({ length: 30 }, (_, i) => tab(`s${i + 1}`, 'shared', long(i + 1, 'Shared'))),
+    ...Array.from({ length: 20 }, (_, i) => tab(`m${i + 1}`, 'mine', long(i + 1, 'Mine'))),
+  ]
+  const viewNames = (menu: HTMLElement) => [...menu.querySelectorAll('.rp-home-vpick__name')].map((x) => x.textContent)
+
+  it('finds any view from a search in the manage menu', async () => {
+    const onAction = show('s1', { tabs: MANY })
+    const menu = await openMenu('s1')
+    expect(viewNames(menu)).toHaveLength(51)
+    await userEvent.type(screen.getByRole('searchbox', { name: 'homeView.views.search' }), 'mine view number 17')
+    const filtered = await screen.findByRole('menu')
+    expect(viewNames(filtered)).toEqual([long(17, 'Mine')])
+    expect(within(filtered).queryByText('homeView.views.shared')).toBeNull()
+    await userEvent.click(within(filtered).getByText(long(17, 'Mine')))
+    expect(onAction).toHaveBeenCalledWith({ kind: 'select', id: 'm17' })
+  })
+
+  it('says when nothing matches, and keeps the actions', async () => {
+    show('s1', { tabs: MANY })
+    await openMenu('s1')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'homeView.views.search' }), 'zzz')
+    const menu = await screen.findByRole('menu')
+    expect(viewNames(menu)).toEqual([])
+    expect(within(menu).getByText('homeView.views.noMatch')).toBeTruthy()
+    expect(within(menu).getByText('homeView.views.saveAs')).toBeTruthy()
+  })
+
+  it('closes on Escape from the search box, and opens again with the search cleared', async () => {
+    show('s1', { tabs: MANY })
+    await openMenu('s1')
+    const box = screen.getByRole('searchbox', { name: 'homeView.views.search' })
+    await userEvent.type(box, 'mine')
+    await userEvent.keyboard('{Escape}')
+    // Closing: leaving (jsdom never finishes the motion) or hidden.
+    await waitFor(() => expect(document.querySelector('.rp-home-vmenu')!.closest('.ant-dropdown')!.className).toMatch(/ant-dropdown-hidden|-leave/))
+    const menu = await openMenu('s1')
+    expect((screen.getByRole('searchbox', { name: 'homeView.views.search' }) as HTMLInputElement).value).toBe('')
+    expect(viewNames(menu)).toHaveLength(51)
+  })
+
+  it('has no search box and no scroll box for a few views', async () => {
+    const few = MANY.slice(0, 8)
+    show('s1', { tabs: few })
+    const menu = await openMenu('s1')
+    expect(viewNames(menu)).toHaveLength(8)
+    expect(screen.queryByRole('searchbox', { name: 'homeView.views.search' })).toBeNull()
+    expect(document.querySelector('.rp-home-vmenu--many')).toBeNull()
+  })
+})
+
