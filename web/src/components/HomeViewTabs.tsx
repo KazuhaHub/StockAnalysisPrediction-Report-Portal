@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { App, Button, Dropdown, Form, Input, Modal, Radio, Tabs, Tag, Tooltip, Typography, type InputRef, type MenuProps } from 'antd'
-import { CheckOutlined, EllipsisOutlined, HomeOutlined, PlusOutlined, StarOutlined } from '@ant-design/icons'
+import { CheckOutlined, DownOutlined, EllipsisOutlined, HomeOutlined, PlusOutlined, StarOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { confirmAction } from './Confirm'
 import { BUILTIN_VIEW_ID, LIVE_DAYS, VIEW_NAME_MAX, type SavedView } from '../lib/homeViews'
@@ -10,7 +10,8 @@ import { SEARCH_PAST } from '../lib/homeView'
 // label is the view's name, with at most one small icon (a default, its meaning in a tooltip) and a dot
 // while the open view differs from the one saved. Nothing to press lives inside a label, so the ink
 // bar measures the name alone (frontend guidelines): revert and save (while changed), "+" (save as)
-// and the ⋯ "manage views" menu sit in the tab bar's extra content, followed by the bar's own controls.
+// and the ⋯ "manage views" menu sit in the tab bar's extra content, followed by the bar's own controls
+// on a wider screen (a phone gives those a row of their own).
 // The menu lists the site's views and the reader's own with the defaults tagged, then what can be
 // done with the open view.
 
@@ -50,36 +51,39 @@ export interface HomeViewTabsProps {
 
 type Dialog = { kind: 'saveAs' } | { kind: 'rename'; tab: ViewTab } | null
 
-/** The height a menu opened under this element can take on screen, or null before it is laid out. */
-function roomUnder(el: HTMLElement | null): number | null {
-  const below = el?.getBoundingClientRect().bottom
-  return below === undefined ? null : Math.max(240, Math.floor(window.innerHeight - below - 16))
+/** The room a menu opened under this element can take on screen, or null before it is laid out. */
+function roomUnder(el: HTMLElement | null): { height: number; width: number } | null {
+  const r = el?.getBoundingClientRect()
+  if (!r) return null
+  // Opened under its trigger's right edge: as wide as fits between the screen's left gutter and that edge.
+  return { height: Math.max(240, Math.floor(window.innerHeight - r.bottom - 16)), width: Math.max(200, Math.min(300, Math.floor(r.right - 12))) }
 }
 
 export default function HomeViewTabs({ tabs, current, dirty, admin, siteDefault, myDefault, liveDays, onAction, compact, extra }: HomeViewTabsProps) {
   const { modal } = App.useApp()
   const { t } = useTranslation()
   const [dialog, setDialog] = useState<Dialog>(null)
-  // The manage menu lists every view (up to 30 shared, 20 of the reader's own and the built-in one):
-  // past SEARCH_PAST a search box narrows it, and each group scrolls in a box of its own.
-  const [menuOpen, setMenuOpen] = useState(false)
+  // The view list beside the tabs has every view (up to 30 shared, 20 of the reader's own and the
+  // built-in one) and only that: past SEARCH_PAST a search box narrows it. The ⋯ menu acts on the open
+  // view. Two short menus, each about one thing, instead of one long one about both.
+  const [listOpen, setListOpen] = useState(false)
   const [query, setQuery] = useState('')
-  // The room under the trigger when the menu opens: the menu scrolls inside it rather than run off-screen.
-  const [menuRoom, setMenuRoom] = useState<number | null>(null)
-  const manageRef = useRef<HTMLButtonElement>(null)
+  // The room under the trigger when the list opens: the list scrolls inside it rather than run off-screen.
+  const [listRoom, setListRoom] = useState<{ height: number; width: number } | null>(null)
+  const listRef = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<InputRef>(null)
-  const measureRoom = () => setMenuRoom(roomUnder(manageRef.current))
-  // Kept current while the menu is open: a scroll or a resize changes the room under the trigger.
+  const measureRoom = () => setListRoom(roomUnder(listRef.current))
+  // Kept current while the list is open: a scroll or a resize changes the room under the trigger.
   useEffect(() => {
-    if (!menuOpen) return
-    const measureRoom = () => setMenuRoom(roomUnder(manageRef.current))
+    if (!listOpen) return
+    const measureRoom = () => setListRoom(roomUnder(listRef.current))
     window.addEventListener('resize', measureRoom)
     window.addEventListener('scroll', measureRoom, true)
     return () => {
       window.removeEventListener('resize', measureRoom)
       window.removeEventListener('scroll', measureRoom, true)
     }
-  }, [menuOpen])
+  }, [listOpen])
   const [form] = Form.useForm<{ name: string; scope: ViewScope }>()
   const cur = tabs.find((x) => x.id === current) ?? tabs[0]
   const builtin = (v: ViewTab) => v.id === BUILTIN_VIEW_ID
@@ -165,7 +169,7 @@ export default function HomeViewTabs({ tabs, current, dirty, admin, siteDefault,
     key: `v:${v.id}`,
     icon: <CheckOutlined className={v.id === cur.id ? 'rp-home-vpick__check' : 'rp-home-vpick__check rp-home-vpick__check--off'} />,
     label: (
-      <span className="rp-home-vpick__item">
+      <span className="rp-home-vpick__item" title={v.name}>
         <span className="rp-home-vpick__name">{v.name}</span>
         {tag(v) && <Tag color="blue" className="rp-home-vpick__tag">{tag(v)}</Tag>}
       </span>
@@ -176,32 +180,36 @@ export default function HomeViewTabs({ tabs, current, dirty, admin, siteDefault,
   const group = (scope: ViewScope) => tabs.filter((x) => x.scope === scope && (!q || x.name.toLowerCase().includes(q)))
   const shared = group('shared')
   const mine = group('mine')
-  const viewGroups: NonNullable<MenuProps['items']> = [
+  const listItems: NonNullable<MenuProps['items']> = [
     ...(shared.length ? [{ type: 'group' as const, key: 'g:shared', label: t('homeView.views.shared'), children: shared.map(viewItem) }] : []),
     ...(mine.length ? [{ type: 'group' as const, key: 'g:mine', label: t('homeView.views.mine'), children: mine.map(viewItem) }] : []),
   ]
+  if (!listItems.length) listItems.push({ key: 'none', label: t('homeView.views.noMatch'), disabled: true })
+  // Save and revert are there only while the open view differs from the one saved, and only where the
+  // buttons beside the tabs are not (a phone): never the same action twice on one screen.
   const menuItems: NonNullable<MenuProps['items']> = [
-    // Both groups in one box that scrolls on its own, so the actions under it stay in reach.
-    viewGroups.length
-      ? { type: 'group' as const, key: 'g:views', className: 'rp-home-vmenu__views', children: viewGroups }
-      : { key: 'none', label: t('homeView.views.noMatch'), disabled: true },
-    { type: 'divider' },
-    {
-      key: 'save',
-      label: t('homeView.views.save'),
-      title: saveBlocked || undefined,
-      disabled: !dirty || !!saveBlocked,
-      extra: saveBlocked ? <span className="rp-home-vmenu__extra">{builtin(cur) ? t('homeView.views.builtin') : t('homeView.views.onlyAdmin')}</span> : undefined,
-    },
+    ...(dirty && compact
+      ? [
+          {
+            key: 'save',
+            label: t('homeView.views.save'),
+            title: saveBlocked || undefined,
+            disabled: !!saveBlocked,
+            extra: saveBlocked ? <span className="rp-home-vmenu__extra">{builtin(cur) ? t('homeView.views.builtin') : t('homeView.views.onlyAdmin')}</span> : undefined,
+          },
+        ]
+      : []),
     { key: 'saveAs', label: t('homeView.views.saveAs') },
-    { key: 'revert', label: t('homeView.views.revert'), disabled: !dirty },
+    ...(dirty && compact ? [{ key: 'revert', label: t('homeView.views.revert') }] : []),
     { type: 'divider' },
     ...actions(cur),
   ]
+  const onList: MenuProps['onClick'] = ({ key }) => {
+    if (key.startsWith('v:')) onAction({ kind: 'select', id: key.slice(2) })
+  }
   const onMenu: MenuProps['onClick'] = ({ key }) => {
     const v = cur
-    if (key.startsWith('v:')) onAction({ kind: 'select', id: key.slice(2) })
-    else if (key === 'save') onAction({ kind: 'save' })
+    if (key === 'save') onAction({ kind: 'save' })
     else if (key === 'saveAs') openDialog({ kind: 'saveAs' })
     else if (key === 'revert') onAction({ kind: 'revert' })
     else if (key === 'rename') openDialog({ kind: 'rename', tab: v })
@@ -266,22 +274,22 @@ export default function HomeViewTabs({ tabs, current, dirty, admin, siteDefault,
         </Tooltip>
       )}
       <Dropdown
-        menu={{ items: menuItems, onClick: onMenu, selectable: true, selectedKeys: [`v:${cur.id}`] }}
+        menu={{ items: listItems, onClick: onList, selectable: true, selectedKeys: [`v:${cur.id}`] }}
         trigger={['click']}
         placement="bottomRight"
-        open={menuOpen}
+        open={listOpen}
         onOpenChange={(open) => {
-          setMenuOpen(open)
+          setListOpen(open)
           if (open) {
             measureRoom()
             // Typing can start at once with a mouse; a touch screen keeps its keyboard down until asked.
-            if (window.matchMedia?.('(pointer: fine)').matches) setTimeout(() => searchRef.current?.focus({ preventScroll: true }), 0)
+            if (searchable && window.matchMedia?.('(pointer: fine)').matches) setTimeout(() => searchRef.current?.focus({ preventScroll: true }), 0)
           } else setQuery('')
         }}
         popupRender={(menu) => (
-          <div className={searchable ? 'rp-home-vmenu rp-home-vmenu--many' : 'rp-home-vmenu'} style={menuRoom ? ({ '--rp-home-vmenu-room': `${menuRoom}px` } as CSSProperties) : undefined}>
+          <div className="rp-home-vlist" style={listRoom ? ({ '--rp-home-vlist-room': `${listRoom.height}px`, '--rp-home-vlist-width': `${listRoom.width}px` } as CSSProperties) : undefined}>
             {searchable && (
-              <div className="rp-home-vmenu__search">
+              <div className="rp-home-vlist__search">
                 <Input
                   ref={searchRef}
                   type="search"
@@ -297,7 +305,10 @@ export default function HomeViewTabs({ tabs, current, dirty, admin, siteDefault,
           </div>
         )}
       >
-        <Button ref={manageRef} type="text" icon={<EllipsisOutlined />} aria-label={t('homeView.views.manage')} title={t('homeView.views.manage')} />
+        <Button ref={listRef} type="text" icon={<DownOutlined />} aria-label={t('homeView.views.list')} title={t('homeView.views.list')} />
+      </Dropdown>
+      <Dropdown menu={{ items: menuItems, onClick: onMenu }} trigger={['click']} placement="bottomRight" rootClassName="rp-home-vmenu">
+        <Button type="text" icon={<EllipsisOutlined />} aria-label={t('homeView.views.manage')} title={t('homeView.views.manage')} />
       </Dropdown>
     </span>
   )

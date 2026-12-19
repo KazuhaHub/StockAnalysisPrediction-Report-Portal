@@ -20,7 +20,8 @@ import Expand from './Expand'
 const { RangePicker } = DatePicker
 
 // The home view's controls (ADR 0055): one bar, the saved views' tabs on the left (the `tabs` slot)
-// and, in the tab bar's extra content on the right, the filter button and the display mode. Every
+// and, in the tab bar's extra content on the right, the filter button and the display mode (on a
+// phone those two take a row of their own under the tabs, which keep the full width). Every
 // filter and the sort are in one panel behind the filter button; it unfolds under the bar on a wider
 // screen and is part of the bottom drawer on a phone. The filters in use, and a sort other than the
 // default (newest report first), show as removable chips on their own line under the bar and count
@@ -326,8 +327,10 @@ export default function HomeViewBar(props: HomeViewBarProps) {
   )
 
   if (narrow) {
-    const phoneExtra = (
-      <div className="rp-home-viewbar__extra">
+    // A phone has no width to share: the tabs (and their ⋯ menu) take a row of their own, and the
+    // filter and the display mode the row under them.
+    const phoneTools = (
+      <div className="rp-home-viewbar__extra rp-home-viewbar__tools">
         <span data-rp-item="filter" className="rp-home-item">
           <Badge count={count} size="small">
             <Button icon={<FilterOutlined />} onClick={() => setDrawer(true)} aria-label={count ? `${t('homeView.filtersAndSort')} (${count})` : t('homeView.filtersAndSort')}>
@@ -340,7 +343,8 @@ export default function HomeViewBar(props: HomeViewBarProps) {
     )
     return (
       <div className="rp-home-viewbar">
-        <div className="rp-home-viewbar__row">{tabs ? tabs(phoneExtra) : phoneExtra}</div>
+        {tabs && <div className="rp-home-viewbar__row">{tabs(null)}</div>}
+        {phoneTools}
         {chipRow}
         {note}
         <Drawer

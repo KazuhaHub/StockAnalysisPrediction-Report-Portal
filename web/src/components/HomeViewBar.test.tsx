@@ -231,6 +231,37 @@ describe('HomeViewBar', () => {
 // field (reportfield.MaxEnumValues). Past 8 options a picker is searchable.
 const many = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => `${prefix} ${String(i + 1).padStart(2, '0')}`)
 
+// On a phone the view tabs take a row of their own (the ⋯ menu at its end, from the tabs), and the
+// filter and the display mode a second row: the tabs get the whole width instead of a third of it.
+describe('HomeViewBar on a phone', () => {
+  it('gives the tabs their own row and puts the filter and the display mode on the next', () => {
+    bar(DEFAULT_VIEW, true)
+    const slot = document.querySelector('.tabs-slot') as HTMLElement
+    expect(slot.querySelector('[data-rp-item="filter"], [data-rp-item="mode"]')).toBeNull()
+    const tools = document.querySelector('.rp-home-viewbar__tools') as HTMLElement
+    expect(tools).toBeTruthy()
+    expect(within(tools).getByRole('button', { name: 'homeView.filtersAndSort' })).toBeTruthy()
+    expect(tools.querySelector('[data-rp-item="mode"]')).toBeTruthy()
+    // Tabs first, then the tools row.
+    expect(slot.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('keeps the filter and the display mode when there are no view tabs', () => {
+    render(
+      <HomeViewBar view={DEFAULT_VIEW} onChange={() => {}} types={['A']} kinds={[]} versions={[]} cards={cards} keyword="" onClearKeyword={() => {}} onClearAll={() => {}} narrow total={1} today="2026-12-18" />,
+    )
+    const tools = document.querySelector('.rp-home-viewbar__tools') as HTMLElement
+    expect(within(tools).getByRole('button', { name: 'homeView.filtersAndSort' })).toBeTruthy()
+    expect(tools.querySelector('[data-rp-item="mode"]')).toBeTruthy()
+  })
+
+  it('keeps one row on a desktop', () => {
+    bar(DEFAULT_VIEW, false)
+    expect(document.querySelector('.rp-home-viewbar__tools')).toBeNull()
+    expect((document.querySelector('.tabs-slot') as HTMLElement).querySelector('[data-rp-item="mode"]')).toBeTruthy()
+  })
+})
+
 describe('HomeViewBar at its largest counts', () => {
   async function openPanel() {
     await userEvent.click(screen.getByRole('button', { name: /^homeView\.filter/ }))

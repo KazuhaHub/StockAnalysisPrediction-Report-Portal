@@ -5724,5 +5724,6 @@
   "homeView.cond.values": "Values",
   "homeView.fields.search": "Search fields",
   "homeView.views.search": "Search views",
-  "homeView.views.noMatch": "No matching views"
+  "homeView.views.noMatch": "No matching views",
+  "homeView.views.list": "All views"
 }

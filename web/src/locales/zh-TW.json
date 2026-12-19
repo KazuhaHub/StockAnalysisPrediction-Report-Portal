@@ -5724,5 +5724,6 @@
   "homeView.cond.values": "取值",
   "homeView.fields.search": "搜尋欄位",
   "homeView.views.search": "搜尋檢視",
-  "homeView.views.noMatch": "沒有相符的檢視"
+  "homeView.views.noMatch": "沒有相符的檢視",
+  "homeView.views.list": "全部檢視"
 }

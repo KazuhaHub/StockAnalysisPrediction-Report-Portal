@@ -22,7 +22,7 @@ afterEach(cleanup)
 const tab = (id: string, scope: ViewTab['scope'], name = id): ViewTab => ({ id, name, scope, view: DEFAULT_VIEW })
 const TABS = [tab(BUILTIN_VIEW_ID, 'shared', 'All'), tab('s1', 'shared', 'Site'), tab('m1', 'mine', 'Mine')]
 
-function show(current: string, opts: { admin?: boolean; dirty?: boolean; siteDefault?: string; myDefault?: string | null; tabs?: ViewTab[] } = {}) {
+function show(current: string, opts: { admin?: boolean; dirty?: boolean; siteDefault?: string; myDefault?: string | null; tabs?: ViewTab[]; compact?: boolean } = {}) {
   const onAction = vi.fn<(a: ViewAction) => void>()
   render(
     <AntApp>
@@ -30,6 +30,7 @@ function show(current: string, opts: { admin?: boolean; dirty?: boolean; siteDef
         tabs={opts.tabs ?? TABS}
         current={current}
         dirty={opts.dirty ?? false}
+        compact={opts.compact ?? false}
         admin={opts.admin ?? false}
         siteDefault={opts.siteDefault ?? 's1'}
         myDefault={opts.myDefault ?? null}
@@ -46,6 +47,11 @@ function show(current: string, opts: { admin?: boolean; dirty?: boolean; siteDef
 async function openMenu(_name: string) {
   await userEvent.click(screen.getByRole('button', { name: 'homeView.views.manage' }))
   return screen.findByRole('menu')
+}
+// The view list: every view, grouped, the defaults tagged; choosing one is all it does.
+async function openViews() {
+  await userEvent.click(screen.getByRole('button', { name: 'homeView.views.list' }))
+  return (await screen.findAllByRole('menu')).find((m) => m.closest('.rp-home-vlist')) as HTMLElement
 }
 async function openSaveAs(name: string) {
   await userEvent.click(within(await openMenu(name)).getByText('homeView.views.saveAs'))
@@ -74,10 +80,23 @@ describe('HomeViewTabs', () => {
     expect(screen.getByRole('button', { name: 'Filters' })).toBeTruthy()
     await userEvent.click(screen.getByRole('tab', { name: /Site/ }))
     expect(onAction).toHaveBeenCalledWith({ kind: 'select', id: 's1' })
-    const menu = await openMenu('Mine')
+    const list = await openViews()
     for (const k of ['homeView.views.shared', 'homeView.views.mine', 'homeView.views.siteDefault', 'homeView.views.myDefault']) {
-      expect(within(menu).getByText(k)).toBeTruthy()
+      expect(within(list).getByText(k)).toBeTruthy()
     }
+    await userEvent.click(within(list).getByText('Site'))
+    expect(onAction).toHaveBeenLastCalledWith({ kind: 'select', id: 's1' })
+  })
+
+  it('keeps the views out of the ⋯ menu, and save and revert out of it until the view changes', async () => {
+    show('m1')
+    const menu = await openMenu('Mine')
+    expect(menu.closest('.rp-home-vlist')).toBeNull()
+    for (const name of ['All', 'Site', 'Mine']) expect(within(menu).queryByText(name)).toBeNull()
+    expect(within(menu).queryByText('homeView.views.save')).toBeNull()
+    expect(within(menu).queryByText('homeView.views.revert')).toBeNull()
+    expect(within(menu).getByText('homeView.views.saveAs')).toBeTruthy()
+    expect(within(menu).getByText('homeView.views.rename')).toBeTruthy()
   })
 
   it('marks a changed view with a dot on its tab and offers revert and save beside the tabs only then', async () => {
@@ -93,8 +112,22 @@ describe('HomeViewTabs', () => {
     expect(onAction).toHaveBeenCalledWith({ kind: 'save' })
     await userEvent.click(screen.getByRole('button', { name: 'homeView.views.revert' }))
     expect(onAction).toHaveBeenCalledWith({ kind: 'revert' })
+    // Beside the tabs, not again in the menu.
     const menu = await openMenu('Mine')
+    expect(within(menu).queryByText('homeView.views.save')).toBeNull()
+    expect(within(menu).queryByText('homeView.views.revert')).toBeNull()
+  })
+
+  it('saves and reverts from the ⋯ menu on a phone, where the tabs have no buttons beside them', async () => {
+    const onAction = show('m1', { dirty: true, compact: true })
+    expect(screen.queryByRole('button', { name: 'homeView.views.save' })).toBeNull()
+    let menu = await openMenu('Mine')
     for (const k of ['homeView.views.save', 'homeView.views.saveAs', 'homeView.views.revert']) expect(disabled(item(menu, k))).toBe(false)
+    await userEvent.click(within(menu).getByText('homeView.views.save'))
+    expect(onAction).toHaveBeenLastCalledWith({ kind: 'save' })
+    menu = await openMenu('Mine')
+    await userEvent.click(within(menu).getByText('homeView.views.revert'))
+    expect(onAction).toHaveBeenLastCalledWith({ kind: 'revert' })
   })
 
   it('saves as a new view from the "+" beside the tabs', async () => {
@@ -126,10 +159,12 @@ describe('HomeViewTabs', () => {
   })
 
   it('keeps a reader to "save as" into their own views when a shared view changed', async () => {
+    // On a phone the ⋯ menu offers save, held back with its reason.
+    show('s1', { dirty: true, compact: true })
+    expect(disabled(item(await openMenu('Site'), 'homeView.views.save'))).toBe(true)
+    cleanup()
     const onAction = show('s1', { dirty: true })
     expect(screen.queryByRole('button', { name: 'homeView.views.save' })).toBeNull()
-    expect(disabled(item(await openMenu('Site'), 'homeView.views.save'))).toBe(true)
-    await userEvent.keyboard('{Escape}')
     // Beside the tabs only revert and "+" (save as new view), which says why there is no save.
     expect(screen.getByRole('button', { name: 'homeView.views.revert' })).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'homeView.views.saveAs' }))
@@ -242,48 +277,46 @@ describe('HomeViewTabs at its largest counts', () => {
   ]
   const viewNames = (menu: HTMLElement) => [...menu.querySelectorAll('.rp-home-vpick__name')].map((x) => x.textContent)
 
-  it('finds any view from a search in the manage menu', async () => {
+  it('finds any view from a search in the view list', async () => {
     const onAction = show('s1', { tabs: MANY })
-    const menu = await openMenu('s1')
+    const menu = await openViews()
     expect(viewNames(menu)).toHaveLength(51)
     await userEvent.type(screen.getByRole('searchbox', { name: 'homeView.views.search' }), 'mine view number 17')
-    const filtered = await screen.findByRole('menu')
+    const filtered = document.querySelector('.rp-home-vlist') as HTMLElement
     expect(viewNames(filtered)).toEqual([long(17, 'Mine')])
     expect(within(filtered).queryByText('homeView.views.shared')).toBeNull()
     await userEvent.click(within(filtered).getByText(long(17, 'Mine')))
     expect(onAction).toHaveBeenCalledWith({ kind: 'select', id: 'm17' })
   })
 
-  it('says when nothing matches, and keeps the actions', async () => {
+  it('says when nothing matches', async () => {
     show('s1', { tabs: MANY })
-    await openMenu('s1')
+    await openViews()
     await userEvent.type(screen.getByRole('searchbox', { name: 'homeView.views.search' }), 'zzz')
-    const menu = await screen.findByRole('menu')
-    expect(viewNames(menu)).toEqual([])
-    expect(within(menu).getByText('homeView.views.noMatch')).toBeTruthy()
-    expect(within(menu).getByText('homeView.views.saveAs')).toBeTruthy()
+    const list = document.querySelector('.rp-home-vlist') as HTMLElement
+    expect(viewNames(list)).toEqual([])
+    expect(within(list).getByText('homeView.views.noMatch')).toBeTruthy()
   })
 
   it('closes on Escape from the search box, and opens again with the search cleared', async () => {
     show('s1', { tabs: MANY })
-    await openMenu('s1')
+    await openViews()
     const box = screen.getByRole('searchbox', { name: 'homeView.views.search' })
     await userEvent.type(box, 'mine')
     await userEvent.keyboard('{Escape}')
     // Closing: leaving (jsdom never finishes the motion) or hidden.
-    await waitFor(() => expect(document.querySelector('.rp-home-vmenu')!.closest('.ant-dropdown')!.className).toMatch(/ant-dropdown-hidden|-leave/))
-    const menu = await openMenu('s1')
+    await waitFor(() => expect(document.querySelector('.rp-home-vlist')!.closest('.ant-dropdown')!.className).toMatch(/ant-dropdown-hidden|-leave/))
+    const menu = await openViews()
     expect((screen.getByRole('searchbox', { name: 'homeView.views.search' }) as HTMLInputElement).value).toBe('')
     expect(viewNames(menu)).toHaveLength(51)
   })
 
-  it('has no search box and no scroll box for a few views', async () => {
+  it('has no search box for a few views', async () => {
     const few = MANY.slice(0, 8)
     show('s1', { tabs: few })
-    const menu = await openMenu('s1')
+    const menu = await openViews()
     expect(viewNames(menu)).toHaveLength(8)
     expect(screen.queryByRole('searchbox', { name: 'homeView.views.search' })).toBeNull()
-    expect(document.querySelector('.rp-home-vmenu--many')).toBeNull()
   })
 })
 

@@ -101,7 +101,12 @@ When in doubt, look at how they solve it before inventing a pattern.
   control stays one row high), or a search box above a list. A long list scrolls in a box of its
   own with a `max-height`, so the controls after it stay in reach (a short list reads whole, without
   one); a menu also never runs past the bottom of the screen. A search box inside a menu leaves the
-  menu's own keys alone (Escape still closes it). Seed the limits before a demo instead of judging with three rows.
+  menu's own keys alone (Escape still closes it). Seed the limits before a demo instead of judging
+  with three rows.
+- **A menu is about one thing.** Choosing among many items (the home page's view list) and acting on
+  the open item (its ⋯ menu) are two menus, never one long one; an action that cannot apply right
+  now (save with nothing changed) is left out rather than shown greyed out, unless its reason is
+  the only place that explains a rule (rename on a shared view).
 - **Segmented options never touch.** A global rule in `index.css` puts a 2 px gap between the
   options of every segmented control, so a hovered option never merges with the selected one.
 - **Alerts never touch their neighbours.** One rule in `index.css` keeps an `Alert` 12 px from the

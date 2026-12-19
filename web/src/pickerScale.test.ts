@@ -18,11 +18,16 @@ describe('long pickers scroll in their own box', () => {
     expect(r).toMatch(/overflow-y:\s*auto/)
   })
 
-  it('each group of views in the manage menu, and the menu as a whole', () => {
-    const group = ruleFor(/\.rp-home-vmenu--many \.rp-home-vmenu__views > \.ant-dropdown-menu-item-group-list/)
-    expect(group).toMatch(/max-height:/)
-    expect(group).toMatch(/overflow-y:\s*auto/)
-    const menu = ruleFor(/\.rp-home-vmenu > \.ant-dropdown-menu/)
+  it('the ⋯ menu of the open view', () => {
+    const menu = ruleFor(/\.rp-home-vmenu \.ant-dropdown-menu/)
     expect(menu).toMatch(/max-height:/)
+    expect(menu).toMatch(/overflow-y:\s*auto/)
+  })
+
+  it('the view list: a fixed width, and a height that keeps it on screen', () => {
+    expect(ruleFor(/\.rp-home-vlist(?=\s*\{)/)).toMatch(/width:/)
+    const menu = ruleFor(/\.rp-home-vlist > \.ant-dropdown-menu/)
+    expect(menu).toMatch(/max-height:/)
+    expect(menu).toMatch(/overflow-y:\s*auto/)
   })
 })

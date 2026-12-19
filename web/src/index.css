@@ -1439,6 +1439,12 @@ body {
 .rp-home-viewbar__row {
   min-width: 0;
 }
+/* The "more tabs this way" shade at an edge of the view tabs: narrow, so it hints without covering
+   the end of the tab beside it (antd draws it a control's height wide). */
+.rp-home-vtabs.ant-tabs .ant-tabs-nav-wrap::before,
+.rp-home-vtabs.ant-tabs .ant-tabs-nav-wrap::after {
+  width: 12px;
+}
 /* The view tabs own the bar: their nav takes no margin of its own, the bar's gap spaces it. */
 .rp-home-vtabs.ant-tabs > .ant-tabs-nav {
   margin-bottom: 0;
@@ -1453,6 +1459,10 @@ body {
 }
 .rp-home-vtabs__extra {
   margin-inline-start: 16px;
+}
+/* The phone's second row: the filter at the start, the display mode at the end. */
+.rp-home-viewbar__tools {
+  justify-content: space-between;
 }
 .rp-home-vactions {
   display: inline-flex;
@@ -1475,13 +1485,6 @@ body {
 }
 .rp-home-vtab__icon {
   color: var(--ant-color-text-tertiary);
-}
-/* On a phone the filter button keeps its icon, badge and name for assistive technology, and gives
-   its text's width to the view tabs beside it. */
-@media (max-width: 479px) {
-  .rp-home-filter-text {
-    display: none;
-  }
 }
 .rp-home-item {
   display: inline-flex;
@@ -1670,37 +1673,46 @@ body {
   font-size: 12px;
   margin-bottom: 6px;
 }
-/* The manage-views menu at its largest (51 views): the views, both groups, scroll in one box of their
-   own so the actions under them stay in reach, and the menu as a whole never outgrows the screen. */
-.rp-home-vmenu {
+/* The view list beside the tabs (up to 51 views): a fixed width, a long name cut with its full text
+   on hover, one level of groups, and a height that keeps it on screen. */
+.rp-home-vlist {
   display: flex;
   flex-direction: column;
-  max-height: var(--rp-home-vmenu-room, calc(100dvh - 160px));
+  width: var(--rp-home-vlist-width, min(300px, calc(100vw - 24px)));
+  max-height: var(--rp-home-vlist-room, calc(100dvh - 160px));
   background: var(--ant-color-bg-elevated);
   border-radius: var(--ant-border-radius-lg);
   box-shadow: var(--ant-box-shadow-secondary);
 }
-.rp-home-vmenu > .ant-dropdown-menu {
+.rp-home-vlist > .ant-dropdown-menu {
   min-height: 0;
   max-height: 100%;
   overflow-y: auto;
+  overscroll-behavior: contain;
   box-shadow: none;
 }
-.rp-home-vmenu__search {
+.rp-home-vlist__search {
   padding: 8px 8px 0;
 }
-.rp-home-vmenu .rp-home-vmenu__views > .ant-dropdown-menu-item-group-title {
-  display: none;
+.rp-home-vlist .rp-home-vpick__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
-.rp-home-vmenu .rp-home-vmenu__views > .ant-dropdown-menu-item-group-list {
-  margin: 0;
+.rp-home-vlist .rp-home-vpick__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-/* Only a long list gets a box of its own: a few views read whole. */
-.rp-home-vmenu--many .rp-home-vmenu__views > .ant-dropdown-menu-item-group-list {
-  max-height: min(22vh, 200px);
-  margin: 0;
+.rp-home-vlist .ant-dropdown-menu-title-content {
+  min-width: 0;
+}
+/* The ⋯ menu of the open view never runs past the bottom of the screen. */
+.rp-home-vmenu .ant-dropdown-menu {
+  max-height: calc(100dvh - 160px);
   overflow-y: auto;
-  overscroll-behavior: contain;
 }
 /* The field list keeps to a box of its own, whatever the number of fields. */
 .rp-home-fields__list {
