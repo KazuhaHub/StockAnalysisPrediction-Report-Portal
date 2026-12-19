@@ -23,6 +23,7 @@ import Quiet from './Quiet'
 import WarnTag from './WarnTag'
 import ForecastVisibleResults from './ForecastVisibleResults'
 import CardTable from '../CardTable'
+import { useTableView } from '../TableView'
 import { LoadingPlaceholder } from '../LoadGate'
 
 // The drawer over a matrix cell (plan §8.1). The numbers come from the cell that was clicked — the
@@ -168,6 +169,8 @@ export default function ForecastCellDrawer({ open, onClose, mode, from, to, grou
     title: t('forecast.drawer.stock'),
     dataIndex: 'symbol',
     key: 'symbol',
+    width: 180,
+    minWidth: 120,
     render: (_, m) => (
       <Space size={4} wrap>
         {m.report_id ? (
@@ -189,12 +192,16 @@ export default function ForecastCellDrawer({ open, onClose, mode, from, to, grou
     title: t('forecast.drawer.received'),
     dataIndex: 'made_on',
     key: 'made_on',
+    width: 120,
+    minWidth: 100,
     render: (_, m) => <Quiet>{m.made_on}</Quiet>,
   }
   const stance: ColumnType<ForecastMember> = {
     title: t('forecast.drawer.stance'),
     dataIndex: 'stance',
     key: 'stance',
+    width: 110,
+    minWidth: 90,
     render: (_, m) => (m.stance === 'long' ? <Tag color="red">{t('forecast.stance.long')}</Tag> : <Tag>{t('forecast.stance.no_position')}</Tag>),
   }
   const scoredColumns: ColumnType<ForecastMember>[] = [
@@ -205,18 +212,24 @@ export default function ForecastCellDrawer({ open, onClose, mode, from, to, grou
       title: t('forecast.drawer.upside'),
       dataIndex: 'upside',
       key: 'upside',
+      width: 100,
+      minWidth: 80,
       render: (_, m) => (m.upside === undefined ? '—' : `${formatSigned(m.upside * 100, 1)}%`),
     },
     {
       title: t('forecast.drawer.excess'),
       dataIndex: 'excess_bp',
       key: 'excess_bp',
+      width: 110,
+      minWidth: 80,
       render: (_, m) => (m.excess_bp === undefined ? '—' : `${formatSigned(m.excess_bp / 100, 1)}%`),
     },
     {
       title: t('forecast.drawer.agreement'),
       dataIndex: 'direction',
       key: 'direction',
+      width: 120,
+      minWidth: 90,
       render: (_, m) => {
         // Text, not colour alone: the four states have to be readable in print and to a reader who
         // cannot tell the tags apart.
@@ -240,9 +253,15 @@ export default function ForecastCellDrawer({ open, onClose, mode, from, to, grou
       title: t('forecast.drawer.status'),
       dataIndex: 'excluded_reason',
       key: 'excluded_reason',
+      width: 240,
+      minWidth: 140,
       render: (_, m) => reasonText(m.excluded_reason),
     },
   ]
+
+  const membershipView = useTableView('forecast-members', membershipColumns, ['symbol'])
+  const scoredView = useTableView('forecast-scored', scoredColumns, ['symbol'])
+  const view = membership ? membershipView : scoredView
 
   return (
     <Drawer
@@ -318,7 +337,11 @@ export default function ForecastCellDrawer({ open, onClose, mode, from, to, grou
               loading={current.loading}
               pagination={false}
               dataSource={current.members}
-              columns={membership ? membershipColumns : scoredColumns}
+              columns={view.columns}
+              components={view.components}
+              className={view.className}
+              tableLayout="fixed"
+              scroll={{ x: view.scroll.x }}
             />
           </ScrollRegion>}
           {current.next && (

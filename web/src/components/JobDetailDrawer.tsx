@@ -22,6 +22,7 @@ import { loadFailure } from '../lib/loadFailure'
 import { startVisiblePoll } from '../lib/visiblePoll'
 import LoadGate from './LoadGate'
 import CardTable from './CardTable'
+import { useTableView } from './TableView'
 import Expand from './Expand'
 import RowExpandChevron from './RowExpandChevron'
 import { RunInputs, RunRowDetails, RunTechnicalSection } from './RunRecord'
@@ -176,11 +177,14 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
     )
 
   const cols: ColumnsType<BatchItem> = [
-    { title: t('batch.col.row'), dataIndex: 'row_index', width: 48 },
-    { title: t('batch.col.inputs'), render: (_: unknown, it) => <InputsPreview inputs={it.inputs} rows={3} secondary={false} /> },
-    { title: t('batch.col.status'), dataIndex: 'status', width: 92, render: (s: string) => statusTag(t, s) },
+    { key: 'row', title: t('batch.col.row'), dataIndex: 'row_index', width: 56, minWidth: 48 },
+    { key: 'inputs', title: t('batch.col.inputs'), width: 220, minWidth: 140, render: (_: unknown, it) => <InputsPreview inputs={it.inputs} rows={3} secondary={false} /> },
+    { key: 'status', title: t('batch.col.status'), dataIndex: 'status', width: 100, minWidth: 92, render: (s: string) => statusTag(t, s) },
     {
+      key: 'result',
       title: t('batch.col.result'),
+      width: 220,
+      minWidth: 140,
       render: (_: unknown, it) =>
         it.error ? (
           // Same bound as the inputs preview: a raw provider error can run to thousands of
@@ -200,8 +204,12 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
         ),
     },
     {
+      key: 'actions',
       title: '',
       width: 72,
+      minWidth: 72,
+      fixed: 'right',
+      align: 'right',
       render: (_: unknown, it) => (
         <Space size={0}>
           {canReconcile(it) ? (
@@ -214,6 +222,7 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
       ),
     },
   ]
+  const view = useTableView('job-rows', cols, ['row', 'actions'])
   // Selection exists only to cancel rows in bulk, so it shows only while some row can still be cancelled;
   // on a finished job every box would be a disabled control that does nothing.
   const selectable = canCancel && (detail?.items ?? []).some((it) => itemActive(it.status))
@@ -368,15 +377,17 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
             <Alert type="info" showIcon title={t('queue.notInProcess')} description={t('queue.notInProcessHint')} />
           )}
           <CardTable
-            className="rp-job-rows"
+            className={`${view.className} rp-job-rows`}
+            components={view.components}
+            tableLayout="fixed"
             openRowKeys={wanted}
             rowKey="id"
             size="small"
             rowSelection={rowSelection}
             dataSource={detail.items}
-            columns={cols}
+            columns={view.columns}
             pagination={{ pageSize: 20, size: 'small' }}
-            scroll={{ x: 560 }}
+            scroll={{ x: view.scroll.x + 68 }}
             expandable={{
               expandedRowKeys: rendered,
               onExpand: toggleRow,

@@ -10,6 +10,7 @@ import { clickable } from '../lib/clickable'
 import { useLoadFailure } from '../lib/useOnReconnect'
 import { settleOnAnswer, type LoadOpts } from '../lib/loadFailure'
 import CardTable from '../components/CardTable'
+import { useTableView } from '../components/TableView'
 import { notifyError } from '../lib/notify'
 
 // The review queue: what the reports ASSUMED, and whether it held.
@@ -79,7 +80,10 @@ export default function ReviewPage() {
 
   const columns: ColumnsType<TrackingRow> = [
     {
+      key: 'item',
       title: t('review.item'),
+      width: 360,
+      minWidth: 220,
       render: (_, r) => (
         <Space orientation="vertical" size={2}>
           <Typography.Text>{r.content}</Typography.Text>
@@ -95,8 +99,10 @@ export default function ReviewPage() {
       ),
     },
     {
+      key: 'reviewPoint',
       title: t('review.reviewPoint'),
       width: 220,
+      minWidth: 140,
       render: (_, r) =>
         r.due ? (
           // A parsed date is shown as one; the raw text stays visible because it usually says
@@ -111,10 +117,14 @@ export default function ReviewPage() {
           <Typography.Text type="secondary">{r.review_point || '—'}</Typography.Text>
         ),
     },
-    { title: t('review.status'), width: 110, render: (_, r) => <Tag>{r.status}</Tag> },
+    { key: 'status', title: t('review.status'), width: 110, minWidth: 90, render: (_, r) => <Tag>{r.status}</Tag> },
     {
+      key: 'actions',
       title: '',
-      width: 210,
+      width: 250,
+      minWidth: 230,
+      fixed: 'right',
+      align: 'right',
       render: (_, r) =>
         r.status === PENDING ? (
           <Space size={4}>
@@ -131,6 +141,8 @@ export default function ReviewPage() {
         ),
     },
   ]
+
+  const view = useTableView('review', columns, ['item', 'actions'])
 
   const filters = useMemo(
     () => (
@@ -216,7 +228,11 @@ export default function ReviewPage() {
             size="small"
             loading={loading}
             dataSource={data?.items ?? []}
-            columns={columns}
+            columns={view.columns}
+            components={view.components}
+            className={view.className}
+            tableLayout="fixed"
+            scroll={{ x: view.scroll.x }}
             pagination={{ pageSize: 20, showSizeChanger: false, total: data?.total ?? 0 }}
           />
         )}

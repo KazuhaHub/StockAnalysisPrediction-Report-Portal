@@ -381,7 +381,7 @@ describe('UserDetailPage', () => {
       await waitFor(() => expect(api.get.mock.calls.some(([u]) => String(u).startsWith('/api/admin/audit?') && String(u).includes('account=alice'))).toBe(true))
       expect(await screen.findByText(/^audit\.a\.user\.change/)).toBeTruthy()
       // The object column says whose record a row is about, so a row where the account only acted is not misread.
-      expect(screen.getByRole('columnheader', { name: 'audit.target' })).toBeTruthy()
+      expect(screen.getByRole('columnheader', { name: /audit\.target/ })).toBeTruthy()
       expect(screen.getByText(/^audit\.t\.user.* alice$/)).toBeTruthy()
       expect(screen.getByRole('link', { name: 'userDetail.openAudit' }).getAttribute('href')).toBe('/manage/audit?account=alice&source=all&range=all')
     })
