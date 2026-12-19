@@ -15,7 +15,9 @@ import type {
   ReportField,
   ReportFieldsAdminResp,
 } from '../../api/types'
+import type { ColumnsType } from 'antd/es/table'
 import CardTable from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
 import Confirm from '../../components/Confirm'
 import StatusTag from '../../components/StatusTag'
 import LoadGate from '../../components/LoadGate'
@@ -236,10 +238,12 @@ export default function ReportFieldsPage() {
 
   const sourceLabel = (s: FieldSource) => t(`reportFields.source.${s}`)
 
-  const columns = [
+  const columns: ColumnsType<ReportField> = [
     {
       title: t('reportFields.col.name'),
       key: 'name',
+      width: 260,
+      minWidth: 160,
       render: (_: unknown, f: ReportField) => (
         <div>
           <Space size={6} wrap>
@@ -250,16 +254,20 @@ export default function ReportFieldsPage() {
         </div>
       ),
     },
-    { title: t('reportFields.col.key'), key: 'k', render: (_: unknown, f: ReportField) => <Typography.Text code>{f.key}</Typography.Text> },
-    { title: t('reportFields.col.type'), key: 'type', render: (_: unknown, f: ReportField) => t(`reportFields.type.${f.type}`) },
+    { title: t('reportFields.col.key'), key: 'k', width: 140, minWidth: 100, render: (_: unknown, f: ReportField) => <Typography.Text code>{f.key}</Typography.Text> },
+    { title: t('reportFields.col.type'), key: 'type', width: 110, minWidth: 80, render: (_: unknown, f: ReportField) => t(`reportFields.type.${f.type}`) },
     {
       title: t('reportFields.col.rtypes'),
       key: 'rtypes',
+      width: 150,
+      minWidth: 100,
       render: (_: unknown, f: ReportField) => (f.rtypes.length ? <Space size={4} wrap>{f.rtypes.map((r) => <Tag key={r} style={{ marginInlineEnd: 0 }}>{r}</Tag>)}</Space> : '—'),
     },
     {
       title: t('reportFields.col.source'),
       key: 'source',
+      width: 150,
+      minWidth: 100,
       render: (_: unknown, f: ReportField) => {
         const s = meta?.reextract[f.key]
         return (
@@ -274,6 +282,8 @@ export default function ReportFieldsPage() {
     {
       title: t('reportFields.col.coverage'),
       key: 'coverage',
+      width: 120,
+      minWidth: 90,
       render: (_: unknown, f: ReportField) => {
         const c = meta?.coverage[f.key]
         if (!c || c.total === 0) return <Typography.Text type="secondary">{t('reportFields.coverage.none')}</Typography.Text>
@@ -288,6 +298,8 @@ export default function ReportFieldsPage() {
     {
       title: t('reportFields.col.usedBy'),
       key: 'used',
+      width: 180,
+      minWidth: 110,
       render: (_: unknown, f: ReportField) => {
         const u = meta?.usedBy[f.key] ?? []
         return u.length ? <Space size={4} wrap>{u.map((n, i) => <Tag key={`${i}:${n}`} style={{ marginInlineEnd: 0 }}>{n}</Tag>)}</Space> : '—'
@@ -296,8 +308,10 @@ export default function ReportFieldsPage() {
     {
       title: '',
       key: 'actions',
-      fixed: 'right' as const,
+      fixed: 'right',
+      align: 'right',
       width: 96,
+      minWidth: 80,
       render: (_: unknown, f: ReportField) => (
         <Space size={0} onClick={(e) => e.stopPropagation()}>
           <Button type="text" size="small" icon={<EditOutlined />} aria-label={`${t('common.edit')} ${fieldName(f, t)}`} onClick={() => openEdit(f)} />
@@ -315,6 +329,7 @@ export default function ReportFieldsPage() {
       ),
     },
   ]
+  const view = useTableView('report-fields', columns, ['name', 'actions'])
 
   const dryColumns = [
     { title: t('reportFields.dry.report'), key: 'r', render: (_: unknown, r: DryRunRow) => <span>{r.name || r.symbol} <Typography.Text type="secondary">{r.date}</Typography.Text></span> },
@@ -543,7 +558,11 @@ export default function ReportFieldsPage() {
           rowKey="key"
           size="small"
           pagination={false}
-          columns={columns}
+          columns={view.columns}
+          components={view.components}
+          className={view.className}
+          tableLayout="fixed"
+          scroll={{ x: view.scroll.x }}
           dataSource={fields}
           onRow={(rec) => ({ onClick: () => openEdit(rec), style: { cursor: 'pointer' } })}
         />

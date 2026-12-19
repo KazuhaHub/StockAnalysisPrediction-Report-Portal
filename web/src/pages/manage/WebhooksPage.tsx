@@ -11,6 +11,7 @@ import LoadGate from '../../components/LoadGate'
 import type { Webhook, WebhooksResp } from '../../api/types'
 import useFormDraft from './useFormDraft'
 import CardTable from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
 import { notifyError } from '../../lib/notify'
 import StatusTag from '../../components/StatusTag'
 
@@ -89,17 +90,23 @@ export default function WebhooksPage() {
   }
 
   const cols: ColumnsType<Webhook> = [
-    { title: t('webhook.url'), dataIndex: 'url', ellipsis: true },
+    { key: 'url', title: t('webhook.url'), dataIndex: 'url', ellipsis: true, width: 280, minWidth: 160 },
     {
+      key: 'events',
       title: t('webhook.events'),
       dataIndex: 'events',
       width: 220,
+      minWidth: 140,
       render: (evs: string[]) => (evs || []).map((e) => <Tag key={e}>{eventLabel(e)}</Tag>),
     },
-    { title: t('webhook.lastStatus'), width: 200, render: (_: unknown, h: Webhook) => statusTag(h) },
+    { key: 'lastStatus', title: t('webhook.lastStatus'), width: 200, minWidth: 110, render: (_: unknown, h: Webhook) => statusTag(h) },
     {
+      key: 'actions',
       title: t('batch.col.actions'),
-      width: 150,
+      width: 170,
+      minWidth: 150,
+      fixed: 'right',
+      align: 'right',
       render: (_: unknown, h: Webhook) => (
         <Space>
           <Button size="small" icon={<SendOutlined />} onClick={() => test(h.id)}>
@@ -112,6 +119,7 @@ export default function WebhooksPage() {
       ),
     },
   ]
+  const view = useTableView('webhooks', cols, ['url', 'actions'])
 
   return (
     <Card
@@ -141,7 +149,7 @@ export default function WebhooksPage() {
         <Typography.Text type="secondary">{t('webhook.hint')}</Typography.Text>
         <Input.Search aria-label={t('manage.listSearch')} placeholder={t('manage.listSearch')} allowClear value={search} onChange={(e) => setSearch(e.target.value)} />
         <LoadGate loading={loading && !loaded} error={loaded ? undefined : loadErr} onRetry={load} minHeight={180} title={t('common.loadFailedContent')}>
-          <CardTable rowKey="id" size="small" filtered={!!search.trim()} onClearFilters={() => setSearch('')} dataSource={hooks.filter((hook) => `${hook.url} ${hook.events.map(eventLabel).join(' ')} ${hook.events.join(' ')}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))} columns={cols} pagination={{ pageSize: 15, hideOnSinglePage: true, showSizeChanger: false }} scroll={{ x: 'max-content' }} />
+          <CardTable rowKey="id" size="small" filtered={!!search.trim()} onClearFilters={() => setSearch('')} dataSource={hooks.filter((hook) => `${hook.url} ${hook.events.map(eventLabel).join(' ')} ${hook.events.join(' ')}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))} columns={view.columns} components={view.components} className={view.className} tableLayout="fixed" pagination={{ pageSize: 15, hideOnSinglePage: true, showSizeChanger: false }} scroll={{ x: view.scroll.x }} />
         </LoadGate>
       </Space>
 

@@ -15,6 +15,7 @@ import {
   Typography,
 } from 'antd'
 import { DeleteOutlined, DownOutlined, PlusOutlined, ReloadOutlined, RollbackOutlined } from '@ant-design/icons'
+import type { ColumnsType } from 'antd/es/table'
 import { useTranslation } from 'react-i18next'
 import Confirm from '../../components/Confirm'
 import { api, errText } from '../../api/client'
@@ -26,6 +27,7 @@ import LoadGate from '../../components/LoadGate'
 import SettingsSaveBar from './SettingsSaveBar'
 import CardTable, { NoMatches } from '../../components/CardTable'
 import { notifyError } from '../../lib/notify'
+import { useTableView } from '../../components/TableView'
 
 // antd's Tag preset colors (https://ant.design/components/tag) — "default" maps
 // to no color prop (the neutral grey Tag).
@@ -275,16 +277,22 @@ export default function TypesPage() {
 
   const kindOptions = kinds.map((k) => ({ value: k, label: k }))
 
-  const columns = [
-    { key: 'sort', width: 44, align: 'center' as const, render: () => <ConfigProvider componentDisabled={dirty || busy || !!search.trim()}><DragHandle label={t('common.reorder')} /></ConfigProvider> },
+  const columns: ColumnsType<TypeRow> = [
+    { key: 'sort', width: 44, minWidth: 44, align: 'center' as const, render: () => <ConfigProvider componentDisabled={dirty || busy || !!search.trim()}><DragHandle label={t('common.reorder')} /></ConfigProvider> },
     {
+      key: 'name',
       title: t('common.name'),
       dataIndex: 'name',
+      width: 180,
+      minWidth: 120,
       render: (n: string) => <Typography.Text strong>{n}</Typography.Text>,
     },
     {
+      key: 'label',
       title: t('types.label'),
       dataIndex: 'label',
+      width: 200,
+      minWidth: 120,
       render: (_: any, r: TypeRow) => (
         <Input
           size="small"
@@ -295,9 +303,11 @@ export default function TypesPage() {
       ),
     },
     {
+      key: 'kind',
       title: t('types.kind'),
       dataIndex: 'kind',
       width: 150,
+      minWidth: 110,
       render: (_: any, r: TypeRow) => (
         <AutoComplete
           size="small"
@@ -310,17 +320,22 @@ export default function TypesPage() {
       ),
     },
     {
+      key: 'isSummary',
       title: t('types.summary'),
       dataIndex: 'isSummary',
       width: 80,
+      minWidth: 64,
       align: 'center' as const,
       render: (_: any, r: TypeRow) => (
         <Checkbox checked={r.isSummary} onChange={(e) => update(r.name, { isSummary: e.target.checked })} />
       ),
     },
     {
+      key: 'actions',
       title: '',
       width: 60,
+      minWidth: 56,
+      fixed: 'right',
       align: 'right' as const,
       render: (_: any, r: TypeRow) => (
         <Confirm title={t('common.deleteConfirm')} onConfirm={() => remove(r.name)} okText={t('types.deleteAction')}>
@@ -329,6 +344,7 @@ export default function TypesPage() {
       ),
     },
   ]
+  const view = useTableView('types', columns, ['sort', 'name', 'actions'], { sort: t('common.reorder') })
 
   const matchesSearch = (r: TypeRow) => `${r.name} ${r.label} ${r.kind}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
 
@@ -383,8 +399,10 @@ export default function TypesPage() {
                 loading={loading}
                 dataSource={g.rows.filter(matchesSearch)}
                 pagination={false}
-                scroll={{ x: 700 }}
-                components={sortableTableComponents}
+                className={view.className}
+                tableLayout="fixed"
+                scroll={{ x: view.scroll.x + 32 }}
+                components={{ ...sortableTableComponents, ...view.components }}
                 rowSelection={{
                   selectedRowKeys: selected.filter((n) => groupNames.includes(n)),
                   onChange: (keys) =>
@@ -393,7 +411,7 @@ export default function TypesPage() {
                       ...(keys as string[]),
                     ]),
                 }}
-                columns={columns}
+                columns={view.columns}
               />
             </SortableWrapper>
           </div>

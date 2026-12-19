@@ -15,6 +15,8 @@ import CompactNumberInput from '../../components/CompactNumberInput'
 import LoginHistoryRetentionCard from '../../components/LoginHistoryRetentionCard'
 import AppPlatformRetentionCard from '../../components/AppPlatformRetentionCard'
 import CardTable from '../../components/CardTable'
+import { useTableView } from '../../components/TableView'
+import type { ColumnsType } from 'antd/es/table'
 import { notifyError } from '../../lib/notify'
 import StatusTag from '../../components/StatusTag'
 
@@ -377,12 +379,14 @@ export default function StoragePage() {
     </Space>
   )
 
-  const histCols = [
-    { title: t('storage.histTime'), dataIndex: 'ran_at' },
-    { title: t('storage.histTrigger'), dataIndex: 'trigger', render: (v: string) => t(v === 'schedule' ? 'storage.triggerSchedule' : 'storage.triggerManual') },
+  const histCols: ColumnsType<CleanupRun> = [
+    { key: 'ran_at', title: t('storage.histTime'), dataIndex: 'ran_at', width: 190, minWidth: 140 },
+    { key: 'trigger', title: t('storage.histTrigger'), dataIndex: 'trigger', width: 120, minWidth: 90, render: (v: string) => t(v === 'schedule' ? 'storage.triggerSchedule' : 'storage.triggerManual') },
     {
       title: t('storage.histResult'),
       key: 'result',
+      width: 420,
+      minWidth: 220,
       render: (_: unknown, r: CleanupRun) =>
         t('storage.resultLine', {
           batch: r.batch_deleted,
@@ -394,11 +398,15 @@ export default function StoragePage() {
         }) + ((r.bytes_reclaimed ?? 0) > 0 ? ` · ${t('storage.reclaimedShort', { size: fmtBytes(r.bytes_reclaimed) })}` : ''),
     },
     {
+      key: 'status',
       title: t('storage.histStatus'),
       dataIndex: 'ok',
+      width: 160,
+      minWidth: 100,
       render: (ok: boolean, r: CleanupRun) => (ok ? <StatusTag tone="success">{t('storage.statusOk')}</StatusTag> : <StatusTag tone="error">{r.error || t('storage.statusFailed')}</StatusTag>),
     },
   ]
+  const histView = useTableView('storage-history', histCols, ['ran_at'])
 
   return (
     <LoadGate loading={loading && !loaded} error={loaded ? undefined : loadErr} onRetry={load}>
@@ -584,7 +592,11 @@ export default function StoragePage() {
               size="small"
               pagination={{ pageSize: 10, size: 'small', hideOnSinglePage: true, showSizeChanger: false }}
               dataSource={history}
-              columns={histCols}
+              columns={histView.columns}
+              components={histView.components}
+              className={histView.className}
+              tableLayout="fixed"
+              scroll={{ x: histView.scroll.x }}
             />
           </div>
         </Card>
