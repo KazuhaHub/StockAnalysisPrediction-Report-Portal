@@ -523,15 +523,76 @@ func (s *Server) apiHome(w http.ResponseWriter, r *http.Request, user string) {
 	// Browse/search feed shows one card per stock (its latest run); the full per-date
 	// history stays on the stock detail page. Thematic (symbol-less) reports are unaffected.
 	groups = collapseLatestBySymbol(groups)
-	totalRuns := len(groups)
-	pages := int(math.Max(1, math.Ceil(float64(totalRuns)/float64(size))))
-	lo := (page - 1) * size
-	hi := lo + size
-	if lo > len(groups) {
-		lo = len(groups)
+	// Home views (ADR 0055): the favourites filter and the stored-value sorts run here, over the
+	// whole feed, before paging. A live sort is the browser's, over the live range below.
+	q := r.URL.Query()
+	view := s.cardViewFor(s.fieldAccessFor(r.Context(), user))
+	today := s.panelToday()
+	var favs map[string]bool
+	sortKey, desc := homeSortFrom(q)
+	// A live column is sorted by the browser over the live range; asking for it is enough.
+	live := q.Get("live") == "1" || homeSortIsLive(view, sortKey)
+	if q.Get("fav") == "1" || live {
+		favs = s.favouriteSet(user)
 	}
-	if hi > len(groups) {
-		hi = len(groups)
+	if q.Get("fav") == "1" {
+		groups = s.onlyFavourites(groups, favs)
+	}
+	// Field conditions (ADR 0055): the stored ones filter here, before the live split and paging; a
+	// live one makes the request live, and the browser filters the range.
+	stored, liveConds := splitHomeConds(view, parseHomeConds(q))
+	groups = s.filterHomeConds(view, groups, stored, today)
+	sortLive := live
+	live = live || liveConds
+	if liveConds && favs == nil {
+		favs = s.favouriteSet(user)
+	}
+	if !sortLive {
+		// Not yet sorted when only a condition is live: the range below is.
+		if !liveConds {
+			s.sortHome(view, groups, sortKey, desc, today)
+		}
+	}
+	totalRuns := len(groups)
+	var in, rest []Group
+	liveDays := s.st.HomeViews().LiveDays
+	if live {
+		in, rest = splitLiveRange(groups, favs, today, liveDays)
+		if liveConds {
+			// A card outside the range has no live value and can never match a live condition.
+			rest, totalRuns = nil, len(in)
+			if !sortLive {
+				// The range comes favourites first; a stored sort orders it from the feed's own
+				// order, as it orders the whole feed.
+				pos := make(map[string]int, len(groups))
+				for i, g := range groups {
+					pos[g.Key] = i
+				}
+				sort.SliceStable(in, func(i, j int) bool { return pos[in[i].Key] < pos[in[j].Key] })
+				s.sortHome(view, in, sortKey, desc, today)
+			}
+		}
+	}
+	pages := int(math.Max(1, math.Ceil(float64(totalRuns)/float64(size))))
+	var liveRange map[string]any
+	var shown []Group
+	if live {
+		// The live range comes whole, for the browser to sort; this page's share of the cards
+		// outside it follows the range.
+		lo, hi := pageBounds(totalRuns, page, size)
+		restLo, restHi := max(lo-len(in), 0), max(hi-len(in), 0)
+		shown = rest[min(restLo, len(rest)):min(restHi, len(rest))]
+		inValues := s.groupValues(view, in)
+		inJSON := groupsJSON(in)
+		for i, g := range in {
+			if v := inValues[g.Key]; len(v) > 0 {
+				inJSON[i]["fields"] = v
+			}
+		}
+		liveRange = map[string]any{"groups": inJSON, "days": liveDays, "max": homeLiveRangeMax}
+	} else {
+		lo, hi := pageBounds(totalRuns, page, size)
+		shown = groups[lo:hi]
 	}
 	facetTypes, kindsPresent, facetVersions := s.st.ReportFacets(sc)
 	types := uniqSorted(facetTypes)
@@ -556,8 +617,6 @@ func (s *Server) apiHome(w http.ResponseWriter, r *http.Request, user string) {
 	homeLinks, homeGroups, kindColors := s.st.HomeConfig()
 	// Card items (ADR 0052). A restricted external viewer is the one an internal-only field is
 	// withheld from; sc is non-nil exactly for that viewer.
-	shown := groups[lo:hi]
-	view := s.cardViewFor(s.fieldAccessFor(r.Context(), user))
 	values := s.groupValues(view, shown)
 	gj := groupsJSON(shown)
 	for i, g := range shown {
@@ -565,16 +624,20 @@ func (s *Server) apiHome(w http.ResponseWriter, r *http.Request, user string) {
 			gj[i]["fields"] = v
 		}
 	}
-	writeJSON(w, map[string]any{
+	out := map[string]any{
 		"groups":   gj,
-		"cards":    s.cardPayload(view),
+		"cards":    s.cardPayloadAt(view, today),
 		"newTotal": newTotal, "oldTotal": oldTotal, "totalRuns": totalRuns,
 		"page": page, "pages": pages, "size": size,
 		"types": types, "kinds": kinds, "versions": s.presentVersionsFrom(facetVersions),
 		// Home shows only entries/groups toggled visible; the admin manager sees them all.
 		"links": linksJSON(homeVisibleLinks(homeLinks, homeGroups)), "linkGroups": linkGroupsJSON(visibleGroups(homeGroups)),
 		"kindColors": kindColors,
-	})
+	}
+	if liveRange != nil {
+		out["liveRange"] = liveRange
+	}
+	writeJSON(w, out)
 }
 
 // presentVersions lists the written forms (ADR 0024) the caller can actually see, in registry order,

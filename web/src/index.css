@@ -1426,38 +1426,519 @@ body {
 .rp-home-search-row {
   width: min(780px, 100%);
   margin: 0 auto;
-}.rp-home-search-row__input {
+}
+.rp-home-search-row__input {
   width: 100%;
 }
-.rp-home-search-row__advanced.ant-btn {
-  height: 30px;
-  padding-inline: 10px 6px;
-  color: var(--ant-color-text-secondary);
-}
-.rp-home-search-row__advanced.ant-btn:hover,
-.rp-home-search-row__advanced.ant-btn:focus-visible {
-  color: var(--ant-color-primary);
-}
-.rp-home-advanced-popover {
-  width: min(620px, calc(100vw - 48px));
-  max-height: calc(100vh - 180px);
-  overflow-y: auto;
-  /* The form row's gutter reaches 8px past the edge; with overflow-y set, that would scroll sideways. */
-  overflow-x: hidden;
-  padding-top: 4px;
-}
-.rp-home-advanced-popover .ant-form-item {
-  margin-bottom: 16px;
-}
-.rp-home-advanced-popover__actions {
+/* The home view (ADR 0055): mode switch, basic filters, chips, table and compact list. */
+.rp-home-viewbar {
   display: flex;
-  justify-content: flex-end;
-  width: 100%;
+  flex-direction: column;
+  gap: 10px;
 }
-@media (max-width: 520px) {
-  .rp-home-search-row__advanced-label {
+.rp-home-viewbar__row {
+  min-width: 0;
+}
+/* The view tabs own the bar: their nav takes no margin of its own, the bar's gap spaces it. */
+.rp-home-vtabs.ant-tabs > .ant-tabs-nav {
+  margin-bottom: 0;
+}
+/* The tab bar's extra content: the view actions, then the bar's controls, one line. */
+.rp-home-vtabs__extra,
+.rp-home-viewbar__extra {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+.rp-home-vtabs__extra {
+  margin-inline-start: 16px;
+}
+.rp-home-vactions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+/* A tab's label is its name; the changed-view dot sits out of the text's flow, so the label (and the
+   ink bar under it) keeps the name's width. */
+.rp-home-vtab {
+  position: relative;
+}
+.rp-home-vtab__dot {
+  position: absolute;
+  top: 0;
+  inset-inline-end: -8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ant-color-warning);
+}
+.rp-home-vtab__icon {
+  color: var(--ant-color-text-tertiary);
+}
+/* On a phone the filter button keeps its icon, badge and name for assistive technology, and gives
+   its text's width to the view tabs beside it. */
+@media (max-width: 479px) {
+  .rp-home-filter-text {
     display: none;
   }
+}
+.rp-home-item {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.rp-home-sort.ant-btn {
+  gap: 6px;
+}
+/* The "more filters" panel under the bar: the controls the primary row leaves out, in columns, so
+   nothing wraps into touching rows. */
+.rp-home-viewbar .rp-home-panel {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(300px, 1.5fr) minmax(220px, 1fr);
+  grid-auto-flow: row dense;
+  gap: 12px 32px;
+  align-items: start;
+  padding: 16px 20px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-bg-container);
+}
+.rp-home-viewbar .rp-home-panel .rp-home-sec {
+  grid-column: 1;
+  padding: 0;
+}
+.rp-home-viewbar .rp-home-panel .rp-home-sec--cond {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+}
+.rp-home-viewbar .rp-home-panel .rp-home-sec--fields {
+  grid-column: 3;
+  grid-row: 1 / span 3;
+}
+.rp-home-viewbar .rp-home-panel .rp-home-sec--inline {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.rp-home-viewbar .rp-home-panel .rp-home-cond {
+  width: 100%;
+}
+.rp-home-viewbar .rp-home-panel .rp-home-fields {
+  max-width: 360px;
+}
+@media (max-width: 1023px) {
+  .rp-home-viewbar .rp-home-panel {
+    grid-template-columns: minmax(160px, 1fr) minmax(280px, 1.5fr);
+  }
+  .rp-home-viewbar .rp-home-panel .rp-home-sec--fields {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+}
+.rp-home-caret--up {
+  transform: rotate(180deg);
+}
+.rp-home-caret {
+  transition: transform 0.2s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-home-caret {
+    transition: none;
+  }
+}
+.rp-home-filter--on.ant-btn {
+  color: var(--ant-color-primary);
+  border-color: var(--ant-color-primary);
+}
+.rp-home-caret,
+/* The same size on a dropdown trigger (antd sizes its caret) as on the measuring copy. */
+.rp-home-viewbar .ant-btn .anticon.rp-home-caret {
+  font-size: 10px;
+  color: var(--ant-color-text-tertiary);
+}
+.rp-home-type-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  max-width: min(420px, calc(100vw - 64px));
+  max-height: 320px;
+  overflow-y: auto;
+}
+.rp-home-date-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(300px, calc(100vw - 64px));
+}
+.rp-home-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rp-home-chip.ant-tag {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border-radius: 999px;
+  padding-inline: 10px 6px;
+  background: var(--ant-color-primary-bg);
+  border-color: var(--ant-color-primary-border);
+  color: var(--ant-color-primary-text);
+  animation: rp-home-chip-in 180ms ease-out;
+}
+.rp-home-chip__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+@keyframes rp-home-chip-in {
+  from { opacity: 0; transform: scale(0.92); }
+}
+.rp-home-chip__live {
+  margin-inline-start: 6px;
+  padding: 0 4px;
+  border-radius: var(--ant-border-radius-xs);
+  font-size: 11px;
+  line-height: 16px;
+  background: color-mix(in srgb, var(--ant-color-primary) 16%, transparent);
+}
+/* A new display mode or a new answer slides in; a chip pops; the unsaved bar unfolds. */
+.rp-home-results {
+  animation: rp-home-fade-up 0.26s ease-out;
+}
+@keyframes rp-home-fade-up {
+  from { opacity: 0; transform: translateY(8px); }
+}
+.rp-home-feedhead {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rp-home-vpick__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.rp-home-vpick__tag.ant-tag {
+  margin: 0;
+  font-size: 11px;
+  line-height: 16px;
+  padding-inline: 4px;
+}
+.rp-home-vpick__check {
+  color: var(--ant-color-primary);
+}
+.rp-home-vpick__check--off {
+  visibility: hidden;
+}
+.rp-home-vmenu__extra {
+  font-size: 11px;
+  color: var(--ant-color-text-tertiary);
+}
+.rp-home-resbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+  color: var(--ant-color-text-tertiary);
+}
+.rp-home-empty {
+  padding: 32px 16px;
+  border: 1px dashed var(--ant-color-border);
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-bg-container);
+  animation: rp-home-fade-up 0.25s ease-out;
+}
+.rp-home-cond {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(340px, calc(100vw - 64px));
+}
+.rp-home-sec .rp-home-cond {
+  width: 100%;
+}
+.rp-home-cond .ant-btn-primary {
+  align-self: flex-start;
+}
+.rp-home-cond__hint.ant-typography {
+  font-size: 12px;
+}
+.rp-home-fields {
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+}
+.rp-home-fields__title.ant-typography {
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.rp-home-fields__row {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  padding-inline: 4px;
+  border-radius: var(--ant-border-radius-sm);
+}
+.rp-home-fields__row:hover {
+  background: var(--ant-color-fill-quaternary);
+}
+.rp-home-fields__move {
+  margin-inline-start: auto;
+  display: inline-flex;
+}
+.rp-home-fields__reset.ant-btn {
+  align-self: flex-start;
+  padding-inline: 4px;
+}
+.rp-home-cond__values .ant-tag {
+  margin: 0;
+  border: 1px solid var(--ant-color-border);
+}
+.rp-home-cond__values .ant-tag-checkable-checked {
+  border-color: var(--ant-color-primary);
+}
+/* A stock's name reads as its row's headline, not as a link among links; it turns blue on hover. */
+.rp-home-name__link {
+  color: var(--ant-color-text);
+  font-weight: 500;
+}
+.rp-home-name__link:hover {
+  color: var(--ant-color-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-home-chip.ant-tag,
+  .rp-home-results,
+  .rp-home-empty {
+    animation: none;
+  }
+}
+.rp-home-name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.rp-home-name__link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.rp-home-code.ant-typography {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.rp-home-row {
+  cursor: pointer;
+}
+.rp-home-value,
+.rp-home-price,
+.rp-home-change {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rp-home-value__note {
+  margin-inline-start: 4px;
+  font-size: 11px;
+}
+.rp-home-quote {
+  display: inline-flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.rp-home-price {
+  font-weight: 600;
+}
+.rp-home-noquote.ant-typography {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.rp-home-cell-pending {
+  display: inline-block;
+  width: 40px;
+  height: 10px;
+  border-radius: var(--ant-border-radius-sm);
+  background: var(--ant-color-fill-secondary);
+}
+/* The home table sits on the page gutter like the cards and the list. Its first column keeps its text
+   as far inside the rounded container as its corners (paddingSM, also the gutter below 768 px) instead
+   of the 8 px a middle table leaves between columns; header and body alike, so the names stay under
+   "Stock", and the column pinned there keeps it while the table scrolls sideways. Anchored on the
+   wrapper and the table so it outranks antd's size rule (.ant-table-wrapper .ant-table.ant-table-medium …). */
+.rp-home-table.ant-table-wrapper .ant-table .ant-table-thead > tr > th:first-child,
+.rp-home-table.ant-table-wrapper .ant-table .ant-table-tbody > tr > td:first-child {
+  padding-inline-start: var(--ant-padding-sm);
+}
+.rp-home-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-bg-container);
+  overflow: hidden;
+}
+.rp-home-list__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  transition: background-color 0.15s ease;
+}
+/* The stretched link: the row opens its stock from anywhere on it. */
+.rp-home-list__link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.rp-home-list__row:focus-within {
+  background: var(--ant-color-fill-quaternary);
+}
+.rp-home-list__fav {
+  position: relative;
+  z-index: 1;
+}
+.rp-home-list__row + .rp-home-list__row {
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+.rp-home-list__row:hover {
+  background: var(--ant-color-fill-quaternary);
+}
+.rp-home-list__fav {
+  flex: none;
+  width: 24px;
+  display: inline-flex;
+  justify-content: center;
+}
+.rp-home-list__name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.rp-home-list__items {
+  display: inline-flex;
+  gap: 16px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.rp-home-list__item {
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+  /* A fixed width, so the same item lines up from row to row; the value sits by its label. */
+  width: 190px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.rp-home-list__item .rp-home-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rp-home-list__label {
+  font-size: 12px;
+  color: var(--ant-color-text-tertiary);
+}
+.rp-home-list__quote {
+  flex: none;
+  min-width: 92px;
+  text-align: end;
+}
+/* In the list the change sits under the price, as on a quote board. */
+.rp-home-list__quote .rp-home-quote {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+  line-height: 1.25;
+}
+.rp-home-list__quote .rp-home-quote > :last-child:not(:first-child) {
+  font-size: 12px;
+}
+.rp-home-list__go {
+  flex: none;
+  font-size: 11px;
+  color: var(--ant-color-text-quaternary);
+}
+@media (max-width: 575px) {
+  .rp-home-list__row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .rp-home-list__name {
+    flex: 1 1 0;
+  }
+  .rp-home-list__quote {
+    min-width: 0;
+  }
+  .rp-home-list__items {
+    order: 5;
+    flex: 1 1 100%;
+    padding-inline-start: 36px;
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .rp-home-list__item {
+    width: auto;
+    justify-content: flex-start;
+  }
+  .rp-home-list__go {
+    display: none;
+  }
+}
+.rp-home-sec {
+  padding-block: 10px;
+}
+/* In the drawer the sections are one stack, the shared panel's included, divided by hairlines. */
+.rp-home-drawer .rp-home-sec + .rp-home-sec,
+.rp-home-drawer .rp-home-sec + .rp-home-panel > .rp-home-sec:first-child,
+.rp-home-drawer .rp-home-panel + .rp-home-sec {
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+.rp-home-sec h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ant-color-text-secondary);
+}
+.rp-home-sec--inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.rp-home-sec--inline h4 {
+  margin: 0;
+}
+.rp-home-sec .rp-home-type-list,
+.rp-home-sec .rp-home-date-body {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+}
+.rp-home-sec .ant-select,
+.rp-home-sec .rp-home-sort {
+  width: 100%;
+}
+/* Full width, the sort reads like the select above it: label at the start, caret at the end. */
+.rp-home-sec .rp-home-sort.ant-btn {
+  justify-content: flex-start;
+}
+.rp-home-sec .rp-home-sort.ant-btn .rp-home-caret {
+  margin-inline-start: auto;
+}
+.rp-home-drawer__footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rp-home-drawer__footer .ant-btn-primary {
+  flex: 1;
 }
 
 /* Keep the symbol on the card's trailing edge until its quick action is relevant. Hover or

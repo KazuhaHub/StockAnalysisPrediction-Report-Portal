@@ -25,6 +25,16 @@ describe('CardTable', () => {
     expect(container.querySelector('.rp-card-table--cards')).toBeNull()
   })
 
+  // A table whose point is comparing columns (the home table, ADR 0055) asks to stay one on a phone.
+  it('stays a table on a phone when asked to, keeping its pinned columns', () => {
+    width(true)
+    const pinned = [{ ...columns[0], fixed: 'left' as const }, columns[1]]
+    const { container } = render(<CardTable<Row> rowKey="id" columns={pinned} dataSource={rows} scroll={{ x: 900 }} phoneLayout="table" />)
+    expect(container.querySelector('.ant-table-thead')).not.toBeNull()
+    expect(container.querySelector('.rp-card-table--cards')).toBeNull()
+    expect(container.querySelector('.ant-table-cell-fix-left, .ant-table-cell-fix-start')).not.toBeNull()
+  })
+
   // On a phone a controlled expanded row unfolds inside its own card: one box, one motion.
   it('renders an expanded row inside its card on a phone', () => {
     width(true)

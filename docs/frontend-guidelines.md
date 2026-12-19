@@ -40,6 +40,38 @@ When in doubt, look at how they solve it before inventing a pattern.
   cannot wrap become one swipeable line (`.rp-scroll-row` + `useScrollEdges`) that fades at the side
   with more. A mouse can scroll such a row with its wheel or by dragging; a trackpad's vertical swipe
   still scrolls the page.
+- **One content column.** Every page sits in the layout's centred column (`contentMaxWidth` in
+  `AppLayout`: 1240 px; the report reader 1440, or 1760 in its wide mode; the console and chat run
+  full width); never add a page-level max width of its own. Inside it, a page's bars, chips and
+  lists span the whole column so their edges line up; a hero element (the home search box) may be
+  a narrower column centred inside it. A card grid therefore never grows past the column, and a
+  table wider than the column scrolls inside itself.
+- **Filter bars stay one short row.** A list with saved views and many filters (the home feed is the
+  model) has one bar that never wraps: the saved views as antd `Tabs` on the left (they scroll when
+  they do not fit), and in `tabBarExtraContent` on the right the view actions (revert and save while
+  modified, "+" to save as new, a ⋯ "manage views" menu holding the views' groups, defaults and
+  actions), ONE filter button with a count badge, and the display mode as an icon-only `Segmented`
+  at the button's size, with tooltips and accessible names. Nothing else is on the bar: every
+  filter, the primary ones (type, date) included, and the sort (one dropdown holding the column and
+  the direction) are in the filter panel. The panel unfolds under the bar with `Expand`
+  (`aria-expanded` and `aria-controls` on the button) and is the same element inside the bottom
+  drawer on a phone, so the two never drift apart; there the filter button drops its text below
+  480 px and keeps its icon, badge and accessible name. Every active filter, and a sort other than
+  the default, stays on screen as a removable chip with "clear all" on its own line under the bar,
+  shown only when there is one, and counts on the filter button; removing the sort chip restores
+  the default. The result count is on the line after. Controls share the default height and an
+  8 px gap.
+- **An icon-only `Segmented` option has the icon as its label.** Pass the icon and an `rp-sr-only`
+  name as `label`, not through `icon`: antd puts a gap after the icon slot, which moves the icon off
+  the thumb's centre. Give the track a visible fill (`trackBg: 'var(--ant-color-fill-secondary)'`)
+  where it sits on the page background, as a CSS variable so it follows a theme switch.
+- **A tab's label is its text and icon, nothing else.** Actions (a ⋯ menu), badges and tags never go
+  inside an antd `Tabs` label: the ink bar is sized to the label, so extra content pushes it past the
+  text and off the strip's baseline. Put actions in `tabBarExtraContent` or a menu (the home view
+  tabs: their actions and tags are in the ⋯ menu beside them). A state dot sits out of the text's
+  flow (absolutely placed), so it does not widen the label.
+  Indicators, underlines and dividers come from the component (`Tabs`, `Segmented`, menu
+  `type: 'divider'`), never from hand-placed borders or pseudo-elements.
 - **Card headers wrap.** When a title and its controls do not fit, the controls move to their own
   line (global `.ant-card-head` rule). A title is never squeezed to an ellipsis by its controls.
 - **A report's actions are one bar.** Every page that shows a report puts `ReportActions` in its card
@@ -49,6 +81,19 @@ When in doubt, look at how they solve it before inventing a pattern.
 - **Segmented controls fold on phones.** Below 768 px (`useNarrow`) a segmented choice of more than
   a few options becomes a small Select, and a labelled toggle becomes icon-only (name kept in
   `aria-label` and `title`), so a card header stays on one line.
+- **Every list mode shares the page gutter.** Cards, the compact list and a table start at the content
+  column's edge (the layout's padding: 12 px below 768 px), like the bars above them; none is
+  full-bleed. The home table's first column keeps its text `--ant-padding-sm` inside its rounded
+  container, header and body alike and the pinned column included, while the other columns keep the
+  size's own padding (`homeTableInset.test.ts`). Other tables keep antd's padding for now.
+- **A bottom drawer never outgrows the screen.** A `placement="bottom"` drawer sized to its content
+  caps its section with `styles.section: { maxHeight: '90dvh' }` and lets the body scroll
+  (`overflowY: 'auto'`, `overscrollBehavior: 'contain'`), so the header and footer stay in view and
+  the page behind does not scroll. Check it at 320×568 and at a short landscape height.
+- **Phone segmented labels fit 320 px.** A full-width `Segmented` of up to four short options inside
+  a phone drawer stays a `Segmented` (the fold-to-Select rule above is for card headers and bars);
+  every option reads whole at 320 px: use the short label ("7 天", "7d") and give the full name as
+  its `title`.
 - **Segmented options never touch.** A global rule in `index.css` puts a 2 px gap between the
   options of every segmented control, so a hovered option never merges with the selected one.
 - **Alerts never touch their neighbours.** One rule in `index.css` keeps an `Alert` 12 px from the
@@ -77,6 +122,10 @@ When in doubt, look at how they solve it before inventing a pattern.
 - Every table is a `CardTable` (cards on phones, the antd table elsewhere). The one exception is
   the audit log, whose rows expand in place and which has its own phone card list; it should move
   onto `CardTable` rather than be copied.
+- A table whose point is comparing rows across columns stays a table on a phone:
+  `CardTable phoneLayout="table"`, scrolling sideways inside itself with the name column pinned
+  left and the actions pinned right. The home page's table view is the one such table (ADR 0055);
+  the page itself still never scrolls sideways.
 - List columns are headlines: what the row is about. Identifiers and parameters go behind the
   row's full-record view.
 - Column visibility, width-fit and order live in the header: a ⋮ at the end of the header row and a

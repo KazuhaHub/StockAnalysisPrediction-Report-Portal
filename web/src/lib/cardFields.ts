@@ -73,20 +73,18 @@ export type CardItemDisplay =
 const DAY_MS = 86_400_000
 const dayNumber = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / DAY_MS
 
-/**
- * What one item prints on one card.
- *
- * A formula that reads `live` waits for the quote batch rather than printing the report-date figure
- * first and swapping it: text that changes under a reader is worse than a line that fills once.
- * When the batch has answered without a usable price, the report-date price stands in, marked.
- */
-export function evalCardItem(
+type Resolved =
+  | { state: 'pending' }
+  | { state: 'none'; reason: 'missing' | 'hidden' }
+  | { state: 'value'; value: number | string; used: CardFieldValue[]; fromReport: boolean }
+
+function resolveItem(
   c: PreparedCards,
   p: PreparedItem,
   fields: Record<string, CardFieldValue> | undefined,
   quote: CardQuote | undefined,
   quotesAnswered: boolean,
-): CardItemDisplay {
+): Resolved {
   const env: FormulaEnv = {}
   const used: CardFieldValue[] = []
   let fromReport = false
@@ -121,6 +119,41 @@ export function evalCardItem(
   }
   const value = evalFormula(p.formula, env)
   if (value === null) return { state: 'none', reason: 'missing' }
+  return { state: 'value', value, used, fromReport }
+}
+
+/**
+ * An item's raw value on one card, for sorting: a number, the text of a text-like field, or null when
+ * the card shows no value (missing, hidden or still waiting for its quote).
+ */
+export function cardItemValue(
+  c: PreparedCards,
+  p: PreparedItem,
+  fields: Record<string, CardFieldValue> | undefined,
+  quote: CardQuote | undefined,
+  quotesAnswered: boolean,
+): number | string | null {
+  const r = resolveItem(c, p, fields, quote, quotesAnswered)
+  return r.state === 'value' ? r.value : null
+}
+
+/**
+ * What one item prints on one card.
+ *
+ * A formula that reads `live` waits for the quote batch rather than printing the report-date figure
+ * first and swapping it: text that changes under a reader is worse than a line that fills once.
+ * When the batch has answered without a usable price, the report-date price stands in, marked.
+ */
+export function evalCardItem(
+  c: PreparedCards,
+  p: PreparedItem,
+  fields: Record<string, CardFieldValue> | undefined,
+  quote: CardQuote | undefined,
+  quotesAnswered: boolean,
+): CardItemDisplay {
+  const r = resolveItem(c, p, fields, quote, quotesAnswered)
+  if (r.state !== 'value') return r
+  const { value, used, fromReport } = r
   const sources: { r: number; d: string }[] = []
   for (const v of used) if (!sources.some((s) => s.r === v.r)) sources.push({ r: v.r, d: v.d })
   if (typeof value === 'string') {

@@ -131,11 +131,11 @@ function readHomeQuotes(body: unknown): Map<string, CardQuote> {
  * times would send a third-party vendor a list that describes the FEED rather than the set of
  * instruments, for no extra information in return.
  */
-function homeQuoteKey(symbols: readonly string[]): string {
+function homeQuoteKey(symbols: readonly string[], cap = HOME_QUOTES_MAX): string {
   const seen = new Set<string>()
   for (const s of symbols) {
     if (s) seen.add(s)
-    if (seen.size >= HOME_QUOTES_MAX) break
+    if (seen.size >= cap) break
   }
   return [...seen].join(',')
 }
@@ -162,8 +162,13 @@ export function useHomeQuotes(symbols: readonly string[]): ReadonlyMap<string, C
 export function useHomeQuoteBatch(
   symbols: readonly string[],
   enabled = true,
+  /**
+   * The most symbols to ask about, in requests of at most HOME_QUOTES_MAX each. Only a live sort over
+   * the home view's live range (ADR 0055 section 3, at most 500 codes) asks for more than one page.
+   */
+  cap = HOME_QUOTES_MAX,
 ): { quotes: ReadonlyMap<string, CardQuote>; answered: boolean } {
-  const key = useMemo(() => (enabled ? homeQuoteKey(symbols) : ''), [symbols, enabled])
+  const key = useMemo(() => (enabled ? homeQuoteKey(symbols, cap) : ''), [symbols, enabled, cap])
   const [quotes, setQuotes] = useState<ReadonlyMap<string, CardQuote>>(NO_QUOTES)
   const [answeredKey, setAnsweredKey] = useState<string | null>(null)
 
@@ -181,11 +186,22 @@ export function useHomeQuoteBatch(
     let stopDeadline = () => {}
     const load = async () => {
       try {
-        const body = await api.get(`/api/quotes${qs({ symbols: key })}`)
+        const codes = key.split(',')
+        const chunks: string[] = []
+        for (let i = 0; i < codes.length; i += HOME_QUOTES_MAX) chunks.push(codes.slice(i, i + HOME_QUOTES_MAX).join(','))
+        // One request for a page; the live range's several go out together, and a chunk that fails
+        // leaves only its own codes without a price.
+        const bodies = chunks.length === 1
+          ? [await api.get(`/api/quotes${qs({ symbols: key })}`)]
+          : (await Promise.allSettled(chunks.map((c) => api.get(`/api/quotes${qs({ symbols: c })}`))))
+              .map((r) => (r.status === 'fulfilled' ? r.value : null))
         if (cancelled) return
-        setQuotes(readHomeQuotes(body))
+        const merged = new Map<string, CardQuote>()
+        for (const b of bodies) for (const [k, v] of readHomeQuotes(b)) merged.set(k, v)
+        if (bodies.every((b) => b === null)) throw new Error('no quote batch answered')
+        setQuotes(merged)
         setAnsweredKey(key)
-        schedule(body)
+        schedule(bodies.find((b) => b !== null))
       } catch {
         // Deliberately no page-level error. The feed still clears a value it cannot prove current,
         // then retries conservatively so one transport failure does not disable the feature.

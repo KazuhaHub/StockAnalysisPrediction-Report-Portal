@@ -14,8 +14,12 @@ export default function CardTable<T>({
   filtered,
   onClearFilters,
   openRowKeys,
+  phoneLayout = 'cards',
   ...props
 }: TableProps<T> & {
+  /** 'table' keeps a phone on the table, scrolling sideways inside itself with its pinned columns,
+   *  for a table whose rows are compared against each other (the home view's table, ADR 0055). */
+  phoneLayout?: 'cards' | 'table'
   /** With a controlled expandable whose rows fold shut over time: the rows the reader has open now.
    *  Defaults to expandedRowKeys. */
   openRowKeys?: Key[]
@@ -24,7 +28,7 @@ export default function CardTable<T>({
   onClearFilters?: () => void
 }) {
   const { t } = useTranslation()
-  const phone = !Grid.useBreakpoint().sm
+  const phone = !Grid.useBreakpoint().sm && phoneLayout === 'cards'
   // A controlled expandable row unfolds INSIDE its card on a phone: one box that grows, rather than
   // a second box under the card that has to be joined to it (two boxes moving never read as one).
   // The detail becomes a last, unlabelled cell of the row; antd's own expanded row stays empty and hidden.

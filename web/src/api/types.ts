@@ -536,6 +536,11 @@ export interface HomeResp {
   kindColors: Record<string, string> // 大类 → antd Tag preset color, admin-configured
   /** The card items this reader sees (ADR 0052). Absent from an older server: the price line alone. */
   cards?: CardsPayload
+  /**
+   * Set while a live sort is on (ADR 0055 section 3): every card a price can sort, newest report within
+   * `days` or a favourite, at most `max`. `groups` is then this page's share of the cards outside it.
+   */
+  liveRange?: { groups: Group[]; days: number; max: number }
 }
 
 export interface TimelineNode {

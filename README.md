@@ -6,7 +6,7 @@ A self-hosted research report portal that replaces the legacy Mail Research Repo
 
 ## Features
 
-- **Unified search**: search by stock symbol or name with autocomplete, report counts, and the latest report date. Advanced filters cover report type, date range, keywords, source, and sorting.
+- **Unified search**: search by stock symbol or name with autocomplete, report counts, and the latest report date. The home page switches between cards, a table and a compact list, filters by report type, date, category, edition and favourites, and sorts by any column; see [ADR 0055](docs/adr/0055-home-views.md).
 - **Stock timelines**: aggregate every report for a stock, select a date, then browse categories, report types, and full report content.
 - **Self-contained history**: legacy reports were imported into the local store, so new and historical reports share one source of truth. The retired portal is no longer required at runtime.
 - **Live quotes and daily charts**: show current price, change, OHLC, volume, amount, quote time, and hand-rendered SVG daily charts for 1 month, 3 months, 6 months, and 1 year. Tencent is the primary source and Sina is the fallback. Data is fetched on read with TTL caching and single-flight deduplication; it is not persisted or polled in the background. See [ADR 0028](docs/adr/0028-live-quotes.md).
