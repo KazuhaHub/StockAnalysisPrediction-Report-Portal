@@ -265,7 +265,9 @@ export default function ReportCard({
         styles={{ body: { padding: 16 } }}
         style={{ height: '100%' }}
       >
-        <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+        {/* A column that fills the card, so the footer can sit at the bottom of a card stretched to
+            its row's height (index.css: .rp-report-card__body / __footer). */}
+        <div className="rp-report-card__body">
           <Space style={{ justifyContent: 'space-between', width: '100%' }} align="start">
             <div style={{ minWidth: 0, flex: 1 }}>
               <Typography.Paragraph
@@ -320,16 +322,16 @@ export default function ReportCard({
             {!isNew && <Tag>{t('src.old')}</Tag>}
           </Space>
 
-          <Space style={{ justifyContent: 'space-between', width: '100%' }}>
+          <div className="rp-report-card__footer">
             <Typography.Text type="secondary" style={{ fontSize: 13 }}>
               <CalendarOutlined /> {isInstant(g.time) ? formatReportDateTime(g.time) : g.date}
             </Typography.Text>
             <Typography.Text type="secondary" style={{ fontSize: 13 }}>
               <FileTextOutlined /> {g.n} {t('card.reports')}
             </Typography.Text>
-          </Space>
+          </div>
           {previewOpen && preview}
-        </Space>
+        </div>
       </Card>
     </div>
   )
