@@ -223,7 +223,8 @@ describe('the version filter', () => {
   it('is absent while there is only one written form', async () => {
     renderHome()
     await waitFor(() => expect(state.urls.length).toBeGreaterThan(0))
-    expect(await screen.findByRole('button', { name: /home.type/ })).toBeTruthy()
+    await openMore()
+    expect(await screen.findByText('home.type')).toBeTruthy()
     expect(screen.queryByText('homeView.allVersions')).toBeNull()
   })
 
@@ -314,14 +315,14 @@ describe('home views (ADR 0055)', () => {
     renderHome()
     await waitFor(() => expect(document.querySelector('.rp-home-table, .ant-table')).toBeTruthy())
     await userEvent.click(screen.getByTitle('homeView.mode.list'))
-    await waitFor(() => expect(document.querySelector('.rp-home-vpick__dot')).toBeTruthy())
-    expect(screen.getByRole('button', { name: 'homeView.views.label: Site, homeView.views.dirty' })).toBeTruthy()
+    await waitFor(() => expect(document.querySelector('.rp-home-vtab__dot')).toBeTruthy())
+    expect(screen.getByRole('tab', { selected: true }).textContent).toBe('SitehomeView.views.dirty')
     expect(address().get('v')).toBe('s1')
     // A reader cannot overwrite a shared view, only save it under a new name.
     expect(screen.queryByRole('button', { name: 'homeView.views.save' })).toBeNull()
     expect(screen.getByRole('button', { name: 'homeView.views.saveAs' })).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'homeView.views.revert' }))
-    await waitFor(() => expect(document.querySelector('.rp-home-vpick__dot')).toBeNull())
+    await waitFor(() => expect(document.querySelector('.rp-home-vtab__dot')).toBeNull())
     expect(address().get('mode')).toBeNull()
   })
 
@@ -339,7 +340,8 @@ describe('home views (ADR 0055)', () => {
   it('keeps both of two changes made before the page re-renders', async () => {
     renderHome()
     const fav = await favSwitch()
-    await userEvent.click(screen.getByRole('button', { name: 'homeView.date.label' }))
+    // The date is in the same panel: open its calendar for the presets.
+    await userEvent.click(screen.getByPlaceholderText('homeView.date.label'))
     const preset = (await screen.findAllByText('homeView.date.lastDays'))[0]
     act(() => {
       fireEvent.click(fav)
@@ -370,10 +372,12 @@ describe('home views (ADR 0055)', () => {
   })
 
   it('says it is the filters when nothing matches, and offers to clear them', async () => {
-    renderHome('/?fav=1&mode=table')
+    renderHome('/?fav=1&mode=table&sort=name&dir=asc')
     expect(await screen.findByText('homeView.empty.title')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'homeView.empty.clear' }))
     await waitFor(() => expect(lastHome()).not.toContain('fav=1'))
+    // The sort never hid anything: clearing the filters keeps it.
+    expect(lastHome()).toContain('sort=name')
   })
 
   it('sorts by a header click on the server for a stored column', async () => {
@@ -382,6 +386,19 @@ describe('home views (ADR 0055)', () => {
     await userEvent.click(await screen.findByRole('columnheader', { name: /Target/ }))
     await waitFor(() => expect(lastHome()).toContain('sort=item%3Atp'))
     expect(lastHome()).toContain('dir=asc')
+  })
+
+  it('shows a header sort as a chip, and "clear all" goes back to newest first', async () => {
+    state.resp = { ...base, groups: [group('a', '600001')], totalRuns: 1, cards: cardsPayload }
+    renderHome('/?mode=table&fav=1')
+    await userEvent.click(await screen.findByRole('columnheader', { name: /Target/ }))
+    expect(await screen.findByText('home.sort: Target ↑')).toBeTruthy()
+    // A changed sort counts on the filter button with the filters in use.
+    expect(screen.getByRole('button', { name: 'homeView.filter (2)' })).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'homeView.clearAll' }))
+    await waitFor(() => expect(lastHome()).not.toContain('sort='))
+    expect(lastHome()).not.toContain('fav=1')
+    expect(screen.queryByText('home.sort: Target ↑')).toBeNull()
   })
 
   it('sorts a live column over the live range, says what it covers, and shows no price outside it', async () => {

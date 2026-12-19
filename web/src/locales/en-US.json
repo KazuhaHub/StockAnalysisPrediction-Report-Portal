@@ -5665,7 +5665,7 @@
   "homeView.liveNote.sort_one": "A live-price sort covers the {{count}} stock with a report in the last {{days}} days (favourites included, at most {{max}}); the rest come last.",
   "homeView.liveNote.sort_other": "A live-price sort covers the {{count}} stocks with a report in the last {{days}} days (favourites included, at most {{max}}); the rest come last.",
   "homeView.liveNote.stored": "Filters on stored values (rating, report type, date) cover every stock.",
-  "homeView.views.label": "Views",
+  "homeView.views.manage": "Manage views",
   "homeView.views.shared": "Shared",
   "homeView.views.mine": "Mine",
   "homeView.views.all": "All",

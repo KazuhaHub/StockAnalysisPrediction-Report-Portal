@@ -47,24 +47,29 @@ When in doubt, look at how they solve it before inventing a pattern.
   a narrower column centred inside it. A card grid therefore never grows past the column, and a
   table wider than the column scrolls inside itself.
 - **Filter bars stay one short row.** A list with saved views and many filters (the home feed is the
-  model) has one toolbar row that never wraps. Left: the saved-view dropdown (name, a dot when
-  modified; the views, their defaults' tags and every view action live in its menu), the primary
-  filters as compact buttons that show their value (a date is "报告日期 ▾" or "近 30 天", its range
-  picker and presets open in a popover, never a wide input on the row), and a filter button counting
-  the filters in use behind it. Right: the result count in secondary text, ONE sort dropdown that
-  holds the column and the direction ("报告日期 ↓"), and the display mode as an icon-only
-  `Segmented` with tooltips and accessible names. When the row does not fit, controls move into the
-  filter panel in a fixed order (measured, not guessed by breakpoint: a folded control is measured
-  in an invisible copy, so it is never pulled back to the row to find out); the view, the filter
-  button and the mode always stay, and once nothing is left to fold the view's name gives up width. The panel unfolds under the row with `Expand` (`aria-expanded` and
-  `aria-controls` on the button) and is the same element inside the bottom drawer on a phone, so the
-  two never drift apart. No tab strips, group labels or default tags on the bar; the filter button's count is its only badge. Every active
-  filter, hidden or not, stays on screen as a removable chip with "clear all" on its own line under
-  the bar, shown only when there is one. Controls share the default height and an 8 px gap.
+  model) has one bar that never wraps: the saved views as antd `Tabs` on the left (they scroll when
+  they do not fit), and in `tabBarExtraContent` on the right the view actions (revert and save while
+  modified, "+" to save as new, a ⋯ "manage views" menu holding the views' groups, defaults and
+  actions), ONE filter button with a count badge, and the display mode as an icon-only `Segmented`
+  at the button's size, with tooltips and accessible names. Nothing else is on the bar: every
+  filter, the primary ones (type, date) included, and the sort (one dropdown holding the column and
+  the direction) are in the filter panel. The panel unfolds under the bar with `Expand`
+  (`aria-expanded` and `aria-controls` on the button) and is the same element inside the bottom
+  drawer on a phone, so the two never drift apart; there the filter button drops its text below
+  480 px and keeps its icon, badge and accessible name. Every active filter, and a sort other than
+  the default, stays on screen as a removable chip with "clear all" on its own line under the bar,
+  shown only when there is one, and counts on the filter button; removing the sort chip restores
+  the default. The result count is on the line after. Controls share the default height and an
+  8 px gap.
+- **An icon-only `Segmented` option has the icon as its label.** Pass the icon and an `rp-sr-only`
+  name as `label`, not through `icon`: antd puts a gap after the icon slot, which moves the icon off
+  the thumb's centre. Give the track a visible fill (`trackBg: 'var(--ant-color-fill-secondary)'`)
+  where it sits on the page background, as a CSS variable so it follows a theme switch.
 - **A tab's label is its text and icon, nothing else.** Actions (a ⋯ menu), badges and tags never go
   inside an antd `Tabs` label: the ink bar is sized to the label, so extra content pushes it past the
-  text and off the strip's baseline. Put actions in `tabBarExtraContent` or a menu, and a list of
-  things that each need actions and tags in a dropdown (the home view picker), not a tab strip.
+  text and off the strip's baseline. Put actions in `tabBarExtraContent` or a menu (the home view
+  tabs: their actions and tags are in the ⋯ menu beside them). A state dot sits out of the text's
+  flow (absolutely placed), so it does not widen the label.
   Indicators, underlines and dividers come from the component (`Tabs`, `Segmented`, menu
   `type: 'divider'`), never from hand-placed borders or pseudo-elements.
 - **Card headers wrap.** When a title and its controls do not fit, the controls move to their own

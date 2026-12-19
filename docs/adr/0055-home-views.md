@@ -175,15 +175,19 @@ default, else the built-in one (cards, no filters, newest first). The built-in v
 in the view list, with the id `all`; it is never stored, cannot be overwritten, and "save as" is the
 only way to keep a change to it.
 
-**The view picker.** The saved views are one dropdown, the first control of the home toolbar (the
-pattern of Linear, Notion and GitHub Projects), not a strip of tabs. The button names the view on
-screen and shows a dot once it differs from the saved one. Its menu groups the shared views and
-"my views", with the site default and the reader's default tagged there only, never on the bar;
-then save, save as new view and revert; then rename, copy, set as my default and delete for the
-open view, and for an administrator set as the site default, share or stop sharing, and the live
-range's days. While the view is modified, revert and save also sit beside the button; where save is
-not allowed (the built-in view, a reader on a shared view) the inline button is "save as new view"
-instead, and save in the menu is disabled with the reason. On a phone the button stands alone.
+**The view tabs.** The saved views are antd tabs, one per view, at the start of the home bar. A
+tab's label is the view's name and at most one small icon: the site default carries a house and the
+reader's default a star, each named in a tooltip. Nothing else goes inside a label (no group labels,
+tags or buttons), so the ink bar measures the name. The open view's tab shows a dot once the view
+differs from the saved one. Beside the tabs, in the tab bar's extra content, are the view actions:
+while the view is modified, revert and save (where save is not allowed, on the built-in view or for
+a reader on a shared view, only "save as new view" remains); a "+" that saves as a new view; and a
+⋯ menu, "manage views", which lists the views grouped into shared views and "my views" with the
+defaults tagged, then save, save as new view and revert, then rename, copy, set as my default and
+delete for the open view, and for an administrator set as the site default, share or stop sharing,
+and the live range's days. Save in the menu is disabled with the reason where it is not allowed.
+Tabs that do not fit scroll with a fade at the side that has more, like every tab row in the portal;
+on a phone the view actions there are the ⋯ menu alone, beside the filter button and the mode.
 
 No database schema change in any step: personal views are account preferences (ADR 0053) and shared
 views a site setting.
@@ -228,14 +232,16 @@ All on the existing cookie-session SPA API.
   read in two queries, as for a page (ADR 0052 section 8); at the size the portal runs at this is a
   few milliseconds, and the feed already reads every matching report to group them.
 - The old "advanced search" popover is replaced by the filter bar. Its keyword field is the search
-  box, which it always duplicated. The bar is one toolbar row that never wraps: on the left the view
-  picker, report type, a date button (the chosen preset or range; the range picker and its presets
-  open in a popover) and a filter button counting the filters in use behind it; on the right the
-  count, one sort dropdown holding column and direction, and the display mode as icons. When the
-  row does not fit, the report type, then the date, then the sort move into the filter panel; the
-  view, the filter button and the mode always stay. Category, edition, only favourites, the field
-  conditions and the item picker are that one panel, which unfolds under the row and is part of
-  the bottom drawer on a phone (frontend guidelines, "Filter bars stay one short row").
+  box, which it always duplicated. The bar is one row that never wraps: the view tabs, then (in the
+  tab bar's extra content) the view actions, a filter button and the display mode as icons. Report
+  type, date, category, edition, only favourites, the field conditions, the item picker and the
+  sort (one dropdown holding column and direction) are all in the one panel behind the filter
+  button, which unfolds under the bar and is part of the bottom drawer on a phone. The sort counts
+  as set when it is not the default, newest report first: it then shows as a chip ("sort: … ↓")
+  beside the filter chips, removing the chip or "clear all" goes back to the default, and it counts
+  on the filter button. A header click in the table sorts as before and shows the same chip. The
+  result count is on the line under the chips (frontend guidelines, "Filter bars stay one short
+  row").
 - The Reports / Favorites tabs above the home list are removed: "only favourites" is the one way to
   see the favourites, as a filter of the feed, and its button carries the favourites count. The old
   address `/?view=favorites` (released since v0.4.66) opens the feed with that filter on and is

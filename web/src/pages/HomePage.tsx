@@ -40,9 +40,10 @@ import { versionLabel } from '../lib/versionLabel'
 import { useFavorites } from '../favorites'
 import HomeViewBar from '../components/HomeViewBar'
 import { HomeList, HomeTable } from '../components/HomeResults'
-import HomeViewPicker, { type ViewAction, type ViewTab } from '../components/HomeViewPicker'
+import HomeViewTabs, { type ViewAction, type ViewTab } from '../components/HomeViewTabs'
 import HomeEmpty from '../components/HomeEmpty'
 import {
+  DEFAULT_SORT,
   DEFAULT_VIEW,
   LEGACY_FAV_PARAM,
   NO_FILTERS,
@@ -315,6 +316,13 @@ export default function HomePage() {
   const filtered = filterCount > 0
   const clearFilters = () => {
     const next = { ...latestView.current, filters: NO_FILTERS, conds: [] }
+    latestView.current = next
+    writeView(next, { q: null })
+  }
+  // The chip line's "clear all" also clears a changed sort, whose chip sits on that line; an empty
+  // result's "clear filters" leaves the sort, which never hid anything.
+  const clearAll = () => {
+    const next = { ...latestView.current, filters: NO_FILTERS, conds: [], sort: DEFAULT_SORT }
     latestView.current = next
     writeView(next, { q: null })
   }
@@ -612,12 +620,12 @@ export default function HomePage() {
           </Modal>
         ))}
 
-      {/* The report feed: one toolbar that starts with the saved view and edits the one on screen.
-          Favourites are a filter of the feed ("only favourites"), not a view of their own. */}
+      {/* The report feed: the saved views' tabs, the bar's controls beside them, editing the view on
+          screen. Favourites are a filter of the feed ("only favourites"), not a view of their own. */}
       <div className="rp-home-feedhead">
       <HomeViewBar
-        lead={
-          <HomeViewPicker
+        tabs={(extra) => (
+          <HomeViewTabs
             tabs={tabs}
             current={currentTab.id}
             dirty={dirty}
@@ -627,8 +635,9 @@ export default function HomePage() {
             liveDays={shared.liveDays}
             onAction={(a) => void onViewAction(a)}
             compact={phone}
+            extra={extra}
           />
-        }
+        )}
         view={view}
         onChange={updateView}
         types={data?.types || []}
@@ -638,16 +647,15 @@ export default function HomePage() {
         today={siteCards.today}
         keyword={keyword}
         onClearKeyword={clearKeyword}
-        onClearAll={clearFilters}
+        onClearAll={clearAll}
         favCount={favorites.loaded ? favorites.items.length : undefined}
         liveRange={liveRange ? { count: liveRange.groups.length, days: liveRange.days, max: liveRange.max } : null}
         narrow={phone}
         total={data ? total : undefined}
       />
-      {data && total > 0 && (phone || view.mode !== 'cards') && (
+      {data && total > 0 && (
         <div className="rp-home-resbar">
-          {/* The count is on the toolbar row; a phone's row has no room for it. */}
-          {phone && <span>{t('homeView.count', { count: total })}</span>}
+          <span>{t('homeView.count', { count: total })}</span>
           {view.mode === 'table' && <span>{t('homeView.tableHint')}</span>}
           {view.mode === 'list' && cards.items.length > 0 && (
             <span>{t('homeView.listHint', { items: cards.items.slice(0, 2).map((p) => p.item.label ?? p.item.id).join(t('common.listSeparator')) })}</span>

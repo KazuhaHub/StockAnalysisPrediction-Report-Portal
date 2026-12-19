@@ -2,13 +2,14 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App as AntApp } from 'antd'
-import HomeViewPicker, { type ViewAction, type ViewTab } from './HomeViewPicker'
+import HomeViewTabs, { type ViewAction, type ViewTab } from './HomeViewTabs'
 import { DEFAULT_VIEW } from '../lib/homeView'
 import { BUILTIN_VIEW_ID } from '../lib/homeViews'
 
-// The saved views are one dropdown at the start of the home toolbar (ADR 0055): the button names the
-// view on screen, with a dot once it is changed; its menu lists the shared views and the reader's own,
-// with the defaults tagged there only, then what can be done with the open one.
+// The saved views are tabs, one per view, at the start of the home bar (ADR 0055). A tab's label is
+// its name (and at most a default's icon); a changed view's tab carries a dot. Everything done with a
+// view sits outside the labels: revert and save while changed, "+" (save as) and the ⋯ "manage views"
+// menu, which lists the shared views and the reader's own with the defaults tagged.
 //
 // What each reader may do with a saved view (ADR 0055 steps 2 and 3). The site's views belong to
 // administrators: a reader can open one, change it on screen and keep the change only under a new
@@ -25,7 +26,7 @@ function show(current: string, opts: { admin?: boolean; dirty?: boolean; siteDef
   const onAction = vi.fn<(a: ViewAction) => void>()
   render(
     <AntApp>
-      <HomeViewPicker
+      <HomeViewTabs
         tabs={TABS}
         current={current}
         dirty={opts.dirty ?? false}
@@ -34,14 +35,16 @@ function show(current: string, opts: { admin?: boolean; dirty?: boolean; siteDef
         myDefault={opts.myDefault ?? null}
         liveDays={90}
         onAction={onAction}
+        extra={<button type="button">Filters</button>}
       />
     </AntApp>,
   )
   return onAction
 }
 
-async function openMenu(name: string) {
-  await userEvent.click(screen.getByRole('button', { name: new RegExp(`^homeView.views.label: ${name}`) }))
+// The menu acts on the open view; the name is only there to read the tests by.
+async function openMenu(_name: string) {
+  await userEvent.click(screen.getByRole('button', { name: 'homeView.views.manage' }))
   return screen.findByRole('menu')
 }
 async function openSaveAs(name: string) {
@@ -56,36 +59,50 @@ async function pressEnter(input: HTMLElement) {
 }
 const disabled = (li: HTMLElement) => li.getAttribute('aria-disabled') === 'true'
 
-describe('HomeViewPicker', () => {
-  it('names the open view on one button and lists every view, defaults tagged in the menu only', async () => {
+describe('HomeViewTabs', () => {
+  it('is one tab per view, each label its name, with the defaults tagged in the menu only', async () => {
     const onAction = show('m1', { siteDefault: 's1', myDefault: 'm1' })
-    const button = screen.getByRole('button', { name: 'homeView.views.label: Mine' })
-    expect(button.textContent).toContain('Mine')
-    expect(button.textContent).not.toContain('homeView.views.myDefault')
-    expect(screen.queryByText('homeView.views.siteDefault')).toBeNull()
-    expect(screen.queryByRole('tab')).toBeNull()
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs.map((x) => x.textContent)).toEqual(['All', 'Site', 'Mine'])
+    expect(screen.getByRole('tab', { name: /Mine/ }).getAttribute('aria-selected')).toBe('true')
+    // A default may carry an icon, its meaning named; never a text badge.
+    expect(within(screen.getByRole('tablist')).queryByText('homeView.views.siteDefault')).toBeNull()
+    expect(within(screen.getByRole('tab', { name: /Site/ })).getByLabelText('homeView.views.siteDefault')).toBeTruthy()
+    expect(within(screen.getByRole('tab', { name: /Mine/ })).getByLabelText('homeView.views.myDefault')).toBeTruthy()
+    // Nothing to press inside a label: the actions sit beside the tabs.
+    for (const x of tabs) expect(within(x).queryByRole('button')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeTruthy()
+    await userEvent.click(screen.getByRole('tab', { name: /Site/ }))
+    expect(onAction).toHaveBeenCalledWith({ kind: 'select', id: 's1' })
     const menu = await openMenu('Mine')
-    for (const k of ['homeView.views.shared', 'homeView.views.mine', 'All', 'Site', 'homeView.views.siteDefault', 'homeView.views.myDefault']) {
+    for (const k of ['homeView.views.shared', 'homeView.views.mine', 'homeView.views.siteDefault', 'homeView.views.myDefault']) {
       expect(within(menu).getByText(k)).toBeTruthy()
     }
-    await userEvent.click(within(menu).getByText('Site'))
-    expect(onAction).toHaveBeenCalledWith({ kind: 'select', id: 's1' })
   })
 
-  it('marks a changed view with a dot and offers revert and save beside it only then', async () => {
+  it('marks a changed view with a dot on its tab and offers revert and save beside the tabs only then', async () => {
     show('m1')
-    expect(document.querySelector('.rp-home-vpick__dot')).toBeNull()
+    expect(document.querySelector('.rp-home-vtab__dot')).toBeNull()
     expect(screen.queryByRole('button', { name: 'homeView.views.revert' })).toBeNull()
     cleanup()
     const onAction = show('m1', { dirty: true })
-    expect(document.querySelector('.rp-home-vpick__dot')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'homeView.views.label: Mine, homeView.views.dirty' })).toBeTruthy()
+    const active = screen.getByRole('tab', { selected: true })
+    expect(active.querySelector('.rp-home-vtab__dot')).toBeTruthy()
+    expect(active.textContent).toContain('homeView.views.dirty')
     await userEvent.click(screen.getByRole('button', { name: 'homeView.views.save' }))
     expect(onAction).toHaveBeenCalledWith({ kind: 'save' })
     await userEvent.click(screen.getByRole('button', { name: 'homeView.views.revert' }))
     expect(onAction).toHaveBeenCalledWith({ kind: 'revert' })
     const menu = await openMenu('Mine')
     for (const k of ['homeView.views.save', 'homeView.views.saveAs', 'homeView.views.revert']) expect(disabled(item(menu, k))).toBe(false)
+  })
+
+  it('saves as a new view from the "+" beside the tabs', async () => {
+    const onAction = show('m1')
+    await userEvent.click(screen.getByRole('button', { name: 'homeView.views.saveAs' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'homeView.views.save' }))
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ kind: 'saveAs' })))
   })
 
   it('lets a reader rename, copy, delete and default their own view', async () => {
@@ -113,6 +130,8 @@ describe('HomeViewPicker', () => {
     expect(screen.queryByRole('button', { name: 'homeView.views.save' })).toBeNull()
     expect(disabled(item(await openMenu('Site'), 'homeView.views.save'))).toBe(true)
     await userEvent.keyboard('{Escape}')
+    // Beside the tabs only revert and "+" (save as new view), which says why there is no save.
+    expect(screen.getByRole('button', { name: 'homeView.views.revert' })).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'homeView.views.saveAs' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).queryByText('homeView.views.scopeShared')).toBeNull()

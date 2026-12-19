@@ -1,14 +1,17 @@
-import { useRef, useState } from 'react'
-import { App, Button, Dropdown, Form, Input, Modal, Radio, Tag, Tooltip, Typography, type MenuProps } from 'antd'
-import { CheckOutlined, DownOutlined } from '@ant-design/icons'
+import { useRef, useState, type ReactNode } from 'react'
+import { App, Button, Dropdown, Form, Input, Modal, Radio, Tabs, Tag, Tooltip, Typography, type MenuProps } from 'antd'
+import { CheckOutlined, EllipsisOutlined, HomeOutlined, PlusOutlined, StarOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { confirmAction } from './Confirm'
 import { BUILTIN_VIEW_ID, LIVE_DAYS, VIEW_NAME_MAX, type SavedView } from '../lib/homeViews'
 
-// The saved views (ADR 0055 steps 2 and 3): one dropdown at the start of the home toolbar. The button
-// names the view on screen and carries a dot once it differs from the one saved; revert and save sit
-// beside it only then. Its menu lists the site's views and the reader's own, the defaults tagged there
-// and nowhere on the bar, then save / save as / revert and what can be done with the open view.
+// The saved views (ADR 0055 steps 2 and 3): one antd tab per view, at the start of the home bar. A tab's
+// label is the view's name, with at most one small icon (a default, its meaning in a tooltip) and a dot
+// while the open view differs from the one saved. Nothing to press lives inside a label, so the ink
+// bar measures the name alone (frontend guidelines): revert and save (while changed), "+" (save as)
+// and the ⋯ "manage views" menu sit in the tab bar's extra content, followed by the bar's own controls.
+// The menu lists the site's views and the reader's own with the defaults tagged, then what can be
+// done with the open view.
 
 export type ViewScope = 'shared' | 'mine'
 export interface ViewTab extends SavedView {
@@ -29,7 +32,7 @@ export type ViewAction =
   | { kind: 'unshare'; id: string }
   | { kind: 'liveDays'; days: number }
 
-export interface HomeViewPickerProps {
+export interface HomeViewTabsProps {
   tabs: ViewTab[]
   current: string
   dirty: boolean
@@ -38,13 +41,15 @@ export interface HomeViewPickerProps {
   myDefault: string | null
   liveDays: number
   onAction: (a: ViewAction) => void
-  /** On a phone the button alone: revert and save stay in its menu. */
+  /** On a phone the ⋯ menu alone: revert, save and save as stay in it. */
   compact?: boolean
+  /** The bar's own controls, after the view actions on the tab bar's right. */
+  extra?: ReactNode
 }
 
 type Dialog = { kind: 'saveAs' } | { kind: 'rename'; tab: ViewTab } | null
 
-export default function HomeViewPicker({ tabs, current, dirty, admin, siteDefault, myDefault, liveDays, onAction, compact }: HomeViewPickerProps) {
+export default function HomeViewTabs({ tabs, current, dirty, admin, siteDefault, myDefault, liveDays, onAction, compact, extra }: HomeViewTabsProps) {
   const { modal } = App.useApp()
   const { t } = useTranslation()
   const [dialog, setDialog] = useState<Dialog>(null)
@@ -141,7 +146,7 @@ export default function HomeViewPicker({ tabs, current, dirty, admin, siteDefaul
   })
   const group = (scope: ViewScope) => tabs.filter((x) => x.scope === scope)
   const mine = group('mine')
-  const items: NonNullable<MenuProps['items']> = [
+  const menuItems: NonNullable<MenuProps['items']> = [
     { type: 'group', key: 'g:shared', label: t('homeView.views.shared'), children: group('shared').map(viewItem) },
     ...(mine.length ? [{ type: 'group' as const, key: 'g:mine', label: t('homeView.views.mine'), children: mine.map(viewItem) }] : []),
     { type: 'divider' },
@@ -172,31 +177,80 @@ export default function HomeViewPicker({ tabs, current, dirty, admin, siteDefaul
     else if (key === 'unshare') onAction({ kind: 'unshare', id: v.id })
     else if (key.startsWith('liveDays:')) onAction({ kind: 'liveDays', days: Number(key.slice(9)) })
   }
-  const name = dirty ? `${t('homeView.views.label')}: ${cur.name}, ${t('homeView.views.dirty')}` : `${t('homeView.views.label')}: ${cur.name}`
+  // A default's small icon, its meaning named and shown on hover; never a text badge on the bar.
+  const defaultIcon = (v: ViewTab) => {
+    const meaning = isSiteDefault(v) ? t('homeView.views.siteDefault') : v.id === myDefault ? t('homeView.views.myDefault') : ''
+    if (!meaning) return undefined
+    const Icon = isSiteDefault(v) ? HomeOutlined : StarOutlined
+    return (
+      <Tooltip title={meaning}>
+        <Icon className="rp-home-vtab__icon" aria-label={meaning} role="img" />
+      </Tooltip>
+    )
+  }
+  const items = tabs.map((v) => ({
+    key: v.id,
+    icon: defaultIcon(v),
+    label: (
+      <span className="rp-home-vtab">
+        {v.name}
+        {/* Out of the text's flow: the label (and the ink bar under it) keeps the name's width. */}
+        {dirty && v.id === cur.id && (
+          <>
+            <span className="rp-home-vtab__dot" aria-hidden />
+            <span className="rp-sr-only">{t('homeView.views.dirty')}</span>
+          </>
+        )}
+      </span>
+    ),
+  }))
 
-  return (
-    <span className="rp-home-vpick">
-      {/* The open view is the menu's selected item, so assistive technology announces it. */}
-      <Dropdown menu={{ items, onClick: onMenu, selectable: true, selectedKeys: [`v:${cur.id}`] }} trigger={['click']} placement="bottomLeft">
-        <Button className="rp-home-vpick__btn" aria-label={name} title={dirty ? t('homeView.views.dirty') : undefined}>
-          <span className="rp-home-vpick__label">{cur.name}</span>
-          {dirty && <span className="rp-home-vpick__dot" aria-hidden />}
-          <DownOutlined className="rp-home-caret" />
-        </Button>
-      </Dropdown>
+  const viewActions = (
+    <span className="rp-home-vactions" data-rp-item="vactions">
       {dirty && !compact && (
         <>
           <Button onClick={() => onAction({ kind: 'revert' })}>{t('homeView.views.revert')}</Button>
-          {saveBlocked ? (
-            // Why there is no "save" here: the built-in view, or a shared one for a reader.
-            <Tooltip title={saveBlocked}>
-              <Button type="primary" ghost onClick={() => openDialog({ kind: 'saveAs' })}>{t('homeView.views.saveAs')}</Button>
-            </Tooltip>
-          ) : (
-            <Button type="primary" onClick={() => onAction({ kind: 'save' })}>{t('homeView.views.save')}</Button>
+          {!saveBlocked && (
+            <Button type="primary" onClick={() => onAction({ kind: 'save' })}>
+              {t('homeView.views.save')}
+            </Button>
           )}
         </>
       )}
+      {!compact && (
+        // Where saving in place is not allowed, this is how a change is kept: it says why.
+        <Tooltip title={dirty && saveBlocked ? saveBlocked : t('homeView.views.saveAs')}>
+          <Button
+            type={dirty && saveBlocked ? 'primary' : 'text'}
+            ghost={!!(dirty && saveBlocked)}
+            icon={<PlusOutlined />}
+            aria-label={t('homeView.views.saveAs')}
+            onClick={() => openDialog({ kind: 'saveAs' })}
+          />
+        </Tooltip>
+      )}
+      <Dropdown menu={{ items: menuItems, onClick: onMenu, selectable: true, selectedKeys: [`v:${cur.id}`] }} trigger={['click']} placement="bottomRight">
+        <Button type="text" icon={<EllipsisOutlined />} aria-label={t('homeView.views.manage')} title={t('homeView.views.manage')} />
+      </Dropdown>
+    </span>
+  )
+
+  return (
+    <>
+      <Tabs
+        className="rp-home-vtabs"
+        activeKey={cur.id}
+        onChange={(id) => onAction({ kind: 'select', id })}
+        items={items}
+        tabBarExtraContent={{
+          right: (
+            <div className="rp-home-vtabs__extra">
+              {viewActions}
+              {extra}
+            </div>
+          ),
+        }}
+      />
       <Modal
         open={!!dialog}
         title={dialog?.kind === 'rename' ? t('homeView.views.renameTitle') : t('homeView.views.saveAs')}
@@ -230,6 +284,6 @@ export default function HomeViewPicker({ tabs, current, dirty, admin, siteDefaul
             ))}
         </Form>
       </Modal>
-    </span>
+    </>
   )
 }

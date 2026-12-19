@@ -1,5 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Alert, Badge, Button, Checkbox, DatePicker, Drawer, Dropdown, Flex, Popover, Segmented, Select, Switch, Tag, type MenuProps } from 'antd'
+import { useId, useState, type ReactNode } from 'react'
+import { Alert, Badge, Button, Checkbox, ConfigProvider, DatePicker, Drawer, Dropdown, Flex, Segmented, Select, Switch, Tag, type MenuProps } from 'antd'
 import {
   AppstoreOutlined,
   BarsOutlined,
@@ -12,47 +12,27 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import dayjs, { type Dayjs } from 'dayjs'
 import type { PreparedCards } from '../lib/cardFields'
-import { DATE_PRESETS, activeFilterCount, type HomeDate, type HomeFilters, type HomeMode, type HomeView } from '../lib/homeView'
+import { DATE_PRESETS, DEFAULT_SORT, activeFilterCount, type HomeDate, type HomeFilters, type HomeMode, type HomeView } from '../lib/homeView'
 import { condIsLive, type HomeCond } from '../lib/homeConds'
 import { CondEditor, FieldsPicker, condText } from './HomeViewControls'
 import Expand from './Expand'
 
 const { RangePicker } = DatePicker
 
-// The home view's controls (ADR 0055): one toolbar row that never wraps. On the left the saved view
-// (the `lead` slot), the report type, the date and the filter button; on the right the count, the sort
-// and the display mode. When the row does not fit, the report type, then the date, then the sort move
-// into the filter panel; the view, the filter button and the mode always stay. The panel holds
-// everything else (category, edition, only favourites, the field conditions and the item picker) and
-// is the same element in both places: it unfolds under the row on a wider screen and is part of the
-// bottom drawer on a phone. The active filters stay on screen as removable chips under the row whether
-// the panel is open or not, and a note says what a live sort or condition covers.
+// The home view's controls (ADR 0055): one bar, the saved views' tabs on the left (the `tabs` slot)
+// and, in the tab bar's extra content on the right, the filter button and the display mode. Every
+// filter and the sort are in one panel behind the filter button; it unfolds under the bar on a wider
+// screen and is part of the bottom drawer on a phone. The filters in use, and a sort other than the
+// default (newest report first), show as removable chips on their own line under the bar and count
+// on the filter button; a note says what a live sort or condition covers.
 
-/** The toolbar row, in order. */
-export const ROW_ITEMS = ['view', 'type', 'date', 'filter', 'count', 'sort', 'mode'] as const
-type RowItem = (typeof ROW_ITEMS)[number]
-/** What leaves the row first when it does not fit. */
-export const FOLD_ORDER = ['type', 'date', 'sort'] as const
-const ROW_GAP = 8
-const UNFOLD_SLACK = 4
-
-/**
- * How many controls of FOLD_ORDER must leave the row for the rest to fit in `avail` pixels.
- */
-export function fitLevel(widths: Partial<Record<string, number>>, avail: number, gap: number): number {
-  for (let n = 0; n < FOLD_ORDER.length; n++) {
-    const gone = FOLD_ORDER.slice(0, n) as readonly string[]
-    const shown = ROW_ITEMS.filter((k) => !gone.includes(k))
-    const need = shown.reduce((sum, k) => sum + (widths[k] ?? 0), 0) + gap * (shown.length - 1)
-    if (need <= avail) return n
-  }
-  return FOLD_ORDER.length
-}
+/** Whether the view sorts some other way than the default, newest report first. */
+export const sortChanged = (v: HomeView) => v.sort.key !== DEFAULT_SORT.key || v.sort.dir !== DEFAULT_SORT.dir
 
 export interface HomeViewBarProps {
   view: HomeView
-  /** The saved-view dropdown, the row's first control. */
-  lead?: ReactNode
+  /** The saved views' tabs, given the bar's controls for their tab bar's extra content. */
+  tabs?: (extra: ReactNode) => ReactNode
   /** Called with an update rather than a view, so two changes in quick succession both land. */
   onChange: (update: (view: HomeView) => HomeView) => void
   types: string[]
@@ -71,7 +51,7 @@ export interface HomeViewBarProps {
   /** The panel date, which the date presets count back from. */
   today: string
   narrow: boolean
-  /** How many cards the view shows: on the row, and on the phone drawer's "show N" button. */
+  /** How many cards the view shows, on the phone drawer's "show N" button. */
   total?: number
 }
 
@@ -98,94 +78,44 @@ export function dateFromRange(from: string, to: string, today: string): HomeDate
 }
 
 export default function HomeViewBar(props: HomeViewBarProps) {
-  const { view, onChange, lead, types, kinds, versions, cards, keyword, onClearKeyword, onClearAll, favCount, liveRange, narrow, total, today } = props
+  const { view, onChange, tabs, types, kinds, versions, cards, keyword, onClearKeyword, onClearAll, favCount, liveRange, narrow, total, today } = props
   const { t } = useTranslation()
   const [drawer, setDrawer] = useState(false)
   const [more, setMore] = useState(false)
-  const [dateOpen, setDateOpen] = useState(false)
   const panelId = useId()
 
-  // Fit the row: measure each control and fold from FOLD_ORDER until the rest fits. The foldable
-  // controls are measured in an invisible copy (the sizer), so a folded one is measured with its
-  // current label without coming back to the row. Re-measured on every render, since labels change
-  // with the view, and whenever the row's width changes.
-  const rowRef = useRef<HTMLDivElement>(null)
-  const widths = useRef<Partial<Record<string, number>>>({})
-  const [level, setLevel] = useState(0)
-  const tight = !narrow && level === FOLD_ORDER.length
-  const fit = () => {
-    const row = rowRef.current
-    if (!row || narrow) return
-    const sizer = row.querySelector<HTMLElement>(':scope > .rp-home-viewbar__sizer')
-    row.querySelectorAll<HTMLElement>(':scope > [data-rp-item], :scope > .rp-home-viewbar__sizer > [data-rp-measure]').forEach((e) => {
-      const k = (e.dataset.rpItem ?? e.dataset.rpMeasure) as string
-      let w = e.offsetWidth
-      // A tight row lets the view's button shrink, so its natural width is read from a copy laid out
-      // in the sizer, where nothing shrinks; always, so it is never a stale number.
-      if (k === 'view' && sizer) {
-        const copy = e.cloneNode(true) as HTMLElement
-        sizer.appendChild(copy)
-        w = copy.offsetWidth
-        copy.remove()
-      }
-      if (w) widths.current[k] = w
-    })
-    // A row not laid out yet (hidden, or a test without layout) has no width to fit.
-    // Bringing a control back takes a few pixels to spare, so a measuring difference of a pixel or two
-    // cannot fold and unfold it on every render.
-    setLevel((l) => {
-      if (!row.clientWidth) return 0
-      const next = fitLevel(widths.current, row.clientWidth, ROW_GAP)
-      return next < l ? Math.max(next, fitLevel(widths.current, row.clientWidth - UNFOLD_SLACK, ROW_GAP)) : next
-    })
-  }
-  useLayoutEffect(fit)
-  useEffect(() => {
-    const row = rowRef.current
-    if (narrow || !row || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => fit())
-    ro.observe(row)
-    return () => ro.disconnect()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [narrow])
-  // On a phone nothing is on a row to fold from: the drawer holds every section, once.
-  const folded = (k: RowItem) => !narrow && (FOLD_ORDER.slice(0, level) as readonly RowItem[]).includes(k)
-  // The date popover belongs to the button on the row: once that folds, it is closed for good.
-  const dateFolded = folded('date')
-  useEffect(() => {
-    if (dateFolded) setDateOpen(false)
-  }, [dateFolded])
   const f = view.filters
   const setFilters = (patch: Partial<HomeFilters>) => onChange((v) => ({ ...v, filters: { ...v.filters, ...patch } }))
-  const count = activeFilterCount(view)
-  // What the panel holds that is in use: shown on its button, since the panel may be closed.
-  const hiddenCount =
-    (view.filters.kind ? 1 : 0) +
-    (view.filters.version ? 1 : 0) +
-    (view.filters.fav ? 1 : 0) +
-    view.conds.length +
-    (folded('type') && view.filters.types.length ? 1 : 0) +
-    (folded('date') && view.filters.date ? 1 : 0)
-
+  // What is set behind the filter button, a changed sort included: its badge, since the panel may be closed.
+  const count = activeFilterCount(view) + (sortChanged(view) ? 1 : 0)
   const modeOptions: { value: HomeMode; label: string; icon: ReactNode }[] = [
     { value: 'cards', label: t('homeView.mode.cards'), icon: <AppstoreOutlined /> },
     { value: 'table', label: t('homeView.mode.table'), icon: <TableOutlined /> },
     { value: 'list', label: t('homeView.mode.list'), icon: <BarsOutlined /> },
   ]
+  // Icon-only, at the filter button's size. The icon is the whole visible label (antd's icon slot adds a
+  // gap after it, which pushes the icon off the thumb's centre); the name is kept for assistive
+  // technology and the pointer (guidelines). The track takes a fill that shows on the page background,
+  // as a CSS variable so it follows a theme switch at once.
   const modes = (
-    <Segmented<HomeMode>
-      className="rp-home-modes"
-      aria-label={t('homeView.mode.label')}
-      value={view.mode}
-      onChange={(mode) => onChange((v) => ({ ...v, mode }))}
-      options={modeOptions.map((m) => ({
-        value: m.value,
-        icon: m.icon,
-        // Icon-only, its name kept for assistive technology and the pointer (guidelines).
-        label: <span className="rp-sr-only">{m.label}</span>,
-        title: m.label,
-      }))}
-    />
+    <ConfigProvider theme={{ components: { Segmented: { trackBg: 'var(--ant-color-fill-secondary)' } } }}>
+      <Segmented<HomeMode>
+        className="rp-home-modes"
+        aria-label={t('homeView.mode.label')}
+        value={view.mode}
+        onChange={(mode) => onChange((v) => ({ ...v, mode }))}
+        options={modeOptions.map((m) => ({
+          value: m.value,
+          label: (
+            <>
+              {m.icon}
+              <span className="rp-sr-only">{m.label}</span>
+            </>
+          ),
+          title: m.label,
+        }))}
+      />
+    </ConfigProvider>
   )
 
   const sortOptions = [
@@ -195,8 +125,10 @@ export default function HomeViewBar(props: HomeViewBarProps) {
     ...(cards.quote ? [{ value: 'price', label: t('homeView.col.price') }, { value: 'change', label: t('homeView.col.change') }] : []),
     ...cards.items.map((p) => ({ value: `item:${p.item.id}`, label: p.item.label ?? p.item.id })),
   ]
-  const sortValue = sortOptions.some((o) => o.value === view.sort.key) ? view.sort.key : 'date'
-  const sortLabel = sortOptions.find((o) => o.value === sortValue)?.label ?? ''
+  // The column the view really sorts by, even one this page offers no option for (an item since
+  // removed, prices not answered yet): named by its key, and kept when only the direction changes.
+  const sortValue = view.sort.key
+  const sortLabel = sortOptions.find((o) => o.value === sortValue)?.label ?? sortValue.replace(/^item:/, '')
   const dirLabel = t(view.sort.dir === 'asc' ? 'homeView.sort.asc' : 'homeView.sort.desc')
   const check = (on: boolean) => <CheckOutlined className={on ? 'rp-home-vpick__check' : 'rp-home-vpick__check rp-home-vpick__check--off'} />
   const sortMenu: MenuProps = {
@@ -213,7 +145,7 @@ export default function HomeViewBar(props: HomeViewBarProps) {
     onClick: ({ key }) => {
       if (key.startsWith('dir:')) {
         const dir = key.slice(4) as 'asc' | 'desc'
-        onChange((v) => ({ ...v, sort: { key: sortValue, dir } }))
+        onChange((v) => ({ ...v, sort: { key: v.sort.key, dir } }))
         return
       }
       const k = key.slice(2)
@@ -221,7 +153,7 @@ export default function HomeViewBar(props: HomeViewBarProps) {
     },
   }
   const sortButton = (
-    <Button className="rp-home-sort" aria-label={`${t('home.sort')}: ${sortLabel}, ${dirLabel}`} block={narrow}>
+    <Button className="rp-home-sort" aria-label={`${t('home.sort')}: ${sortLabel}, ${dirLabel}`} block>
       <span className="rp-home-sort__label">{sortLabel}</span>
       <span aria-hidden>{view.sort.dir === 'asc' ? '↑' : '↓'}</span>
       <DownOutlined className="rp-home-caret" />
@@ -308,28 +240,12 @@ export default function HomeViewBar(props: HomeViewBarProps) {
   const condEditor = <CondEditor key={cards.items.length} cards={cards} onAdd={addCond} />
   const fieldsPicker = <FieldsPicker cards={cards} items={view.items} onChange={(items) => onChange((v) => ({ ...v, items }))} />
   // The panel: one element for the unfolding panel and the phone drawer.
-  const dateText = f.date ? dateLabel(f.date, t) : t('homeView.date.label')
   const dateBody = narrow ? <Flex vertical gap={8} className="rp-home-date-body">{datePresets}{datePicker}</Flex> : datePicker
-  // The row's date button opens the picker, calendar and presets at once, inside its popover; picking
-  // a range (which closes the calendar) closes the popover too.
-  const datePop = (
-    <div className="rp-home-date-pop">
-      <RangePicker
-        {...pickerProps}
-        open={dateOpen}
-        // The calendar closes on a complete range or a preset, and so does the popover around it.
-        onOpenChange={(o) => {
-          if (!o) setDateOpen(false)
-        }}
-        getPopupContainer={(n) => n.parentElement ?? document.body}
-      />
-    </div>
-  )
   const morePanel = (
     <div className="rp-home-panel" id={panelId}>
-      {folded('type') && <section className="rp-home-sec"><h4>{t('home.type')}</h4>{typeList}</section>}
-      {folded('date') && <section className="rp-home-sec"><h4>{t('homeView.date.label')}</h4>{dateBody}</section>}
-      {folded('sort') && <section className="rp-home-sec"><h4>{t('home.sort')}</h4>{sortControls}</section>}
+      <section className="rp-home-sec"><h4>{t('home.type')}</h4>{typeList}</section>
+      <section className="rp-home-sec"><h4>{t('homeView.date.label')}</h4>{dateBody}</section>
+      <section className="rp-home-sec"><h4>{t('home.sort')}</h4>{sortControls}</section>
       {kindSelect && <section className="rp-home-sec"><h4>{t('home.category')}</h4>{kindSelect}</section>}
       {versionSelect && <section className="rp-home-sec"><h4>{t('home.version')}</h4>{versionSelect}</section>}
       <section className="rp-home-sec rp-home-sec--inline">
@@ -342,6 +258,12 @@ export default function HomeViewBar(props: HomeViewBarProps) {
   )
 
   const chips: { key: string; text: string; live?: boolean; clear: () => void }[] = []
+  if (sortChanged(view))
+    chips.push({
+      key: 'sort',
+      text: `${t('home.sort')}: ${sortLabel} ${view.sort.dir === 'asc' ? '↑' : '↓'}`,
+      clear: () => onChange((v) => ({ ...v, sort: DEFAULT_SORT })),
+    })
   if (keyword) chips.push({ key: 'q', text: t('homeView.chip.keyword', { q: keyword }), clear: onClearKeyword })
   if (f.types.length) chips.push({ key: 'types', text: `${t('home.type')}: ${f.types.join(t('common.listSeparator'))}`, clear: () => setFilters({ types: [] }) })
   if (f.date) chips.push({ key: 'date', text: `${t('homeView.date.label')}: ${dateLabel(f.date, t)}`, clear: () => setFilters({ date: null }) })
@@ -389,19 +311,21 @@ export default function HomeViewBar(props: HomeViewBarProps) {
   )
 
   if (narrow) {
+    const phoneExtra = (
+      <div className="rp-home-viewbar__extra">
+        <span data-rp-item="filter" className="rp-home-item">
+          <Badge count={count} size="small">
+            <Button icon={<FilterOutlined />} onClick={() => setDrawer(true)} aria-label={count ? `${t('homeView.filtersAndSort')} (${count})` : t('homeView.filtersAndSort')}>
+              <span className="rp-home-filter-text">{t('homeView.filter')}</span>
+            </Button>
+          </Badge>
+        </span>
+        <span data-rp-item="mode" className="rp-home-item">{modes}</span>
+      </div>
+    )
     return (
       <div className="rp-home-viewbar">
-        <div className="rp-home-viewbar__row">
-          <span data-rp-item="view" className="rp-home-item rp-home-item--view">{lead}</span>
-          <span data-rp-item="filter" className="rp-home-item rp-home-item--end">
-            <Badge count={count} size="small">
-              <Button icon={<FilterOutlined />} onClick={() => setDrawer(true)} aria-label={count ? `${t('homeView.filtersAndSort')} (${count})` : t('homeView.filtersAndSort')}>
-                <span className="rp-home-filter-text">{t('homeView.filter')}</span>
-              </Button>
-            </Badge>
-          </span>
-          <span data-rp-item="mode" className="rp-home-item">{modes}</span>
-        </div>
+        <div className="rp-home-viewbar__row">{tabs ? tabs(phoneExtra) : phoneExtra}</div>
         {chipRow}
         {note}
         <Drawer
@@ -421,83 +345,36 @@ export default function HomeViewBar(props: HomeViewBarProps) {
             </div>
           }
         >
-          <section className="rp-home-sec">
-            <h4>{t('home.type')}</h4>
-            <Flex wrap gap={8}>
-              {types.map((x) => (
-                <Tag.CheckableTag key={x} className="rp-home-check" checked={f.types.includes(x)} onChange={(on) => setFilters({ types: on ? [...f.types, x] : f.types.filter((y) => y !== x) })}>
-                  {x}
-                </Tag.CheckableTag>
-              ))}
-            </Flex>
-          </section>
-          <section className="rp-home-sec">
-            <h4>{t('homeView.date.label')}</h4>
-            {dateBody}
-          </section>
-          <section className="rp-home-sec"><h4>{t('home.sort')}</h4>{sortControls}</section>
           {morePanel}
         </Drawer>
       </div>
     )
   }
 
-  const moreLabel = hiddenCount ? `${t('homeView.filter')} (${hiddenCount})` : t('homeView.filter')
-  const typeButton = (
-    <Button className={f.types.length ? 'rp-home-filter--on' : undefined}>
-      {f.types.length ? `${t('home.type')} (${f.types.length})` : t('home.type')} <DownOutlined className="rp-home-caret" />
-    </Button>
-  )
-  const dateButton = (
-    <Button className={f.date ? 'rp-home-filter--on' : undefined} aria-label={f.date ? `${t('homeView.date.label')}: ${dateText}` : dateText}>
-      {dateText} <DownOutlined className="rp-home-caret" />
-    </Button>
+  const moreLabel = count ? `${t('homeView.filter')} (${count})` : t('homeView.filter')
+  const extra = (
+    <div className="rp-home-viewbar__extra">
+      <span data-rp-item="filter" className="rp-home-item">
+        <Badge count={count} size="small">
+          <Button
+            icon={<FilterOutlined />}
+            className={count ? 'rp-home-more rp-home-filter--on' : 'rp-home-more'}
+            aria-expanded={more}
+            // The panel is unmounted while closed: name it only while it is there.
+            aria-controls={more ? panelId : undefined}
+            aria-label={moreLabel}
+            onClick={() => setMore((o) => !o)}
+          >
+            {t('homeView.filter')} <DownOutlined className={more ? 'rp-home-caret rp-home-caret--up' : 'rp-home-caret'} />
+          </Button>
+        </Badge>
+      </span>
+      <span data-rp-item="mode" className="rp-home-item">{modes}</span>
+    </div>
   )
   return (
     <div className="rp-home-viewbar">
-      <div className={tight ? 'rp-home-viewbar__row rp-home-viewbar__row--fit rp-home-viewbar__row--tight' : 'rp-home-viewbar__row rp-home-viewbar__row--fit'} ref={rowRef}>
-        {/* The foldable controls as they would be drawn, for measuring only: never seen or reached. */}
-        <div className="rp-home-viewbar__sizer" aria-hidden inert>
-          <span data-rp-measure="type" className="rp-home-item">{typeButton}</span>
-          <span data-rp-measure="date" className="rp-home-item">{dateButton}</span>
-          <span data-rp-measure="sort" className="rp-home-item">{sortButton}</span>
-        </div>
-        <span data-rp-item="view" className="rp-home-item rp-home-item--view">{lead}</span>
-        {!folded('type') && (
-          <span data-rp-item="type" className="rp-home-item">
-            <Popover trigger="click" placement="bottomLeft" content={typeList} title={t('home.type')} destroyOnHidden>
-              {typeButton}
-            </Popover>
-          </span>
-        )}
-        {!folded('date') && (
-          <span data-rp-item="date" className="rp-home-item">
-            <Popover trigger="click" placement="bottomLeft" content={datePop} open={dateOpen} onOpenChange={setDateOpen} destroyOnHidden>
-              {dateButton}
-            </Popover>
-          </span>
-        )}
-        <span data-rp-item="filter" className="rp-home-item">
-          <Badge count={hiddenCount} size="small">
-            <Button
-              icon={<FilterOutlined />}
-              className={hiddenCount ? 'rp-home-more rp-home-filter--on' : 'rp-home-more'}
-              aria-expanded={more}
-              // The panel is unmounted while closed: name it only while it is there.
-              aria-controls={more ? panelId : undefined}
-              aria-label={moreLabel}
-              onClick={() => setMore((o) => !o)}
-            >
-              {t('homeView.filter')} <DownOutlined className={more ? 'rp-home-caret rp-home-caret--up' : 'rp-home-caret'} />
-            </Button>
-          </Badge>
-        </span>
-        <span data-rp-item="count" className="rp-home-item rp-home-count">
-          {total !== undefined && t('homeView.count', { count: total })}
-        </span>
-        {!folded('sort') && <span data-rp-item="sort" className="rp-home-item">{sortControls}</span>}
-        <span data-rp-item="mode" className="rp-home-item">{modes}</span>
-      </div>
+      <div className="rp-home-viewbar__row">{tabs ? tabs(extra) : extra}</div>
       <Expand open={more}>{morePanel}</Expand>
       {chipRow}
       {note}

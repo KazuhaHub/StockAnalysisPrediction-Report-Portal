@@ -5665,7 +5665,7 @@
   "homeView.liveNote.sort_one": "按現價排序只涵蓋最近 {{days}} 天有報告的 {{count}} 檔股票（含收藏，上限 {{max}}），範圍外的排在最後。",
   "homeView.liveNote.sort_other": "按現價排序只涵蓋最近 {{days}} 天有報告的 {{count}} 檔股票（含收藏，上限 {{max}}），範圍外的排在最後。",
   "homeView.liveNote.stored": "評級、報告類型和日期等儲存值的篩選對全部股票生效。",
-  "homeView.views.label": "檢視",
+  "homeView.views.manage": "管理檢視",
   "homeView.views.shared": "共享",
   "homeView.views.mine": "我的",
   "homeView.views.all": "全部",
