@@ -5716,5 +5716,8 @@
   "homeView.views.conflict": "Another administrator just changed the shared views. They were reloaded; try again",
   "homeView.views.discarded": "The previous view's unsaved changes were discarded",
   "homeView.views.liveDaysSet": "The live range is now the last {{days}} days",
-  "homeView.date.any": "Any time"
+  "homeView.date.any": "Any time",
+  "homeView.date.anyShort": "Any",
+  "homeView.date.days_one": "{{count}}d",
+  "homeView.date.days_other": "{{count}}d"
 }

@@ -81,6 +81,14 @@ When in doubt, look at how they solve it before inventing a pattern.
 - **Segmented controls fold on phones.** Below 768 px (`useNarrow`) a segmented choice of more than
   a few options becomes a small Select, and a labelled toggle becomes icon-only (name kept in
   `aria-label` and `title`), so a card header stays on one line.
+- **A bottom drawer never outgrows the screen.** A `placement="bottom"` drawer sized to its content
+  caps its section with `styles.section: { maxHeight: '90dvh' }` and lets the body scroll
+  (`overflowY: 'auto'`, `overscrollBehavior: 'contain'`), so the header and footer stay in view and
+  the page behind does not scroll. Check it at 320×568 and at a short landscape height.
+- **Phone segmented labels fit 320 px.** A full-width `Segmented` of up to four short options inside
+  a phone drawer stays a `Segmented` (the fold-to-Select rule above is for card headers and bars);
+  every option reads whole at 320 px: use the short label ("7 天", "7d") and give the full name as
+  its `title`.
 - **Segmented options never touch.** A global rule in `index.css` puts a 2 px gap between the
   options of every segmented control, so a hovered option never merges with the selected one.
 - **Alerts never touch their neighbours.** One rule in `index.css` keeps an `Alert` 12 px from the

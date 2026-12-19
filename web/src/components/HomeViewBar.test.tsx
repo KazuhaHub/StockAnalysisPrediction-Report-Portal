@@ -159,6 +159,28 @@ describe('HomeViewBar', () => {
     for (const h of ['home.type', 'homeView.date.label', 'home.sort']) expect(within(drawer).getAllByText(h)).toHaveLength(1)
   })
 
+  // A tall drawer must not run off the top of a short screen: the sheet stops short of the viewport,
+  // its header and footer stay put, and the sections between them scroll.
+  it('keeps the phone drawer inside the viewport with a scrolling body', async () => {
+    render(<LiveBar initial={DEFAULT_VIEW} narrow />)
+    await userEvent.click(screen.getByRole('button', { name: 'homeView.filtersAndSort' }))
+    await screen.findByRole('dialog')
+    const section = document.querySelector('.ant-drawer-section.rp-home-drawer') as HTMLElement
+    expect(section.style.maxHeight).toBe('90dvh')
+    const body = document.querySelector('.rp-home-drawer .ant-drawer-body') as HTMLElement
+    expect(body.style.overflowY).toBe('auto')
+    expect(body.style.overscrollBehavior).toBe('contain')
+  })
+
+  // The drawer's presets share one row on a 320 px screen, so they use the short labels.
+  it('labels the phone date presets briefly', async () => {
+    render(<LiveBar initial={DEFAULT_VIEW} narrow />)
+    await userEvent.click(screen.getByRole('button', { name: 'homeView.filtersAndSort' }))
+    const drawer = await screen.findByRole('dialog')
+    for (const label of ['homeView.date.anyShort', 'homeView.date.days:7', 'homeView.date.days:30', 'homeView.date.days:90'])
+      expect(within(drawer).getByText(label)).toBeTruthy()
+  })
+
   it('sorts from one dropdown that holds the column and the direction', async () => {
     const onChange = bar(DEFAULT_VIEW, false)
     await userEvent.click(screen.getByRole('button', { name: 'homeView.filter' }))

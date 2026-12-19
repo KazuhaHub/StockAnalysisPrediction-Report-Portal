@@ -199,7 +199,11 @@ export default function HomeViewBar(props: HomeViewBarProps) {
       block
       value={presetValue}
       onChange={(v) => setFilters({ date: v === '0' ? null : { days: Number(v) } })}
-      options={[{ value: '0', label: t('homeView.date.any') }, ...DATE_PRESETS.map((d) => ({ value: String(d), label: t('homeView.date.lastDays', { count: d }) }))]}
+      // Short labels: the four share one row on a 320 px screen (guidelines).
+      options={[
+        { value: '0', label: t('homeView.date.anyShort'), title: t('homeView.date.any') },
+        ...DATE_PRESETS.map((d) => ({ value: String(d), label: t('homeView.date.days', { count: d }), title: t('homeView.date.lastDays', { count: d }) })),
+      ]}
     />
   )
   const kindSelect = kinds.length > 0 && (
@@ -335,7 +339,12 @@ export default function HomeViewBar(props: HomeViewBarProps) {
           title={t('homeView.filtersAndSort')}
           size="auto"
           className="rp-home-drawer"
-          styles={{ body: { paddingTop: 4 } }}
+          // As tall as its content, never taller than the screen: the header and footer stay in view
+          // and the sections between them scroll, without scrolling the page behind.
+          styles={{
+            section: { maxHeight: '90dvh' },
+            body: { paddingTop: 4, overflowY: 'auto', overscrollBehavior: 'contain' },
+          }}
           footer={
             <div className="rp-home-drawer__footer">
               <Button disabled={!count} onClick={onClearAll}>{t('homeView.clearAll')}</Button>

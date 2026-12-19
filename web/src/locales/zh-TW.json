@@ -5716,5 +5716,8 @@
   "homeView.views.conflict": "其他管理員剛修改了共享檢視，已重新載入，請再試一次",
   "homeView.views.discarded": "已放棄上一個檢視的未儲存修改",
   "homeView.views.liveDaysSet": "即時行情範圍已改為近 {{days}} 天",
-  "homeView.date.any": "不限"
+  "homeView.date.any": "不限",
+  "homeView.date.anyShort": "不限",
+  "homeView.date.days_one": "{{count}} 天",
+  "homeView.date.days_other": "{{count}} 天"
 }
