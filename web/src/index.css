@@ -1766,6 +1766,15 @@ body {
   border-radius: var(--ant-border-radius-sm);
   background: var(--ant-color-fill-secondary);
 }
+/* The home table sits on the page gutter like the cards and the list. Its first column keeps its text
+   as far inside the rounded container as its corners (paddingSM, also the gutter below 768 px) instead
+   of the 8 px a middle table leaves between columns; header and body alike, so the names stay under
+   "Stock", and the column pinned there keeps it while the table scrolls sideways. Anchored on the
+   wrapper and the table so it outranks antd's size rule (.ant-table-wrapper .ant-table.ant-table-medium …). */
+.rp-home-table.ant-table-wrapper .ant-table .ant-table-thead > tr > th:first-child,
+.rp-home-table.ant-table-wrapper .ant-table .ant-table-tbody > tr > td:first-child {
+  padding-inline-start: var(--ant-padding-sm);
+}
 .rp-home-list {
   display: flex;
   flex-direction: column;

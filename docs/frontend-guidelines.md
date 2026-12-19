@@ -81,6 +81,11 @@ When in doubt, look at how they solve it before inventing a pattern.
 - **Segmented controls fold on phones.** Below 768 px (`useNarrow`) a segmented choice of more than
   a few options becomes a small Select, and a labelled toggle becomes icon-only (name kept in
   `aria-label` and `title`), so a card header stays on one line.
+- **Every list mode shares the page gutter.** Cards, the compact list and a table start at the content
+  column's edge (the layout's padding: 12 px below 768 px), like the bars above them; none is
+  full-bleed. The home table's first column keeps its text `--ant-padding-sm` inside its rounded
+  container, header and body alike and the pinned column included, while the other columns keep the
+  size's own padding (`homeTableInset.test.ts`). Other tables keep antd's padding for now.
 - **A bottom drawer never outgrows the screen.** A `placement="bottom"` drawer sized to its content
   caps its section with `styles.section: { maxHeight: '90dvh' }` and lets the body scroll
   (`overflowY: 'auto'`, `overscrollBehavior: 'contain'`), so the header and footer stay in view and
