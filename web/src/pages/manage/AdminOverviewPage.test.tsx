@@ -8,7 +8,7 @@ import { defaultDashboardBlocks, type DashboardLayout } from './dashboardLayout'
 const api = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
 vi.mock('../../api/client', () => ({ api, errText: (e: unknown) => String(e) }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
-beforeEach(() => { api.get.mockReset(); api.put.mockReset(); api.get.mockImplementation((url: string) => {
+beforeEach(() => { localStorage.clear(); api.get.mockReset(); api.put.mockReset(); api.get.mockImplementation((url: string) => {
   if (url.endsWith('/dashboard/layout')) return Promise.resolve({ blocks: defaultDashboardBlocks(), revision: 'initial' })
   if (url.endsWith('/queue')) return Promise.resolve({ waiting: 4, running: 2, running_rows: 5, scheduled: 3, budget: 8, done_today: 9 })
   if (url.endsWith('/reports/overview')) return Promise.resolve({ total: 15, today: 2, recent: 9, days: Array.from({ length: 7 }, (_, i) => ({ key: `2026-10-${19+i}`, count: i === 6 ? 2 : 0 })), kinds: [{ key: 'Research', count: 15 }] })
@@ -17,7 +17,7 @@ beforeEach(() => { api.get.mockReset(); api.put.mockReset(); api.get.mockImpleme
 
 it('shows actual queue, report and evaluator snapshots with actionable links', async () => {
   render(<MemoryRouter><AdminOverviewPage /></MemoryRouter>)
-  const queue = screen.getByRole('region', { name: 'queue.title' })
+  const queue = await screen.findByRole('region', { name: 'queue.title' })
   await waitFor(() => expect(within(queue).getByText('5')).toBeTruthy())
   expect(within(queue).getByRole('link').getAttribute('href')).toBe('/queue')
   expect(await screen.findByText('forecast.eval.status.off')).toBeTruthy()
@@ -63,7 +63,7 @@ it('includes newly registered navigation pages automatically in the full directo
   ADMIN_GROUPS.push({ key: 'new-group', label: 'new.group', pages: [{ key: 'new-feature', label: 'new.feature', icon: null, related: [] }] })
   try {
     render(<MemoryRouter><AdminOverviewPage /></MemoryRouter>)
-    fireEvent.click(screen.getByRole('button', { name: 'manage.dashboard.directory' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'manage.dashboard.directory' }))
     expect((await screen.findByRole('link', { name: /new.feature/ })).getAttribute('href')).toBe('/manage/new-feature')
   } finally { ADMIN_GROUPS.pop() }
 })

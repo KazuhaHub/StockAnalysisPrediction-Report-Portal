@@ -201,6 +201,15 @@ editor, `BatchRowsEditor`) follows the same table rules plus these:
   spinner. `useSettled(answered)` (`lib/useSettled.ts`) gates a view on its requests and stays true
   through later refreshes. Each such view has a test that its first settled render is already final
   (`AppsAdminPage`, `AppViewV2`, `HomePage`, `LinksPage`, `site`).
+- **Loading cards follow the saved layout, not the defaults.** A view whose shape comes from a
+  server-held, user-arranged layout (the admin overview's dashboard) remembers the last layout it
+  was given in `localStorage` under a versioned key (`dashboardLayoutCache.ts`) and draws its loading
+  cards in that shape while the request is pending: same blocks, order, sizes and chart types.
+  Reads and writes are wrapped in try/catch and the stored shape is validated on read. The cache is
+  only a placeholder: the answer replaces it (easing in if it differs), saving updates it, and a
+  failed load shows the error, never the cached shape. With no cache, render one neutral
+  `LoadingPlaceholder` region that reserves height without imitating specific blocks. Never
+  substitute the default layout, and keep the edit entry point disabled until the real layout arrives.
 
 ## Feedback, status and confirmation
 
