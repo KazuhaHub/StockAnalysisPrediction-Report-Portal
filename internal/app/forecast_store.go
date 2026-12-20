@@ -64,8 +64,26 @@ func (s *Store) InsertPredictionSet(reportID int64, set *predSetRow, claims []pr
 		return 0, false, err
 	}
 
-	if err := s.insertClaimsAndMarksTx(tx, setID, set, claims); err != nil {
-		return 0, false, err
+	for _, c := range claims {
+		if _, err := tx.Exec(s.bind(`INSERT INTO prediction_claims(
+				set_id, claim_key, kind, stance, label, price_fen, prob_bp, weight_bp)
+			VALUES(?,?,?,?,?,?,?,?)`),
+			setID, c.ClaimKey, c.Kind, c.Stance, c.Label,
+			nullableFen(c.PriceFen), nullableInt32(c.ProbBp), nullableInt32(c.WeightBp)); err != nil {
+			return 0, false, err
+		}
+	}
+
+	// Marks are created with the set, one per checkpoint, pending. A set with nothing resolved is
+	// then visible as "waiting" rather than absent from every query that joins marks.
+	if set.State == predStateAccepted {
+		for _, cp := range predMarkCheckpoints(set.HorizonStd == 1) {
+			if _, err := tx.Exec(s.bind(
+				`INSERT INTO prediction_marks(set_id, checkpoint, status, bench_code) VALUES(?,?,?,?)`),
+				setID, cp, markPending, set.BenchCode); err != nil {
+				return 0, false, err
+			}
+		}
 	}
 
 	if err := tx.Commit(); err != nil {

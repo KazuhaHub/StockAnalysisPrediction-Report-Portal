@@ -163,9 +163,6 @@ const (
 	// The one-shot repair of refusals written by the pre-P1 evaluator (P1). A data repair with no
 	// operator behind it still has to be attributable and counted.
 	AuditForecastRepair = "forecast.repair"
-	// Replaying a set refused only over an unreadable baseline.as_of, after the classifier learned
-	// to read the annotated values the producer writes. A data repair run from the CLI.
-	AuditForecastReplay = "forecast.replay"
 	// A manual evaluator pass (P9). It reaches a third party on the operator's behalf, so it is the
 	// same kind of act as flipping the switch.
 	AuditForecastEvalRun = "forecast.eval.run"
@@ -571,7 +568,7 @@ var auditCategories = []auditCategory{
 		AuditScheduleCreate, AuditScheduleUpdate, AuditScheduleEnable, AuditScheduleDisable, AuditScheduleRun, AuditScheduleDelete, AuditScheduleSkip}},
 	{"forecast", []string{
 		AuditForecastAuto, AuditForecastEvalRun, AuditForecastDryGate, AuditForecastBench,
-		AuditForecastPopulation, AuditForecastRepair, AuditForecastReplay, AuditForecastReader, AuditForecastFallback,
+		AuditForecastPopulation, AuditForecastRepair, AuditForecastReader, AuditForecastFallback,
 		AuditForecastAlert, AuditForecastAlertTest, AuditPredictionsRejected, AuditPredictionsStoreFailed,
 	}},
 	{"apps", []string{

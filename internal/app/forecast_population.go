@@ -351,16 +351,10 @@ func (s *Store) firstCohortMature(now time.Time) (bool, error) {
 	if err != nil {
 		return false, nil
 	}
-	return s.cohortHasMatureCell(predTestRtype, first, now)
-}
-
-// cohortHasMatureCell reports whether any official cell of the month containing day is mature for
-// rtype. It reuses the real statistics engine, so "mature" means exactly what it means on the record.
-func (s *Store) cohortHasMatureCell(rtype string, day time.Time, now time.Time) (bool, error) {
-	start := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, chinaZone)
+	start := time.Date(first.Year(), first.Month(), 1, 0, 0, 0, 0, chinaZone)
 	end := start.AddDate(0, 1, -1)
 	from, to := start.Format("2006-01-02"), end.Format("2006-01-02")
-	sets, err := s.loadForecastGroupSets(rtype, from, to, forecastPopulation{Key: "all"})
+	sets, err := s.loadForecastGroupSets(predTestRtype, from, to, forecastPopulation{Key: "all"})
 	if err != nil {
 		return false, err
 	}
@@ -368,7 +362,7 @@ func (s *Store) cohortHasMatureCell(rtype string, day time.Time, now time.Time) 
 	// Pre-live does not apply to this check: it asks whether the cohort would publish if scored.
 	members, pending, _ := forecastMembership(sets, time.Time{}, cohortBenchFromSets(sets))
 	for _, cp := range predCheckpoints {
-		if computeForecastCell(members, pending, rtype, from, to, cp, today).State == "mature" {
+		if computeForecastCell(members, pending, predTestRtype, from, to, cp, today).State == "mature" {
 			return true, nil
 		}
 	}
