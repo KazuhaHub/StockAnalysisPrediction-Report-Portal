@@ -317,9 +317,6 @@ func TestClassifyPredictionsRefusalReasons(t *testing.T) {
 		}), reasonBadProbability},
 		// Dates.
 		{"horizon malformed", predWire(func(m map[string]any) { m["horizon_end"] = "2027/10/17" }), reasonBadDate},
-		{"baseline as_of malformed", predWire(func(m map[string]any) {
-			m["baseline"].(map[string]any)["as_of"] = "16-10-2026"
-		}), reasonBadDate},
 		{"cutoff not an instant", predWire(func(m map[string]any) { m["information_cutoff"] = "2026-10-17" }), reasonBadDate},
 		// Claims.
 		{"duplicate claim key", predWire(func(m map[string]any) {
@@ -872,17 +869,70 @@ func TestBaselineAsOfAcceptsAnInstant(t *testing.T) {
 	}
 }
 
-// TestBaselineAsOfRefusesNonsense pins what is still refused, so widening the field did not widen it
-// into accepting anything.
-func TestBaselineAsOfRefusesNonsense(t *testing.T) {
+// TestBaselineAsOfReadsAnnotatedValues pins the values the decision model actually wrote into
+// baseline.as_of in production, each of which used to refuse the whole prediction set. The model
+// writes the quote time and then explains it; only the leading date and time are the value.
+func TestBaselineAsOfReadsAnnotatedValues(t *testing.T) {
 	t.Parallel()
-	for _, bad := range []string{"16-10-2026", "2026-13-01", "2026-10-09T15:00", "no", "2026-10-09 15:00:00"} {
+	cases := []struct{ in, want string }{
+		{"2026-12-18 15:00 CST（该股最近交易日收盘；2026-12-20为周日，无当日行情）", "2026-12-18"},
+		{"2026-12-18（周五收盘，15:00 CST）", "2026-12-18"},
+		{"2026-12-17 15:00:02 +08:00（当日收盘时点的15分钟延时报价）", "2026-12-17"},
+		{"2026-12-16 15:04 CST（2026-12-16收盘延时报价，Yahoo regularMarketTime=1797404655）", "2026-12-16"},
+		{"2026-12-15T15:04:54+08:00（雅虎财经regularMarketTime=1797318294，行情延迟约15分钟）", "2026-12-15"},
+		{"2026-12-09 11:30（CST，盘中，行情源标注延时15分钟）", "2026-12-09"},
+		{"2026-11-10（盘中，实际抓取时间2026-11-10约09:30+08:00）", "2026-11-10"},
+		{"2026-10-30T15:05+08:00", "2026-10-30"},
+		{"2026-10-29（Yahoo regularMarketTime，Asia/Shanghai）", "2026-10-29"},
+		// No zone means the exchange's own clock, which is how every A-share quote is stamped.
+		{"2026-10-09 15:00", "2026-10-09"},
+		{"2026-10-09T15:00", "2026-10-09"},
+		{"2026-10-09 15:00:00", "2026-10-09"},
+		// A zone that is not Shanghai's still has to be converted, annotated or not: 23:30 UTC on the
+		// 9th is already the 10th at the exchange.
+		{"2026-10-09T23:30Z（UTC）", "2026-10-10"},
+		{"2026-10-09 23:30 UTC", "2026-10-10"},
+		{"2026-10-09 23:30 utc", "2026-10-10"},
+		// The offset after UTC/GMT is what counts: UTC+8 is the exchange's clock, not UTC.
+		{"2026-12-18 16:30 UTC+8", "2026-12-18"},
+		{"2026-12-18 23:30 GMT+08:00（北京时间）", "2026-12-18"},
+		{"2026-12-18 9:30 CST", "2026-12-18"},
+	}
+	for _, c := range cases {
+		t.Run(c.in, func(t *testing.T) {
+			set, _, errs := classify(t, predWire(func(m map[string]any) {
+				m["baseline"].(map[string]any)["as_of"] = c.in
+			}), predTestRtype)
+			if len(errs) != 0 {
+				t.Fatalf("as_of %q refused the set: %+v", c.in, errs)
+			}
+			if set.EmittedBaseAsOf != c.want {
+				t.Errorf("as_of %q read as %q, want %q", c.in, set.EmittedBaseAsOf, c.want)
+			}
+		})
+	}
+}
+
+// TestBaselineAsOfUnreadableIsDroppedNotRefused: baseline.as_of is only a diagnostic (the reference
+// session comes from made_at), so a value nothing can be read from loses that one field and the set is
+// still accepted. Refusing the set threw away a whole forecast over a cross-check column.
+func TestBaselineAsOfUnreadableIsDroppedNotRefused(t *testing.T) {
+	t.Parallel()
+	// "23:30 EST" names a zone this does not read; guessing Shanghai would be a day off, so it is
+	// dropped like any other unreadable value.
+	for _, bad := range []string{"16-10-2026", "2026-13-01", "no", "收盘价", "2026-10-091", "2026-12-18 23:30 EST"} {
 		t.Run(bad, func(t *testing.T) {
-			_, _, errs := classify(t, predWire(func(m map[string]any) {
+			set, claims, errs := classify(t, predWire(func(m map[string]any) {
 				m["baseline"].(map[string]any)["as_of"] = bad
 			}), predTestRtype)
-			if got := onlyReason(t, errs); got != reasonBadDate {
-				t.Errorf("reason = %q, want %q", got, reasonBadDate)
+			if len(errs) != 0 {
+				t.Fatalf("as_of %q refused the set: %+v", bad, errs)
+			}
+			if set.State != predStateAccepted || len(claims) == 0 {
+				t.Fatalf("state = %q with %d claims, want an accepted set", set.State, len(claims))
+			}
+			if set.EmittedBaseAsOf != "" {
+				t.Errorf("unreadable as_of %q stored as %q, want it dropped", bad, set.EmittedBaseAsOf)
 			}
 		})
 	}
