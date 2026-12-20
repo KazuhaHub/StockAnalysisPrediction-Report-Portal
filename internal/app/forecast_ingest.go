@@ -303,15 +303,13 @@ func classifyPredictions(in predInput) (*predSetRow, []predClaimRow, []predError
 	// refusing the instant would refuse a whole set over a formatting difference in a field the portal
 	// only records for cross-checking. Truncating is not an option either, and not a hypothetical one:
 	// 2026-10-09T23:30:00Z is 2026-10-10 in Shanghai, so the first ten characters name the wrong day.
-	baselineAsOf := ""
-	if wire.Baseline.AsOf != "" {
-		if d, ok := asOfShanghaiDate(wire.Baseline.AsOf); ok {
-			baselineAsOf = d
-		} else {
-			add(reasonBadDate, "baseline.as_of", fmt.Sprintf(
-				"%q is neither a YYYY-MM-DD date nor an RFC3339 instant", wire.Baseline.AsOf))
-		}
-	}
+	//
+	// A value nothing can be read from drops this one field and never the set. The decision model is
+	// asked for the quote's "real date/time" with no format, so it writes the time and then explains
+	// it ("2026-12-18（周五收盘，15:00 CST）"); ten sets were refused over that before this changed,
+	// each a whole forecast lost over a column the scoring never reads (the reference session comes
+	// from made_at). The raw value is still in the stored payload.
+	baselineAsOf, _ := asOfShanghaiDate(wire.Baseline.AsOf)
 	cutoff, cutoffOK := parseRFC3339(wire.InformationCutoff)
 	if wire.InformationCutoff != "" && !cutoffOK {
 		add(reasonBadDate, "information_cutoff", fmt.Sprintf("%q is not an RFC3339 instant", wire.InformationCutoff))
@@ -740,25 +738,81 @@ func parseRFC3339(s string) (time.Time, bool) {
 	return t, true
 }
 
-// asOfShanghaiDate normalises baseline.as_of to a Shanghai civil date. It accepts either a
-// YYYY-MM-DD date (returned unchanged, already civil) or an RFC3339 instant, which it converts with
-// the offset the producer sent and then re-reads in the exchange's zone.
+// asOfShanghaiDate normalises baseline.as_of to a Shanghai civil date. It reads a YYYY-MM-DD date
+// (returned unchanged, already civil), an RFC3339 instant, or either of those at the start of a
+// longer value, optionally with a time (seconds optional), a zone and trailing notes in any language.
 //
-// The conversion is done in two steps on purpose, and the second is not redundant. `time.Parse`
-// returns the instant in the offset it came with (+08:00 above), where .Format would already give the
-// right Shanghai day; but an instant sent as 2026-10-09T23:30:00Z — which is what a Dify sandbox
-// running in UTC produces — is 2026-10-10 in Shanghai, and only .In(chinaZone) says so. Truncating
-// the string would get that case wrong by a day, which is the mistake this function exists to prevent.
+// An instant is converted with the zone the producer sent and then re-read in the exchange's zone.
+// Truncating would be wrong: 2026-10-09T23:30:00Z — which is what a Dify sandbox running in UTC
+// produces — is 2026-10-10 in Shanghai, and only .In(chinaZone) says so. A time without a zone, or
+// with CST, is the exchange's own clock, which is how every A-share quote is stamped.
 func asOfShanghaiDate(s string) (string, bool) {
+	s = strings.TrimSpace(s)
 	if validReportDate(s) {
 		return s, true
 	}
-	t, err := time.Parse(time.RFC3339, s)
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t.In(chinaZone).Format("2006-01-02"), true
+	}
+	m := asOfLead.FindStringSubmatch(s)
+	if m == nil || !validReportDate(m[1]) {
+		return "", false
+	}
+	date, clock := m[1], m[2]
+	zone := strings.ToUpper(strings.ReplaceAll(m[3], ":", ""))
+	zone = strings.TrimPrefix(strings.TrimPrefix(zone, "UTC"), "GMT")
+	if m[4] != "" && clock != "" {
+		return "", false // letters after a time that name no zone this reads
+	}
+	var loc *time.Location
+	switch {
+	case m[3] == "" || zone == "CST":
+		// The exchange's clock: the date is already the Shanghai date.
+		return date, true
+	case zone == "" || zone == "Z":
+		loc = time.UTC
+	default:
+		sign, digits := 1, zone[1:]
+		if zone[0] == '-' {
+			sign = -1
+		}
+		h, mi := 0, 0
+		switch len(digits) {
+		case 1, 2:
+			h = atoiDigits(digits)
+		case 3, 4:
+			h, mi = atoiDigits(digits[:len(digits)-2]), atoiDigits(digits[len(digits)-2:])
+		}
+		if h < 0 || h > 14 || mi < 0 || mi > 59 {
+			return "", false
+		}
+		loc = time.FixedZone(m[3], sign*(h*3600+mi*60))
+	}
+	if clock == "" {
+		return date, true
+	}
+	if len(clock) == 4 || len(clock) == 7 {
+		clock = "0" + clock
+	}
+	if len(clock) == 5 {
+		clock += ":00"
+	}
+	t, err := time.ParseInLocation("2006-01-02 15:04:05", date+" "+clock, loc)
 	if err != nil {
 		return "", false
 	}
 	return t.In(chinaZone).Format("2006-01-02"), true
 }
+
+// asOfLead matches the date, optional time and optional zone at the start of a baseline.as_of
+// value. The date must not run on into more digits, so "2026-10-091" is not read as the 9th.
+//
+// The zone is read case-insensitively, including "UTC+8" / "GMT+08:00" (the offset is what counts,
+// not the prefix). Any other run of letters right after a time is a zone this cannot name, so the
+// value is dropped rather than guessed: "23:30 EST" read as Shanghai would be wrong by a day.
+var asOfLead = regexp.MustCompile(
+	`^(\d{4}-\d{2}-\d{2})(?:[T ]\s*(\d{1,2}:\d{2}(?::\d{2})?)(?:\.\d+)?)?\s*` +
+		`(?i:((?:UTC|GMT)?[+-]\d{1,2}(?::?\d{2})?|Z|UTC|GMT|CST)|([A-Z]+))?(?:$|[^\d])`)
 
 // checkScenarioProvenance validates the two things about scenario_provenance the portal owns: that it
 // is a JSON object at all, and that evidence.adoption is one of its closed values.
