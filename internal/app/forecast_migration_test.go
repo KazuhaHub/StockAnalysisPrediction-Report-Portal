@@ -47,7 +47,9 @@ func windBackToBeforeTheForecastStep(t *testing.T, st *Store) {
 			t.Fatalf("winding back step 0006: %v", err)
 		}
 	}
-	for _, key := range []string{predictionMigrationID, "0006"} {
+	// Step 0035 adds a column to prediction_sets, which was just dropped, so it cannot stay recorded
+	// either.
+	for _, key := range []string{predictionMigrationID, "0006", "0035"} {
 		if _, err := st.exec(`DELETE FROM meta WHERE k=?`, migrationLedgerKey(key)); err != nil {
 			t.Fatal(err)
 		}

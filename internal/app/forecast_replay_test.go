@@ -160,11 +160,3 @@ func TestReplayAsOfRejections(t *testing.T) {
 	}
 }
 
-func mustClaims(t *testing.T, raw json.RawMessage) []predClaimRow {
-	t.Helper()
-	_, claims, errs := classify(t, raw, predTestRtype)
-	if len(errs) != 0 {
-		t.Fatal(errs)
-	}
-	return claims
-}
