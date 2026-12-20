@@ -486,8 +486,9 @@ func TestTokenGrantsStepShapeAndFailClosedForOlderCode(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	steps := st.migrations()
-	if prev := steps[len(steps)-1]; prev.id != "0034" {
-		t.Fatalf("the token grants step must be appended last, got %s", prev.id)
+	at := slices.IndexFunc(steps, func(m migration) bool { return m.id == "0034" })
+	if at < 1 || steps[at-1].id != "0033" {
+		t.Fatalf("the token grants step must follow step 0033, found at %d", at)
 	}
 	m := migration0034()
 	if !m.restore.olderDumpOK || m.restore.needsDataUpgrade || m.restore.upgradeOnRestore {
@@ -540,7 +541,7 @@ func TestTokenGrantsBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	src := newTestStore(t)
 	raw := "restored-" + randToken()
 	legacyMachineRow(t, src, raw, "query")
-	dump := withoutSections(t, dumpOf(t, src), nil, []string{"0034"})
+	dump := withoutSections(t, dumpOf(t, src), nil, []string{"0034", "0035"})
 	dump = withoutColumn(t, dump, "api_tokens", "scopes")
 	dump = withoutColumn(t, dump, "account_tokens", "scopes")
 	dump = withoutColumn(t, dump, "account_tokens", "surfaces")

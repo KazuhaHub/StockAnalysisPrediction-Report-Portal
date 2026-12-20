@@ -141,6 +141,17 @@ describe('ForecastMatrix', () => {
     expect(link.getAttribute('href')).toBe('/manage/audit?action=predictions.reject')
   })
 
+  it('shows corrected refusals as a quiet chip, apart from the rejected warning and the bar', () => {
+    const r = resp({ ...empty, d5: mature })
+    r.groups[0].coverage = { ...r.groups[0].coverage!, rejected: 0, corrected: 3 }
+    const { container } = show(r)
+    const chip = container.querySelector('[data-chip="corrected"]')
+    expect(chip?.textContent).toBe('forecast.cov.corrected:{"n":3}')
+    expect(screen.queryByRole('link', { name: /forecast.cov.rejected/ })).toBeNull()
+    // The bar divides the report total, which already leaves corrected rows out.
+    expect(container.querySelector('[data-seg="corrected"]')).toBeNull()
+  })
+
   it('expresses significance in text and glyphs, and removes it when q fails the gate', () => {
     const { unmount } = show(resp({ ...empty, d5: mature }))
     expect(screen.getByRole('button').textContent).toContain('▲')

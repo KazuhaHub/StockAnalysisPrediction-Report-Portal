@@ -13,6 +13,7 @@ const (
 	membershipPendingBaseline = "pending_baseline"
 	membershipPreLive         = "pre_live"
 	membershipOffBenchmark    = "off_benchmark"
+	membershipCorrected       = "corrected"
 	membershipUnknown         = "unknown"
 )
 
@@ -45,6 +46,9 @@ func classifyMembership(sets []*groupSet, from time.Time, cohortBench map[string
 	for _, s := range ordered {
 		status := membershipUnknown
 		switch {
+		case s.Corrected:
+			// First, so a corrected refusal is never also counted by its state or as pre-live.
+			status = membershipCorrected
 		case !from.IsZero() && madeAtBefore(s.MadeAt, from):
 			status = membershipPreLive
 		case s.State == predStateAbsent || s.State == predStateRejected || s.State == predStateBacktest || s.State == predStateTest:

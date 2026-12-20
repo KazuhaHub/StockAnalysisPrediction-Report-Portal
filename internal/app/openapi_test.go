@@ -452,7 +452,7 @@ func TestOpenAPIPredictionEnumsMatchTheGoVocabulary(t *testing.T) {
 		{"label", enumOf("PredictionClaim", "properties", "label"), predLabels, "PredictionClaim.label"},
 		{"reader phase", enumOf("PredictionReadMark", "properties", "phase"), []string{predPhaseWaitingS0, predPhaseWaiting, predPhaseSettling, predPhaseRetrying, predPhaseOverdue, predPhaseResolved, predPhaseFinal}, "PredictionReadMark.phase"},
 		{"reader direction", enumOf("PredictionReadMark", "properties", "direction"), []string{dirAgree, dirDisagree, dirFlat, dirUntested}, "PredictionReadMark.direction"},
-		{"reader membership", enumOf("PredictionReadSet", "properties", "membership"), []string{membershipMember, membershipDuplicate, membershipDegraded, membershipMismatch, membershipPendingBaseline, membershipPreLive, membershipOffBenchmark, predStateTest, predStateBacktest, predStateAbsent, predStateRejected, membershipUnknown}, "PredictionReadSet.membership"},
+		{"reader membership", enumOf("PredictionReadSet", "properties", "membership"), []string{membershipMember, membershipDuplicate, membershipDegraded, membershipMismatch, membershipPendingBaseline, membershipPreLive, membershipOffBenchmark, predStateTest, predStateBacktest, predStateAbsent, predStateRejected, membershipCorrected, membershipUnknown}, "PredictionReadSet.membership"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := append([]string(nil), tc.got...)

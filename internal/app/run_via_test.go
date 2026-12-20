@@ -9,8 +9,8 @@ func TestRunViaStepDeclaresExactlyTheColumn(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	steps := st.migrations()
-	if prev := steps[len(steps)-2]; prev.id != "0033" {
-		t.Fatalf("the run origin step must directly precede the token grants step (0034), got %s", prev.id)
+	if next := followingStep(steps, "0033"); next != "0034" {
+		t.Fatalf("the run origin step must directly precede the token grants step (0034), got %s", next)
 	}
 	m := migration0033()
 	if !m.restore.olderDumpOK || m.restore.needsDataUpgrade || m.restore.upgradeOnRestore {

@@ -25,8 +25,8 @@ func TestMCPAuthMethodsStepDeclaresExactlyTheColumn(t *testing.T) {
 	st := newTestStore(t)
 	steps := st.migrations()
 	// 0031 (personal preferences, ADR 0053), 0032 (report fields, ADR 0052) 0033 (run origin) and 0034 (token grants) follow it.
-	if prev := steps[len(steps)-5]; prev.id != "0030" {
-		t.Fatalf("the sign-in methods step must directly precede 0031, got %s", prev.id)
+	if next := followingStep(steps, "0030"); next != "0031" {
+		t.Fatalf("the sign-in methods step must directly precede 0031, got %s", next)
 	}
 	m := migration0030()
 	if m.id != "0030" || !m.restore.olderDumpOK || m.restore.needsDataUpgrade || m.restore.upgradeOnRestore {

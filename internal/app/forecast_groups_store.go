@@ -19,6 +19,9 @@ type groupSet struct {
 	Symbol     string
 	ReportDate string
 	State      string
+	// Corrected marks a refused set a later correction row stands in for (forecast_correction.go). It
+	// is counted as corrected, outside the report total, so one ingest is never counted twice.
+	Corrected bool
 
 	MadeAt string
 	MadeOn string
@@ -60,7 +63,7 @@ func (s *Store) loadForecastGroupSets(rtype, from, to string, pop forecastPopula
 	rows, err := s.query(`SELECT ps.id, ps.report_id, ps.symbol, ps.report_date, ps.state,
 			ps.made_at, ps.made_on, ps.cohort, ps.bench_code,
 			ps.decision_quality, ps.base_check, ps.horizon_std, ps.s0_fen, ps.s0_date,
-			ps.policy_version, ps.probability_method, ps.probability_transform
+			ps.policy_version, ps.probability_method, ps.probability_transform, ps.corrects_set_id
 		FROM prediction_sets ps
 		WHERE ps.rtype = ? AND ps.made_on >= ? AND ps.made_on <= ?`+where+`
 		ORDER BY ps.symbol, ps.made_at, ps.id`, args...)
@@ -71,17 +74,19 @@ func (s *Store) loadForecastGroupSets(rtype, from, to string, pop forecastPopula
 
 	var out []*groupSet
 	var ids []int64
+	corrected := map[int64]bool{}
 	for rows.Next() {
 		var (
 			gs         groupSet
 			reportID   sql.NullInt64
 			horizonStd int
 			s0         sql.NullInt64
+			corrects   sql.NullInt64
 		)
 		if err := rows.Scan(&gs.ID, &reportID, &gs.Symbol, &gs.ReportDate, &gs.State, &gs.MadeAt, &gs.MadeOn,
 			&gs.Cohort, &gs.BenchCode,
 			&gs.DecisionQuality, &gs.BaseCheck, &horizonStd, &s0, &gs.S0Date,
-			&gs.PolicyVersion, &gs.ProbabilityMethod, &gs.ProbabilityTransform); err != nil {
+			&gs.PolicyVersion, &gs.ProbabilityMethod, &gs.ProbabilityTransform, &corrects); err != nil {
 			return nil, err
 		}
 		if reportID.Valid {
@@ -96,9 +101,17 @@ func (s *Store) loadForecastGroupSets(rtype, from, to string, pop forecastPopula
 		gs.Marks = map[string]PredictionMark{}
 		out = append(out, &gs)
 		ids = append(ids, gs.ID)
+		if corrects.Valid {
+			corrected[corrects.Int64] = true
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	// A correction copies its refused row's type, made_on and attribution, so the two always load
+	// together and the mark can be set here rather than by a second query.
+	for _, gs := range out {
+		gs.Corrected = corrected[gs.ID]
 	}
 	if len(ids) == 0 {
 		return out, nil
