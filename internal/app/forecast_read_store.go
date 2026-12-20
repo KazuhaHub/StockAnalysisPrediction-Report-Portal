@@ -38,12 +38,12 @@ type PredictionSet struct {
 	// CorrectsSetID names the refused set this one corrects (forecast_correction.go). Absent on an
 	// ordinary ingest.
 	CorrectsSetID *int64 `json:"corrects_set_id,omitempty"`
-	UpsideBP   *int64 `json:"upside_bp,omitempty"`
-	MadeAt     string `json:"made_at"`
-	MadeOn     string `json:"made_on"`
-	Cohort     string `json:"cohort"`
-	Zone       string `json:"zone"`
-	BenchCode  string `json:"bench_code"`
+	UpsideBP      *int64 `json:"upside_bp,omitempty"`
+	MadeAt        string `json:"made_at"`
+	MadeOn        string `json:"made_on"`
+	Cohort        string `json:"cohort"`
+	Zone          string `json:"zone"`
+	BenchCode     string `json:"bench_code"`
 
 	DecisionStatus    string `json:"decision_status,omitempty"`
 	DecisionQuality   string `json:"decision_quality,omitempty"`
