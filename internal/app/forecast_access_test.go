@@ -341,23 +341,12 @@ func TestNothingElseWritesAttributedOU(t *testing.T) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	want := []string{"forecast_correction.go", "forecast_groups_store.go", "forecast_purge_owners.go", "forecast_store.go", "migrate_steps.go", "user_admin.go"}
+	want := []string{"forecast_groups_store.go", "forecast_purge_owners.go", "forecast_store.go", "migrate_steps.go", "user_admin.go"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("files naming attributed_ou = %v, want %v", names, want)
 	}
 	if !strings.Contains(literals["forecast_store.go"], "INSERT INTO prediction_sets") {
 		t.Error("forecast_store.go no longer holds the freezing INSERT")
-	}
-	// A correction row copies its refused row's attribution verbatim, in an INSERT ... SELECT from that
-	// row: it never derives one and never rewrites an existing row.
-	correction := strings.ToUpper(literals["forecast_correction.go"])
-	if strings.Count(literals["forecast_correction.go"], "attributed_ou") != 1 || !strings.Contains(correction, "FROM PREDICTION_SETS WHERE ID=?") {
-		t.Error("forecast_correction.go names attribution outside the verbatim copy list")
-	}
-	for _, write := range []string{"UPDATE PREDICTION_SETS", "DELETE FROM PREDICTION_SETS"} {
-		if strings.Contains(correction, write) {
-			t.Errorf("forecast_correction.go rewrites a stored set: %s", write)
-		}
 	}
 	reader := literals["forecast_groups_store.go"]
 	if strings.Count(reader, "attributed_ou") != 1 || !strings.Contains(reader, `" AND ps.attributed_ou IN ("`) {

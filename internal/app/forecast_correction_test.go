@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,17 @@ func forCorrectionDrivers(t *testing.T, fn func(t *testing.T, st *Store)) {
 	t.Run("postgres", func(t *testing.T) {
 		fn(t, pgStore(t, "prediction_marks", "prediction_claims", "prediction_sets", "audit_log", "reports"))
 	})
+}
+
+// correctionCopyCols are the columns the 2026-12-21 backfill copied from a refused row into its
+// correction. No code path writes correction rows any more, so the tests write them the same way.
+const correctionCopyCols = `report_id, symbol, rtype, version, title, report_date, made_at, made_on, cohort, zone,
+	payload, payload_truncated, payload_sha256, body_sha256, bench_code, attributed_ou`
+
+func appendCorrection(st *Store, origID int64) error {
+	_, err := st.exec(`INSERT INTO prediction_sets(`+correctionCopyCols+`, state, errors, corrects_set_id)
+		SELECT `+correctionCopyCols+`, ?, '[]', id FROM prediction_sets WHERE id=?`, predStateAccepted, origID)
+	return err
 }
 
 func correctionCount(t *testing.T, st *Store, origID int64) int {
@@ -31,44 +43,32 @@ func correctionCount(t *testing.T, st *Store, origID int64) int {
 // check is bypassed.
 func TestCorrectionRowKeepsTheIdempotencyKey(t *testing.T) {
 	forCorrectionDrivers(t, func(t *testing.T, st *Store) {
-		annotated := predWire(func(m map[string]any) {
-			m["baseline"].(map[string]any)["as_of"] = "2026-10-16（周五收盘，15:00 CST）"
-		})
-		orig := seedRefusedSet(t, st, "600170", annotated, []predError{{Reason: reasonBadDate, Path: "baseline.as_of", Detail: "old"}})
+		raw := predWire(nil)
+		orig := seedRefusedSet(t, st, "600170", raw, []predError{{Reason: reasonBadDate, Path: "baseline.as_of", Detail: "old"}})
 
 		// A retry of the same ingest finds the original row, as before.
 		reportID := reportOfSet(t, st, orig)
-		again, dup, err := st.InsertPredictionSet(reportID, &predSetRow{
-			Symbol: "600170", Rtype: predTestRtype, MadeAt: receipt.Format(time.RFC3339), State: predStateRejected,
-			Payload: string(annotated), PayloadSHA: sha256Hex(annotated),
-		}, nil)
-		if err != nil || !dup || again != orig {
-			t.Fatalf("retry: id=%d dup=%v err=%v, want the original %d as a duplicate", again, dup, err, orig)
+		retry := func(when string) {
+			t.Helper()
+			again, dup, err := st.InsertPredictionSet(reportID, &predSetRow{
+				Symbol: "600170", Rtype: predTestRtype, MadeAt: receipt.Format(time.RFC3339), State: predStateRejected,
+				Payload: string(raw), PayloadSHA: sha256Hex(raw),
+			}, nil)
+			if err != nil || !dup || again != orig {
+				t.Fatalf("retry %s: id=%d dup=%v err=%v, want the original %d as a duplicate", when, again, dup, err, orig)
+			}
 		}
+		retry("before the correction")
 
-		set, claims, errs := classifyPredictions(predInput{Raw: annotated, Rtype: predTestRtype, Symbol: "600170",
-			MadeAt: receipt, BodySHA: "body", BenchCode: "sh000852"})
-		if len(errs) > 0 || set == nil {
-			t.Fatalf("classifier still refuses the payload: %v", errs)
+		// One correction row carrying the same payload fits beside the original...
+		if err := appendCorrection(st, orig); err != nil {
+			t.Fatalf("correction: %v", err)
 		}
-		corr, ok, err := st.InsertPredictionCorrection(orig, set, claims, nil)
-		if err != nil || !ok || corr == 0 || corr == orig {
-			t.Fatalf("correction: id=%d ok=%v err=%v", corr, ok, err)
-		}
-
-		// The retry still resolves to the original, never to its correction.
-		if again, dup, err := st.InsertPredictionSet(reportID, &predSetRow{PayloadSHA: sha256Hex(annotated)}, nil); err != nil || !dup || again != orig {
-			t.Fatalf("retry after correction: id=%d dup=%v err=%v, want the original %d", again, dup, err, orig)
-		}
-		// A second correction through the store is a no-op.
-		if id, ok, err := st.InsertPredictionCorrection(orig, set, claims, nil); err != nil || ok || id != corr {
-			t.Fatalf("second correction: id=%d ok=%v err=%v, want the existing %d unchanged", id, ok, err, corr)
-		}
-		// And the database refuses one written around the store.
-		if _, err := st.exec(`INSERT INTO prediction_sets(`+predSetCopyCols+`, state, errors, corrects_set_id)
-			SELECT `+predSetCopyCols+`, state, errors, id FROM prediction_sets WHERE id=?`, orig); err == nil ||
-			!strings.Contains(strings.ToLower(err.Error()), "unique") {
-			t.Fatalf("a second correction written around the store: err=%v, want the unique index to refuse it", err)
+		// ...a retry still resolves to the original, never to its correction...
+		retry("after the correction")
+		// ...and the database refuses a second correction of the same row.
+		if err := appendCorrection(st, orig); err == nil || !strings.Contains(strings.ToLower(err.Error()), "unique") {
+			t.Fatalf("a second correction: err=%v, want the unique index to refuse it", err)
 		}
 		if n := correctionCount(t, st, orig); n != 1 {
 			t.Fatalf("corrections of the original = %d, want 1", n)
@@ -82,31 +82,6 @@ func TestCorrectionRowKeepsTheIdempotencyKey(t *testing.T) {
 			t.Fatalf("original became state=%q errors=%q; the ledger never rewrites a row", origState, origErrs)
 		}
 	})
-}
-
-// A correction is refused for anything that is not a stored refusal of a live report.
-func TestCorrectionOnlyForARefusedRow(t *testing.T) {
-	t.Parallel()
-	st := newTestStore(t)
-	raw := predWire(nil)
-	set, claims, errs := classifyPredictions(predInput{Raw: raw, Rtype: predTestRtype, Symbol: "600171",
-		MadeAt: receipt, BodySHA: "body", BenchCode: "sh000852"})
-	if len(errs) > 0 {
-		t.Fatal(errs)
-	}
-	reportID := seedReportOnly(t, st, "600171", "2026-10-17", "")
-	set.Symbol, set.Rtype, set.MadeAt, set.MadeOn, set.Cohort = "600171", predTestRtype, receipt.Format(time.RFC3339), "2026-10-17", "2026-10"
-	set.Payload, set.PayloadSHA = string(raw), sha256Hex(raw)
-	accepted, _, err := st.InsertPredictionSet(reportID, set, claims)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok, err := st.InsertPredictionCorrection(accepted, set, claims, nil); err == nil || ok {
-		t.Fatalf("correcting an accepted row: ok=%v err=%v, want a refusal", ok, err)
-	}
-	if _, ok, err := st.InsertPredictionCorrection(accepted+1000, set, claims, nil); err == nil || ok {
-		t.Fatalf("correcting a missing row: ok=%v err=%v, want a refusal", ok, err)
-	}
 }
 
 // TestMembershipCountsACorrectedRefusalOnce: the refused row a correction supersedes is reported as
@@ -133,6 +108,23 @@ func TestMembershipCountsACorrectedRefusalOnce(t *testing.T) {
 	if cov.Reports != 2 || cov.Corrected != 1 || cov.Rejected != 1 || cov.Member != 1 {
 		t.Fatalf("coverage = %+v, want reports 2 (corrected 1 outside it), rejected 1, member 1", cov)
 	}
+}
+
+// seedRefusedSet writes a set as the classifier stores a refusal: the payload verbatim,
+// state rejected, and the errors it recorded.
+func seedRefusedSet(t *testing.T, st *Store, symbol string, payload json.RawMessage, errs []predError) int64 {
+	t.Helper()
+	id := seedReportOnly(t, st, symbol, "2026-10-17", "")
+	madeOn, _ := shanghaiDate(receipt)
+	setID, _, err := st.InsertPredictionSet(id, &predSetRow{
+		Symbol: symbol, Rtype: predTestRtype, MadeAt: receipt.Format("2006-01-02T15:04:05Z"), MadeOn: madeOn,
+		Cohort: madeOn[:7], Zone: predZone, State: predStateRejected, Errors: marshalErrors(errs),
+		Payload: string(payload), PayloadSHA: sha256Hex(payload), BodySHA: "body", BenchCode: "sh000852",
+	}, nil)
+	if err != nil {
+		t.Fatalf("seed refused set: %v", err)
+	}
+	return setID
 }
 
 func reportOfSet(t *testing.T, st *Store, setID int64) int64 {
