@@ -35,12 +35,15 @@ type PredictionSet struct {
 	ReportDate string `json:"report_date"`
 	ReportKind string `json:"report_kind,omitempty"`
 	Membership string `json:"membership,omitempty"`
-	UpsideBP   *int64 `json:"upside_bp,omitempty"`
-	MadeAt     string `json:"made_at"`
-	MadeOn     string `json:"made_on"`
-	Cohort     string `json:"cohort"`
-	Zone       string `json:"zone"`
-	BenchCode  string `json:"bench_code"`
+	// CorrectsSetID names the refused set this one corrects (forecast_correction.go). Absent on an
+	// ordinary ingest.
+	CorrectsSetID *int64 `json:"corrects_set_id,omitempty"`
+	UpsideBP      *int64 `json:"upside_bp,omitempty"`
+	MadeAt        string `json:"made_at"`
+	MadeOn        string `json:"made_on"`
+	Cohort        string `json:"cohort"`
+	Zone          string `json:"zone"`
+	BenchCode     string `json:"bench_code"`
 
 	DecisionStatus    string `json:"decision_status,omitempty"`
 	DecisionQuality   string `json:"decision_quality,omitempty"`
@@ -181,7 +184,7 @@ func (s *Store) QueryPredictionSets(f PredictionFilter, sc *ownerScope) ([]Predi
 			ps.decision_status, ps.decision_quality, ps.probability_method, ps.policy_version,
 			ps.horizon_end, ps.horizon_std,
 			ps.emitted_base_fen, ps.emitted_base_as_of, ps.emitted_base_source,
-			ps.base_check, ps.s0_date, ps.s0_fen,
+			ps.base_check, ps.s0_date, ps.s0_fen, ps.corrects_set_id,
 			COALESCE(ps.errors,''), ps.payload, ps.body_sha256,
 			`+bodyCols+`, COALESCE((SELECT kind FROM reports WHERE id=ps.report_id),'')
 		FROM prediction_sets ps%s
@@ -202,6 +205,7 @@ func (s *Store) QueryPredictionSets(f PredictionFilter, sc *ownerScope) ([]Predi
 			reportID   sql.NullInt64
 			emittedFen sql.NullInt64
 			s0Fen      sql.NullInt64
+			corrects   sql.NullInt64
 			horizonStd int
 			errorsJSON string
 			payload    string
@@ -215,7 +219,7 @@ func (s *Store) QueryPredictionSets(f PredictionFilter, sc *ownerScope) ([]Predi
 			&ps.DecisionStatus, &ps.DecisionQuality, &ps.ProbabilityMethod, &ps.PolicyVersion,
 			&ps.HorizonEnd, &horizonStd,
 			&emittedFen, &ps.BaselineAsOf, &ps.BaselineSource,
-			&ps.BaselineCheck, &ps.S0Date, &s0Fen,
+			&ps.BaselineCheck, &ps.S0Date, &s0Fen, &corrects,
 			&errorsJSON, &payload, &bodySHA, &bodyMD, &bodyHTML, &ps.ReportKind); err != nil {
 			return nil, err
 		}
@@ -231,6 +235,10 @@ func (s *Store) QueryPredictionSets(f PredictionFilter, sc *ownerScope) ([]Predi
 		}
 		if s0Fen.Valid {
 			ps.S0Fen = &s0Fen.Int64
+		}
+		if corrects.Valid {
+			v := corrects.Int64
+			ps.CorrectsSetID = &v
 		}
 		ps.Errors = unmarshalPredErrors(errorsJSON)
 		// body_changed compares the hash of what arrived with the hash of what is there now. The

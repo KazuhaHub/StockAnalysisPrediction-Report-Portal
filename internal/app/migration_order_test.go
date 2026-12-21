@@ -13,7 +13,7 @@ import (
 //
 // When a branch adds a step, append its id here as well. A rebase that resolves the migrations() line
 // by sorting the ids fails this test.
-var migrationListOrder = []string{"0001", "0002", "0003", "0004", "0005", "0006", "0010", "0009", "0007", "0008", "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034"}
+var migrationListOrder = []string{"0001", "0002", "0003", "0004", "0005", "0006", "0010", "0009", "0007", "0008", "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035"}
 
 // reservedMigrationIDs are ids held by a long-lived branch that has not reached main. main must not
 // define them: the branch merges main in regularly and the ledger is keyed by id, so a second step with
@@ -69,4 +69,15 @@ func TestMigrationListAvoidsReservedIDs(t *testing.T) {
 	if hits := reservedMigrationCollisions(ids, reservedMigrationIDs); len(hits) > 0 {
 		t.Fatalf("migrations() defines reserved ids %v: pick an id outside the reservations, or delete the entry if this branch owns the step", hits)
 	}
+}
+
+// followingStep names the step listed right after id, or "" when id is last or absent. Order tests ask
+// this rather than counting back from the end, so appending a later step does not break them.
+func followingStep(steps []migration, id string) string {
+	for i, m := range steps {
+		if m.id == id && i+1 < len(steps) {
+			return steps[i+1].id
+		}
+	}
+	return ""
 }

@@ -58,6 +58,8 @@ type forecastGroup struct {
 // forecastCoverage accounts for every accepted set in the group. The reasons are exhaustive so the
 // numbers sum to the accepted count; a set that fits none of them would be a bug, not a silence.
 type forecastCoverage struct {
+	// Reports is every loaded row except the refused rows a correction stands in for: one ingest, one
+	// count. Every bucket below other than Corrected sums to it.
 	Reports         int `json:"reports"`
 	Member          int `json:"member"`
 	Duplicate       int `json:"duplicate"`
@@ -68,7 +70,7 @@ type forecastCoverage struct {
 	Mismatch        int `json:"mismatch"`
 	PendingBaseline int `json:"pending_baseline"`
 	// PreLive counts sets made before the ledger start (P5). They are accounted for here so Reports
-	// still equals the number of rows loaded; they simply never reach the record.
+	// still accounts for every ingest; they simply never reach the record.
 	PreLive int `json:"pre_live"`
 	// Test counts sets a producer declared as test runs (P36). Like pre-live, they are accounted for
 	// and never reach the record.
@@ -78,6 +80,9 @@ type forecastCoverage struct {
 	OffBenchmark int `json:"off_benchmark"`
 	// Unknown accounts for future or corrupt ledger states without silently losing coverage.
 	Unknown int `json:"unknown,omitempty"`
+	// Corrected counts refused rows a correction row stands in for. They are outside Reports: the
+	// correction is counted in their place.
+	Corrected int `json:"corrected,omitempty"`
 }
 
 // madeAtBefore reports whether a set's stored made_at instant is strictly before the boundary. A
@@ -164,12 +169,16 @@ type forecastPeriod struct {
 // set is live. A set made strictly before the boundary is pre-live and never enters bySymbol, so it
 // can neither be a member nor make a later real set a duplicate (plan B4).
 func forecastMembership(sets []*groupSet, populationFrom time.Time, bench string) (members, pendingBaseline []*groupSet, cov forecastCoverage) {
-	cov.Reports = len(sets)
 	cohortBench := make(map[string]string)
 	for _, gs := range sets {
 		cohortBench[gs.Cohort] = bench
 	}
 	for _, v := range classifyMembership(sets, populationFrom, cohortBench) {
+		if v.Status == membershipCorrected {
+			cov.Corrected++
+			continue
+		}
+		cov.Reports++
 		switch v.Status {
 		case membershipPreLive:
 			cov.PreLive++

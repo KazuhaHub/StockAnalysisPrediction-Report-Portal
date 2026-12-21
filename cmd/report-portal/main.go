@@ -115,6 +115,34 @@ func main() {
 			}
 			fmt.Printf("recompute-kinds: %d rows updated\n", n)
 			return
+		case "replay-asof-rejections": // report-portal replay-asof-rejections [--apply] — append correction rows for prediction sets refused only over baseline.as_of
+			apply := false
+			for _, a := range os.Args[2:] {
+				switch a {
+				case "--apply":
+					apply = true
+				default:
+					log.Fatalf("replay-asof-rejections: unknown argument %q (want --apply)", a)
+				}
+			}
+			rows, err := app.ReplayAsOfRejections(configPath(), apply)
+			applied := 0
+			for _, r := range rows {
+				if r.Applied {
+					applied++
+				}
+				fmt.Printf("set %d  %s  made %s  as_of %q -> %q  %s  mature_cohort=%v displaces=%d applied=%v correction=%d %s\n",
+					r.SetID, r.Symbol, r.MadeOn, r.AsOfSent, r.AsOfRead, r.NewState, r.MatureCohort, r.Displaces, r.Applied, r.CorrectionID, r.Reason)
+			}
+			if err != nil {
+				log.Fatalf("replay-asof-rejections failed: %v", err)
+			}
+			if apply {
+				fmt.Printf("replay-asof-rejections: %d of %d candidates corrected\n", applied, len(rows))
+			} else {
+				fmt.Printf("replay-asof-rejections: %d candidates (dry run; pass --apply to write)\n", len(rows))
+			}
+			return
 		case "freeze-names": // report-portal freeze-names — snapshot each un-named report's current name onto its row so later renames never rewrite history
 			n, err := app.FreezeReportNames(configPath())
 			if err != nil {

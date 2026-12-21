@@ -12,8 +12,8 @@ func TestSharePasscodeStepDeclaresExactlyTheApprovedShape(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	steps := st.migrations()
-	if prev := steps[len(steps)-7]; prev.id != "0028" {
-		t.Fatalf("the share passcode step must precede the OAuth step in the list, got %s", prev.id)
+	if next := followingStep(steps, "0028"); next != "0029" {
+		t.Fatalf("the share passcode step must precede the OAuth step in the list, got %s", next)
 	}
 	m := migration0028()
 	if m.id != "0028" || !m.restore.olderDumpOK || m.restore.needsDataUpgrade || m.restore.upgradeOnRestore {
@@ -103,7 +103,7 @@ func TestSharePasscodeStepAppliesOnAStoreThatAlreadyHasLinks(t *testing.T) {
 func TestSharePasscodeBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
-	dump := withoutSections(t, dumpOf(t, src), []string{"user_preferences"}, []string{"0028", "0029", "0030", "0031", "0032", "0033", "0034"})
+	dump := withoutSections(t, dumpOf(t, src), []string{"user_preferences"}, []string{"0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035"})
 	dump = withoutColumn(t, dump, "shares", "passcode_sealed")
 	if bytes.Contains(dump, []byte("passcode_sealed")) || bytes.Contains(dump, []byte(`"0028"`)) {
 		t.Fatal("fixture still describes step 0028")

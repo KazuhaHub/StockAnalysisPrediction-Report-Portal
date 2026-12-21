@@ -16,7 +16,8 @@ import (
 // InsertPredictionSet writes one set row, its claims and its pending marks, and reports whether this
 // payload had already been stored for this report.
 //
-// The idempotency key is (report_id, payload_sha256): a retried ingest — the producer's HTTP client
+// The idempotency key is (report_id, payload_sha256) among ordinary ingests, which is what the unique
+// index enforces with COALESCE(corrects_set_id, 0): a retried ingest — the producer's HTTP client
 // re-sending after a timeout it did not see the answer to — must not double the row. A payload that
 // genuinely changed hashes differently and gets its own set, which is the revision the ledger keeps.
 func (s *Store) InsertPredictionSet(reportID int64, set *predSetRow, claims []predClaimRow) (setID int64, dup bool, err error) {
@@ -30,7 +31,7 @@ func (s *Store) InsertPredictionSet(reportID int64, set *predSetRow, claims []pr
 	// read the id back on SQLite and it is undefined after a no-op insert.
 	var existing int64
 	err = tx.QueryRow(s.bind(
-		`SELECT id FROM prediction_sets WHERE report_id=? AND payload_sha256=?`),
+		`SELECT id FROM prediction_sets WHERE report_id=? AND payload_sha256=? AND corrects_set_id IS NULL`),
 		reportID, set.PayloadSHA).Scan(&existing)
 	switch {
 	case err == nil:
@@ -64,26 +65,8 @@ func (s *Store) InsertPredictionSet(reportID int64, set *predSetRow, claims []pr
 		return 0, false, err
 	}
 
-	for _, c := range claims {
-		if _, err := tx.Exec(s.bind(`INSERT INTO prediction_claims(
-				set_id, claim_key, kind, stance, label, price_fen, prob_bp, weight_bp)
-			VALUES(?,?,?,?,?,?,?,?)`),
-			setID, c.ClaimKey, c.Kind, c.Stance, c.Label,
-			nullableFen(c.PriceFen), nullableInt32(c.ProbBp), nullableInt32(c.WeightBp)); err != nil {
-			return 0, false, err
-		}
-	}
-
-	// Marks are created with the set, one per checkpoint, pending. A set with nothing resolved is
-	// then visible as "waiting" rather than absent from every query that joins marks.
-	if set.State == predStateAccepted {
-		for _, cp := range predMarkCheckpoints(set.HorizonStd == 1) {
-			if _, err := tx.Exec(s.bind(
-				`INSERT INTO prediction_marks(set_id, checkpoint, status, bench_code) VALUES(?,?,?,?)`),
-				setID, cp, markPending, set.BenchCode); err != nil {
-				return 0, false, err
-			}
-		}
+	if err := s.insertClaimsAndMarksTx(tx, setID, set, claims); err != nil {
+		return 0, false, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -132,4 +115,30 @@ func nullableInt32(v *int32) any {
 // retry a whole run whose report exists, and the coverage page is where this shows up instead.
 func logPredictionsStoreFailed(reportID int64, err error) {
 	log.Printf("forecast: ledger write failed for report %d: %v", reportID, err)
+}
+
+// insertClaimsAndMarksTx writes a set's claims and, for an accepted set, its pending marks. Shared by
+// the ingest write path and the replay so the two can never disagree on what a stored set carries.
+func (s *Store) insertClaimsAndMarksTx(tx *sql.Tx, setID int64, set *predSetRow, claims []predClaimRow) error {
+	for _, c := range claims {
+		if _, err := tx.Exec(s.bind(`INSERT INTO prediction_claims(
+				set_id, claim_key, kind, stance, label, price_fen, prob_bp, weight_bp)
+			VALUES(?,?,?,?,?,?,?,?)`),
+			setID, c.ClaimKey, c.Kind, c.Stance, c.Label,
+			nullableFen(c.PriceFen), nullableInt32(c.ProbBp), nullableInt32(c.WeightBp)); err != nil {
+			return err
+		}
+	}
+	// Marks are created with the set, one per checkpoint, pending. A set with nothing resolved is
+	// then visible as "waiting" rather than absent from every query that joins marks.
+	if set.State == predStateAccepted {
+		for _, cp := range predMarkCheckpoints(set.HorizonStd == 1) {
+			if _, err := tx.Exec(s.bind(
+				`INSERT INTO prediction_marks(set_id, checkpoint, status, bench_code) VALUES(?,?,?,?)`),
+				setID, cp, markPending, set.BenchCode); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

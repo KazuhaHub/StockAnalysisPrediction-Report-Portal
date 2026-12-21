@@ -97,6 +97,7 @@ export default function ForecastCoverage({ group: g, auditLink }: Props) {
         {chip('test', c.test, false)}
         {chip('off_benchmark', c.off_benchmark, true)}
         {chip('pending_baseline', c.pending_baseline, true)}
+        {chip('corrected', c.corrected ?? 0, false)}
       </div>
     </div>
   )
