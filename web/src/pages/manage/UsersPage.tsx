@@ -431,33 +431,37 @@ export default function UsersPage() {
         onCancel={() => setAdding(false)}
         okText={t('common.save')}
         cancelText={t('common.cancel')}
+        width="min(960px, calc(100vw - 32px))"
         destroyOnHidden
       >
-        <Form form={form} layout="vertical">
-          <Form.Item name="username" label={t('users.username')} rules={[{ required: true }]} extra={t('users.usernameCaseHint')}>
-            <Input autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="display_name" label={t('users.displayName')}>
-            <Input autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="email" label={t('users.email')} rules={[{ type: 'email', message: t('users.emailInvalid') }]}>
-            <Input autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="password" label={t('users.password')} rules={[{ required: true, min: 12, message: t('reset.tooShort') }]}>
-            <Input.Password autoComplete="new-password" />
-          </Form.Item>
-          <Form.Item name="role" label={t('users.role')}>
-            <Select options={roles.map((r) => ({ value: r.code, label: r.name }))} />
-          </Form.Item>
-          <Form.Item name="primary_group" label={t('users.group')} extra={t('users.primaryGroupHint')}>
-            <OrgUnitTreeSelect groups={groups} includeDefault defaultLabel={t('users.defaultGroupTag')} allowClear placeholder={t('users.inheritDefault')} />
-          </Form.Item>
-          <Form.Item name="expires_at" label={t('users.expires')} extra={t('users.expiresHint')}>
-            <DatePicker style={{ width: '100%' }} placeholder={t('users.expiresNever')} />
-          </Form.Item>
-        </Form>
-        {/* The draft role and unit drive the effective-access preview, so what the account will be able to do is visible before it exists. */}
-        <AccessSummary role={draftRole} primaryGroup={draftGroup} />
+        {/* Landscape: the fields in two columns beside the access preview, so the form fits without scrolling. */}
+        <div className="rp-user-create">
+          <Form form={form} layout="vertical" className="rp-user-detail__fields">
+            <Form.Item name="username" label={t('users.username')} rules={[{ required: true }]} extra={t('users.usernameCaseHint')}>
+              <Input autoComplete="off" />
+            </Form.Item>
+            <Form.Item name="display_name" label={t('users.displayName')}>
+              <Input autoComplete="off" />
+            </Form.Item>
+            <Form.Item name="email" label={t('users.email')} rules={[{ type: 'email', message: t('users.emailInvalid') }]}>
+              <Input autoComplete="off" />
+            </Form.Item>
+            <Form.Item name="password" label={t('users.password')} rules={[{ required: true, min: 12, message: t('reset.tooShort') }]}>
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+            <Form.Item name="role" label={t('users.role')}>
+              <Select options={roles.map((r) => ({ value: r.code, label: r.name }))} />
+            </Form.Item>
+            <Form.Item name="primary_group" label={t('users.group')} extra={t('users.primaryGroupHint')}>
+              <OrgUnitTreeSelect groups={groups} includeDefault defaultLabel={t('users.defaultGroupTag')} allowClear placeholder={t('users.inheritDefault')} />
+            </Form.Item>
+            <Form.Item name="expires_at" label={t('users.expires')} extra={t('users.expiresHint')}>
+              <DatePicker style={{ width: '100%' }} placeholder={t('users.expiresNever')} />
+            </Form.Item>
+          </Form>
+          {/* The draft role and unit drive the effective-access preview, so what the account will be able to do is visible before it exists. */}
+          <AccessSummary role={draftRole} primaryGroup={draftGroup} />
+        </div>
       </Modal>
 
       <Modal
