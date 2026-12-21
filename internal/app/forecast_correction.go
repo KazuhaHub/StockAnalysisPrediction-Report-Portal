@@ -15,22 +15,19 @@ package app
 //     one row and a second correction of the same row is refused by the database itself.
 //   - Statistics count the refused row as "corrected", outside the report total, so one ingest is
 //     counted once. The refused row stays visible with its original errors.
+//
+// No code path writes correction rows any more. They were appended once, on 2026-12-21, for six sets
+// the classifier had refused over a free-text baseline.as_of; the decision workflow now reads the quote
+// and its time in code, so the cause is gone and the one-off backfill with it. What stays is what the
+// stored rows need: the column, the index, and the readers that count them.
 
 import (
 	"database/sql"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
-	"time"
 )
 
 const predCorrectsColumn = "corrects_set_id"
-
-// predSetCopyCols are the columns a correction row copies verbatim from the row it corrects: everything
-// that says which ingest this was, and nothing the classifier derives.
-const predSetCopyCols = `report_id, symbol, rtype, version, title, report_date, made_at, made_on, cohort, zone,
-	payload, payload_truncated, payload_sha256, body_sha256, bench_code, attributed_ou`
 
 // migration0035 adds prediction_sets.corrects_set_id and widens the idempotency key to include it.
 //
@@ -94,83 +91,4 @@ func verifyCorrectionShape(e migExec) error {
 		return fmt.Errorf("idx_pred_sets_idem does not include %s: %s", predCorrectsColumn, def.String)
 	}
 	return nil
-}
-
-var errNotCorrectable = errors.New("only a refused set of a live report can be corrected")
-
-// InsertPredictionCorrection appends the correction row for a refused set: the refused row's identity,
-// with the state, derived columns, claims and pending marks of `set` (what the classifier now makes of
-// the same payload). It reports false with the existing correction's id when the row was already
-// corrected, so running a backfill twice writes nothing the second time. The refused row is not
-// touched. When audit is non-nil its row is written in the same transaction, with correction_set_id
-// added to its detail, so a correction can never exist without its audit row.
-func (s *Store) InsertPredictionCorrection(origID int64, set *predSetRow, claims []predClaimRow, audit *AuditEntry) (int64, bool, error) {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return 0, false, err
-	}
-	defer tx.Rollback() //nolint:errcheck // a no-op once committed
-
-	var existing int64
-	switch err := tx.QueryRow(s.bind(`SELECT id FROM prediction_sets WHERE `+predCorrectsColumn+`=?`), origID).Scan(&existing); {
-	case err == nil:
-		return existing, false, nil
-	case !errors.Is(err, sql.ErrNoRows):
-		return 0, false, err
-	}
-	var state string
-	var reportID sql.NullInt64
-	switch err := tx.QueryRow(s.bind(`SELECT state, report_id FROM prediction_sets WHERE id=?`), origID).Scan(&state, &reportID); {
-	case errors.Is(err, sql.ErrNoRows):
-		return 0, false, fmt.Errorf("set %d: %w", origID, errNotCorrectable)
-	case err != nil:
-		return 0, false, err
-	}
-	if state != predStateRejected || !reportID.Valid {
-		return 0, false, fmt.Errorf("set %d is %s: %w", origID, state, errNotCorrectable)
-	}
-
-	id, err := s.insertIDTx(tx, s.bind(`INSERT INTO prediction_sets(`+predSetCopyCols+`,
-			state, errors,
-			emitter_app, emitter_version, calculator, schema_name,
-			policy_version, probability_method, probability_transform, scenario_basis,
-			decision_status, decision_quality, information_cutoff,
-			horizon_end, horizon_std,
-			emitted_base_fen, emitted_base_as_of, emitted_base_source, `+predCorrectsColumn+`)
-		SELECT `+predSetCopyCols+`,
-			?, ?,
-			?, ?, ?, ?,
-			?, ?, ?, ?,
-			?, ?, ?,
-			?, ?,
-			?, ?, ?, id
-		FROM prediction_sets WHERE id=?`),
-		set.State, set.Errors,
-		set.EmitterApp, set.EmitterVersion, set.Calculator, set.SchemaName,
-		set.PolicyVersion, set.ProbabilityMethod, set.ProbabilityTransform, set.ScenarioBasis,
-		set.DecisionStatus, set.DecisionQuality, set.InformationCutoff,
-		set.HorizonEnd, set.HorizonStd,
-		nullableFen(set.EmittedBaseFen), set.EmittedBaseAsOf, set.EmittedBaseSrc,
-		origID)
-	if err != nil {
-		return 0, false, err
-	}
-	if err := s.insertClaimsAndMarksTx(tx, id, set, claims); err != nil {
-		return 0, false, err
-	}
-	if audit != nil {
-		detail := map[string]any{}
-		_ = json.Unmarshal([]byte(audit.Detail), &detail)
-		detail["correction_set_id"] = id
-		raw, _ := json.Marshal(detail)
-		if _, err := tx.Exec(s.bind(`INSERT INTO audit_log(at,actor,actor_ou,action,target_type,target_id,detail,ip)
-			VALUES(?,?,?,?,?,?,?,?)`), time.Now().UTC().Format(time.RFC3339), audit.Actor, audit.ActorOU,
-			audit.Action, audit.TargetType, audit.TargetID, string(raw), audit.IP); err != nil {
-			return 0, false, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, false, err
-	}
-	return id, true, nil
 }
