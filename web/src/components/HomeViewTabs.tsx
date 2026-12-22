@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { App, Button, Dropdown, Form, Input, Modal, Radio, Tabs, Tag, Tooltip, Typography, type InputRef, type MenuProps } from 'antd'
+import { App, Button, ConfigProvider, Dropdown, Form, Input, Modal, Radio, Tabs, Tag, Tooltip, Typography, type InputRef, type MenuProps } from 'antd'
 import { CheckOutlined, DownOutlined, EllipsisOutlined, HomeOutlined, PlusOutlined, StarOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { confirmAction } from './Confirm'
@@ -315,20 +315,25 @@ export default function HomeViewTabs({ tabs, current, dirty, admin, siteDefault,
 
   return (
     <>
-      <Tabs
-        className="rp-home-vtabs"
-        activeKey={cur.id}
-        onChange={(id) => onAction({ kind: 'select', id })}
-        items={items}
-        tabBarExtraContent={{
-          right: (
-            <div className="rp-home-vtabs__extra">
-              {viewActions}
-              {extra}
-            </div>
-          ),
-        }}
-      />
+      {/* Each tab carries side padding, and antd sizes the underline to the whole tab, so it runs a
+          little past a short label and still starts on the column's left edge. A larger indicator
+          would hang past that edge instead. */}
+      <ConfigProvider theme={{ components: { Tabs: { horizontalItemPadding: '12px 8px', horizontalItemGutter: 16 } } }}>
+        <Tabs
+          className="rp-home-vtabs"
+          activeKey={cur.id}
+          onChange={(id) => onAction({ kind: 'select', id })}
+          items={items}
+          tabBarExtraContent={{
+            right: (
+              <div className="rp-home-vtabs__extra">
+                {viewActions}
+                {extra}
+              </div>
+            ),
+          }}
+        />
+      </ConfigProvider>
       <Modal
         open={!!dialog}
         title={dialog?.kind === 'rename' ? t('homeView.views.renameTitle') : t('homeView.views.saveAs')}
