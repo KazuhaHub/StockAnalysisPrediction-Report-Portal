@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Descriptions, Drawer, Space, Timeline, Typography } from 'antd'
+import { Alert, Descriptions, Space, Timeline, Typography } from 'antd'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import SideDrawer from '../../components/SideDrawer'
 import LoadGate from '../../components/LoadGate'
 import ShareRowActions from '../../components/ShareRowActions'
 import ShareStateTag from '../../components/ShareStateTag'
@@ -64,7 +65,7 @@ export default function ShareDetailDrawer({ id, canDelete = true, refresh = 0, e
   const changed = () => { setVersion((v) => v + 1); onChanged() }
   const stamp = (at: string | null) => (at ? formatReportDateTime(at) : t('share.never'))
   return (
-    <Drawer rootClassName="rp-admin-editor-drawer" open={id !== null} size={560} title={t('share.detail.title', { id })} onClose={onClose}>
+    <SideDrawer rootClassName="rp-admin-editor-drawer" open={id !== null} size={560} title={t('share.detail.title', { id })} onClose={onClose}>
       <LoadGate loading={loading && !current} error={error} onRetry={() => setVersion((v) => v + 1)}>
         <Space orientation="vertical" size={16} style={{ width: '100%' }}>
           {gone && <Alert type="info" showIcon title={t('share.detail.gone')} />}
@@ -119,6 +120,6 @@ export default function ShareDetailDrawer({ id, canDelete = true, refresh = 0, e
           </div>
         </Space>
       </LoadGate>
-    </Drawer>
+    </SideDrawer>
   )
 }

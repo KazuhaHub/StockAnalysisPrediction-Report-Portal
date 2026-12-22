@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Alert, App, Button, Checkbox, Drawer, Form, Input, InputNumber, Modal, Select, Space, Switch, Tabs, Tag, Typography } from 'antd'
+import { Alert, App, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Space, Switch, Tabs, Tag, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
+import SideDrawer from '../../components/SideDrawer'
 import Confirm from '../../components/Confirm'
 import RecipientPicker from '../../components/RecipientPicker'
 import { notifications, type NotificationChannel, type NotificationDelivery, type NotificationDeliveryDetail, type NotificationOverview, type NotificationRoute, type NotificationChannelInput, type NotificationRouteInput, type NotificationState } from '../../api/notifications'
@@ -231,14 +232,14 @@ export default function NotificationsPage() {
     <Modal open={resume} title={t('notify.resume')} onCancel={() => setResume(false)} confirmLoading={busy} onOk={() => run(async () => { await notifications.dispatch(false, data?.review_token); setResume(false) })}>
       <Alert type="warning" showIcon title={t('notify.resumeHelp')} /><Typography.Paragraph>{t('notify.queueCounts', data?.counts || {})}</Typography.Paragraph>
     </Modal>
-    <Drawer rootClassName="rp-admin-editor-drawer" open={!!detail} size={640} title={t('notify.details')} onClose={() => setDetail(undefined)}>
+    <SideDrawer rootClassName="rp-admin-editor-drawer" open={!!detail} size={640} title={t('notify.details')} onClose={() => setDetail(undefined)}>
       {detail && <Space orientation="vertical" style={{ width: '100%' }}>
         <Typography.Text copyable>{detail.delivery.id}</Typography.Text><Tag>{stateLabel(detail.delivery.state)}</Tag><Typography.Text>{detail.delivery.error_code}</Typography.Text>
         <Typography.Title level={5}>{detail.preview.subject}</Typography.Title><Typography.Paragraph style={{ whiteSpace: 'pre-wrap' }}>{detail.preview.text}</Typography.Paragraph>
         <CardTable rowKey="id" size="small" dataSource={detail.attempts} columns={[{ title: t('notify.occurredAt'), dataIndex: 'started_at' }, { title: t('notify.status'), dataIndex: 'outcome', render: stateLabel }, { title: t('notify.error'), dataIndex: 'error_code' }]} />
         <Space>{!['pending', 'leased', 'retry_wait'].includes(detail.delivery.state) && <Button onClick={() => { setAction('replay'); setReason(''); setConfirmed(false); setRequestID(crypto.randomUUID()) }}>{t('notify.replay')}</Button>}{detail.delivery.state === 'uncertain' && <Button onClick={() => { setAction('review'); setReason('') }}>{t('notify.dismissUncertain')}</Button>}</Space>
       </Space>}
-    </Drawer>
+    </SideDrawer>
     <Modal open={!!action} title={t(action === 'replay' ? 'notify.replay' : 'notify.dismissUncertain')} onCancel={() => setAction(undefined)} onOk={finishAction} confirmLoading={busy} okButtonProps={{ disabled: !reason.trim() || (action === 'replay' && !!needsConfirmation && !confirmed) }}>
       <Alert type="warning" title={t('notify.replayHelp')} /><Input.TextArea aria-label={t('notify.reason')} placeholder={t('notify.reason')} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} />
       {action === 'replay' && needsConfirmation && <Checkbox checked={confirmed} onChange={e => setConfirmed(e.target.checked)}>{t('notify.confirmDuplicate')}</Checkbox>}

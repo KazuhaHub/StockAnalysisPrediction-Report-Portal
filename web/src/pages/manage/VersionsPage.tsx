@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Alert, App, Button, ConfigProvider, Drawer, Form, Input, Select, Space, Tag, Typography } from 'antd'
+import { Alert, App, Button, ConfigProvider, Form, Input, Select, Space, Tag, Typography } from 'antd'
 import { DeleteOutlined, EditOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
+import SideDrawer from '../../components/SideDrawer'
 import Confirm from '../../components/Confirm'
 import { api, errText } from '../../api/client'
 import { useLoadFailure } from '../../lib/useOnReconnect'
@@ -155,7 +156,7 @@ function VersionRegistry() {
           filtered={!!query.trim()} onClearFilters={() => setQuery('')}
           pagination={{ pageSize: 12, hideOnSinglePage: true, showSizeChanger: false }} />
       </div>
-      <Drawer open={draft !== null} title={t(adding ? 'versions.add' : 'versions.title')} onClose={close} size={560}
+      <SideDrawer open={draft !== null} title={t(adding ? 'versions.add' : 'versions.title')} onClose={close} size={560}
         className="rp-admin-editor-drawer" destroyOnHidden maskClosable={!saving} closable={!saving}
         footer={<SettingsSaveBar dirty={dirty} saving={saving} onSave={save}
           onDiscard={() => { setDraft(original); setNameError('') }} />}>
@@ -196,7 +197,7 @@ function VersionRegistry() {
             </Form.Item>
           </Form>
         </ConfigProvider>}
-      </Drawer>
+      </SideDrawer>
     </LoadGate>
   )
 }

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type Key, type ReactNode } from 'react'
-import { Alert, App, Button, Descriptions, Drawer, Grid, Space, Typography } from 'antd'
+import { Alert, App, Button, Descriptions, Space, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { ArrowLeftOutlined, ArrowRightOutlined, CloseCircleOutlined, SyncOutlined } from '@ant-design/icons'
+import { ArrowRightOutlined, CloseCircleOutlined, SyncOutlined } from '@ant-design/icons'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import SideDrawer from './SideDrawer'
 import Confirm from './Confirm'
 import { api, errText } from '../api/client'
 import { useAuth } from '../auth'
@@ -65,7 +66,6 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
   const { t } = useTranslation()
   const { message } = App.useApp()
   const { admin, user } = useAuth()
-  const fullWidth = !Grid.useBreakpoint().md // phone: a fixed-width drawer would overflow the screen
   const [detail, setDetail] = useState<BatchJobDetail | null>(null)
   const [selected, setSelected] = useState<Key[]>([])
   // A row's details unfold and fold (Expand): the table row stays mounted while the motion plays, and
@@ -335,14 +335,13 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
     ) : undefined
 
   return (
-    <Drawer
+    <SideDrawer
       title={detail ? t('batch.jobTitle', { id: detail.job.id }) : t('batch.jobDetail')}
-      size={fullWidth ? '100%' : (detail ? !single : (rows ?? 1) > 1) ? JOB_DRAWER_WIDTH.batch : JOB_DRAWER_WIDTH.run}
+      size={(detail ? !single : (rows ?? 1) > 1) ? JOB_DRAWER_WIDTH.batch : JOB_DRAWER_WIDTH.run}
       open={open}
       onClose={onClose}
       destroyOnHidden
       zIndex={zIndex}
-      closeIcon={fullWidth ? <ArrowLeftOutlined aria-label={t('common.back')} /> : undefined}
       footer={detail ? footer : undefined}
       extra={
         !single && selected.length > 0 ? (
@@ -411,6 +410,6 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
           />
         </>
       )}
-    </Drawer>
+    </SideDrawer>
   )
 }

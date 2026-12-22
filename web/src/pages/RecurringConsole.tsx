@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { App, Button, Card, Drawer, Space, Switch, Tag, Typography } from 'antd'
+import { App, Button, Card, Space, Switch, Tag, Typography } from 'antd'
 import { ClockCircleOutlined, DeleteOutlined, EditOutlined, HistoryOutlined, PlayCircleOutlined, PlusOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { confirmAction } from '../components/Confirm'
 import { visibleOn } from '../lib/batchUi'
 import { api, errText } from '../api/client'
+import SideDrawer from '../components/SideDrawer'
 import type { BatchTarget, RecurringDetail, RecurringRun, RecurringTask, RecurringTasksResp } from '../api/types'
 import LoadGate from '../components/LoadGate'
 import { useLoadFailure } from '../lib/useOnReconnect'
@@ -225,7 +226,7 @@ export default function RecurringConsole() {
         </Space>
       </Card>
 
-      <Drawer
+      <SideDrawer
         open={history != null}
         onClose={() => setHistory(null)}
         size={440}
@@ -251,7 +252,7 @@ export default function RecurringConsole() {
             },
           ]}
         />
-      </Drawer>
+      </SideDrawer>
     </Space>
   )
 }
