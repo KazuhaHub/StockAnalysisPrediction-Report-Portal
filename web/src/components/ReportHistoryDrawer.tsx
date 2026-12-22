@@ -3,7 +3,6 @@ import {
   Alert,
   App,
   Button,
-  Drawer,
   Empty,
   Segmented,
   Space,
@@ -14,6 +13,7 @@ import {
 } from 'antd'
 import { RollbackOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
+import SideDrawer from './SideDrawer'
 import Confirm from './Confirm'
 import { api, errText } from '../api/client'
 import type { SectionDiff } from '../api/types'
@@ -164,7 +164,7 @@ export default function ReportHistoryDrawer({
   const author = (name: string) => name || t('reportHistory.unknownAuthor')
 
   return (
-    <Drawer title={t('reportHistory.title')} open={open} onClose={onClose} size={720} destroyOnHidden>
+    <SideDrawer title={t('reportHistory.title')} open={open} onClose={onClose} size={720} destroyOnHidden>
       {loading && <WaitingForConnection />}
       <Spin spinning={loading}>
         <Space orientation="vertical" size={16} style={{ width: '100%' }}>
@@ -255,6 +255,6 @@ export default function ReportHistoryDrawer({
           )}
         </Space>
       </Spin>
-    </Drawer>
+    </SideDrawer>
   )
 }

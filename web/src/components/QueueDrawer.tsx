@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { App, Button, Drawer, Empty, Segmented, Tooltip, Typography, theme } from 'antd'
+import { App, Button, Empty, Segmented, Tooltip, Typography, theme } from 'antd'
 import { ArrowRightOutlined, CloseCircleOutlined, DownloadOutlined, ThunderboltOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
+import SideDrawer from './SideDrawer'
 import Confirm from './Confirm'
 import { useLocation, useNavigate } from 'react-router'
 import { api, errText } from '../api/client'
@@ -421,7 +422,7 @@ export default function QueueDrawer({ open, onClose, canRun, canExport, tasks, r
   const footerTo = onRuns ? '/queue' : admin ? '/manage/exports' : '/exports'
 
   return (
-    <Drawer
+    <SideDrawer
       title={t('tasks.title')}
       extra={
         // The switch is taller than the title, so its slot stays in the header on both tabs and is
@@ -470,6 +471,6 @@ export default function QueueDrawer({ open, onClose, canRun, canExport, tasks, r
         onClose={() => setExportDetail(null)}
         onCancel={cancelExport}
       />
-    </Drawer>
+    </SideDrawer>
   )
 }

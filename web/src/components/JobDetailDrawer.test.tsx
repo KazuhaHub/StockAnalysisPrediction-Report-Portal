@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { App, Grid } from 'antd'
 import { MemoryRouter } from 'react-router'
 import type { BatchItem, BatchJob, BatchJobDetail } from '../api/types'
+import { mockNarrowViewport } from '../test/narrow'
 import JobDetailDrawer, { JOB_DRAWER_WIDTH } from './JobDetailDrawer'
 
 const store = vi.hoisted(() => ({ detail: null as unknown, admin: true, user: 'alice' }))
@@ -175,6 +176,7 @@ describe('who and how', () => {
 
 // A single run is a short record; only a batch's row table needs the wide drawer. A phone keeps full width.
 describe('drawer width', () => {
+  const view = mockNarrowViewport(false)
   const wrapperWidth = () => (document.querySelector('.ant-drawer-content-wrapper') as HTMLElement | null)?.style.width
   const wide = () => vi.spyOn(Grid, 'useBreakpoint').mockReturnValue({ xs: true, sm: true, md: true, lg: true } as ReturnType<typeof Grid.useBreakpoint>)
 
@@ -219,7 +221,8 @@ describe('drawer width', () => {
     }
   })
 
-  it('fills a phone screen', async () => {
+  it('fills a narrow window', async () => {
+    view.set(true)
     mount()
     await waitFor(() => expect(document.querySelector('.ant-descriptions')).not.toBeNull())
     expect(wrapperWidth()).toBe('100%')

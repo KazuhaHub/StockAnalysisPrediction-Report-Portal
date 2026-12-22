@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Descriptions, Drawer, theme } from 'antd'
+import { Alert, Button, Descriptions, theme } from 'antd'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import dayjs from 'dayjs'
 import { api } from '../../api/client'
+import SideDrawer from '../SideDrawer'
 import type { ForecastSettings } from '../../api/types'
 import { evaluatorStatus, LAGGING_MINUTES, REFRESH_MS, REREAD_MIN_MS, STALLED_MS, type EvaluatorStatus } from '../../lib/forecastEvaluator'
 import { forecastLinkColor } from '../../lib/forecastPresentation'
@@ -189,7 +190,7 @@ export default function ForecastEvaluatorPill() {
           </Button>
         )
       )}
-      <Drawer
+      <SideDrawer
         open={open}
         onClose={close}
         title={t('forecast.eval.status.title')}
@@ -239,7 +240,7 @@ export default function ForecastEvaluatorPill() {
             )
           )}
         </div>
-      </Drawer>
+      </SideDrawer>
     </>
   )
 }

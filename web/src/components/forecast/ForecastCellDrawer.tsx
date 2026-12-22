@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Drawer, Segmented, Space, Tag, Typography, theme } from 'antd'
+import { Alert, Button, Segmented, Space, Tag, Typography, theme } from 'antd'
 import type { ColumnType } from 'antd/es/table'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
@@ -7,6 +7,7 @@ import { api, errText, qs } from '../../api/client'
 import { useLoadFailure } from '../../lib/useOnReconnect'
 import { forecastAgreePalette, forecastLinkColor, formatSigned } from '../../lib/forecastPresentation'
 import { MetricsTable, SlicesTable } from './ForecastDrawerMetrics'
+import SideDrawer from '../SideDrawer'
 import ScrollRegion from './ScrollRegion'
 import type {
   ForecastCell,
@@ -264,7 +265,7 @@ export default function ForecastCellDrawer({ open, onClose, mode, from, to, grou
   const view = membership ? membershipView : scoredView
 
   return (
-    <Drawer
+    <SideDrawer
       open={open}
       onClose={onClose}
       size={760}
@@ -353,6 +354,6 @@ export default function ForecastCellDrawer({ open, onClose, mode, from, to, grou
           )}
         </div>
       </div>
-    </Drawer>
+    </SideDrawer>
   )
 }
