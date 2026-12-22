@@ -93,6 +93,10 @@ When in doubt, look at how they solve it before inventing a pattern.
   full-bleed. The home table's first column keeps its text `--ant-padding-sm` inside its rounded
   container, header and body alike and the pinned column included, while the other columns keep the
   size's own padding (`homeTableInset.test.ts`). Other tables keep antd's padding for now.
+- **Side drawers are `SideDrawer`.** Every right-hand drawer uses the shared component and gives its
+  own `size` for a wide window; below 768 px it fills the screen and closes with a back arrow, so
+  going from one drawer to another never changes the width. antd's `Drawer` is used directly only for
+  a bottom sheet or the left navigation (`SideDrawer.test.tsx`).
 - **A bottom drawer never outgrows the screen.** A `placement="bottom"` drawer sized to its content
   caps its section with `styles.section: { maxHeight: '90dvh' }` and lets the body scroll
   (`overflowY: 'auto'`, `overscrollBehavior: 'contain'`), so the header and footer stay in view and

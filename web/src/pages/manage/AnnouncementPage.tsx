@@ -4,7 +4,6 @@ import {
   App,
   Button,
   DatePicker,
-  Drawer,
   Empty,
   Form,
   Input,
@@ -19,6 +18,7 @@ import {
 } from 'antd'
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
+import SideDrawer from '../../components/SideDrawer'
 import Confirm from '../../components/Confirm'
 import useFormDraft from './useFormDraft'
 import dayjs from 'dayjs'
@@ -519,7 +519,7 @@ export default function AnnouncementPage() {
         </Space>
       </LoadGate>
 
-      <Drawer
+      <SideDrawer
         open={open}
         onClose={draft.close}
         closable={!saving}
@@ -704,7 +704,7 @@ export default function AnnouncementPage() {
           </Form.Item>
           {livePreview}
         </Form>
-      </Drawer>
+      </SideDrawer>
     </Space>
   )
 }

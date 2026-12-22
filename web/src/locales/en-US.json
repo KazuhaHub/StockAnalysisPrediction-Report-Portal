@@ -2564,7 +2564,7 @@
   "queue.via.app": "App",
   "queue.startedBy": "Started by {{user}}",
   "queue.avoidWindow": "Avoid preset windows",
-  "queue.avoidingWindow": "Waiting outside preset windows",
+  "queue.avoidingWindow": "In blocked hours",
   "queue.windowWaitHint": "Waiting for the blocked window to end; the run has not been cancelled.",
   "queue.normal": "Normal",
   "queue.idle": "When idle",
