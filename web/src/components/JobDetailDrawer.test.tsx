@@ -114,6 +114,27 @@ describe('single-run layout', () => {
     expect(await screen.findByText('tasks.queuedAhead:{"n":2}')).toBeTruthy()
   })
 
+  it('says a run held by an avoided window is waiting for it, not next in line', async () => {
+    store.detail = detail({ status: 'queued', ahead: 0, window_blocked: true }, [item({ status: 'queued', started_at: '' })])
+    mount()
+    expect(await screen.findByText('queue.avoidingWindow')).toBeTruthy()
+    expect(screen.getByText('queue.windowWaitHint')).toBeTruthy()
+    expect(screen.queryByText('tasks.next')).toBeNull()
+  })
+
+  it('says a half-done batch is waiting for its avoided window, and nothing once it runs again', async () => {
+    const items = [item({ id: 70, status: 'succeeded' }), item({ id: 71, row_index: 1, status: 'queued', started_at: '' })]
+    store.detail = detail({ total: 2, window_blocked: true }, items)
+    const first = mount()
+    expect(await screen.findByText('queue.avoidingWindow')).toBeTruthy()
+    expect(screen.getByText('queue.windowWaitHint')).toBeTruthy()
+    first.unmount()
+    store.detail = detail({ total: 2, run_mode: 'preset', avoid_window: true }, items)
+    mount()
+    await screen.findByText('queue.mode.preset')
+    expect(screen.queryByText('queue.avoidingWindow')).toBeNull()
+  })
+
   it('cancels the run after confirming, through the existing endpoint', async () => {
     mount()
     fireEvent.click(await screen.findByRole('button', { name: /tasks\.cancel/ }))

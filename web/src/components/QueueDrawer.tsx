@@ -148,11 +148,14 @@ export default function QueueDrawer({ open, onClose, canRun, canExport, tasks, r
 
   const targetName = (id: number) => targets.find((tg) => tg.id === id)?.name || `#${id}`
 
-  // In progress: running first, then waiting, then scheduled. Finished: newest first, capped.
+  // In progress: running first, then waiting for a free slot. Scheduled: not due yet, or held by an
+  // avoided window, the same runs the Scheduled counter above the list counts. Finished: newest first, capped.
+  const liveJobs = useMemo(() => jobs.filter((j) => !isTerminal(j.status)), [jobs])
+  const scheduledJobs = useMemo(() => liveJobs.filter((j) => j.scheduled || j.window_blocked), [liveJobs])
   const activeJobs = useMemo(() => {
-    const rank = (j: BatchJob) => (j.status === 'queued' ? (j.scheduled ? 2 : 1) : 0)
-    return jobs.filter((j) => !isTerminal(j.status)).sort((a, b) => rank(a) - rank(b))
-  }, [jobs])
+    const rank = (j: BatchJob) => (j.status === 'queued' ? 1 : 0)
+    return liveJobs.filter((j) => !j.scheduled && !j.window_blocked).sort((a, b) => rank(a) - rank(b))
+  }, [liveJobs])
   const recentJobs = useMemo(
     () => jobs.filter((j) => isTerminal(j.status)).sort((a, b) => (b.finished_at || '').localeCompare(a.finished_at || '')).slice(0, RECENT_MAX),
     [jobs],
@@ -231,7 +234,16 @@ export default function QueueDrawer({ open, onClose, canRun, canExport, tasks, r
     let tone: TaskTone = 'idle'
     let detail: ReactNode
     let percent: number | undefined
-    if (j.status === 'running' || j.status === 'cancelling') {
+    if (j.window_blocked) {
+      // A batch part-way through keeps the status "running" while its remaining rows wait for the
+      // avoided window to end. Nothing is executing, so it reads as waiting, with its progress kept.
+      tone = 'waiting'
+      detail = t('queue.avoidingWindow')
+      if (j.status === 'running') {
+        percent = progress.percent
+        detail = `${t('queue.avoidingWindow')} · ${t('tasks.rows', { done: progress.done, total: j.total })}`
+      }
+    } else if (j.status === 'running' || j.status === 'cancelling') {
       tone = 'running'
       if (j.status === 'running' && j.total === 1) {
         // One row: a bar and "0 / 1 rows" say nothing, so say how long it has been going.
@@ -242,15 +254,13 @@ export default function QueueDrawer({ open, onClose, canRun, canExport, tasks, r
       }
     } else if (j.status === 'queued') {
       tone = 'waiting'
-      detail = j.window_blocked
-        ? t('queue.avoidingWindow')
-        : j.scheduled
-          ? t('tasks.scheduledAt', { at: formatTaskTime(j.run_at, lang) || j.run_at })
-          : j.ahead === undefined
-            ? t('tasks.runStatus.queued')
-            : j.ahead === 0
-              ? t('tasks.next')
-              : t('tasks.queuedAhead', { n: j.ahead })
+      detail = j.scheduled
+        ? t('tasks.scheduledAt', { at: formatTaskTime(j.run_at, lang) || j.run_at })
+        : j.ahead === undefined
+          ? t('tasks.runStatus.queued')
+          : j.ahead === 0
+            ? t('tasks.next')
+            : t('tasks.queuedAhead', { n: j.ahead })
     } else if (live) {
       tone = 'warn'
       detail = t(`batch.status.${j.status}`, j.status)
@@ -281,7 +291,7 @@ export default function QueueDrawer({ open, onClose, canRun, canExport, tasks, r
       <TaskRow
         key={j.id}
         pinned={confirming === `run-${j.id}`}
-        label={`${targetName(j.target_id)}, ${t(`batch.status.${j.status}`, j.status)}`}
+        label={`${targetName(j.target_id)}, ${j.window_blocked ? t('queue.avoidingWindow') : t(`batch.status.${j.status}`, j.status)}`}
         onOpen={() => {
           // The queue page already shows this run in its own drawer: step aside rather than stack a second one.
           if (pageShowsJob(loc, j.id)) onClose()
@@ -389,8 +399,9 @@ export default function QueueDrawer({ open, onClose, canRun, canExport, tasks, r
         minHeight={200}
         title={t('common.loadFailedContent')}
       >
-        {activeJobs.length === 0 && recentJobs.length === 0 && empty(t('tasks.emptyRuns'))}
+        {liveJobs.length === 0 && recentJobs.length === 0 && empty(t('tasks.emptyRuns'))}
         {activeJobs.length > 0 && section(t('tasks.section.active'), null, activeJobs.length, activeJobs.map(runRow))}
+        {scheduledJobs.length > 0 && section(t('queue.scheduled'), null, scheduledJobs.length, scheduledJobs.map(runRow))}
         {recentJobs.length > 0 && section(t('tasks.section.finished'), null, null, recentJobs.map(runRow))}
       </LoadGate>
     </>
@@ -413,7 +424,7 @@ export default function QueueDrawer({ open, onClose, canRun, canExport, tasks, r
     </span>
   )
   const tabItems = [
-    ...(showRuns ? [{ key: 'runs' as const, label: viewLabel(t('tasks.tab.runs'), loaded ? activeJobs.length : null), children: runsPane }] : []),
+    ...(showRuns ? [{ key: 'runs' as const, label: viewLabel(t('tasks.tab.runs'), loaded ? liveJobs.length : null), children: runsPane }] : []),
     ...(showExports ? [{ key: 'exports' as const, label: viewLabel(t('tasks.tab.exports'), activeExports.length), children: exportsPane }] : []),
   ]
   const activePane = (tabItems.find((item) => item.key === activeTab) ?? tabItems[0])?.children
