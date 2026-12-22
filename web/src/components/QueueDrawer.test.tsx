@@ -161,22 +161,32 @@ describe('a run waiting for its avoided window to end', () => {
   it('says a half-done batch is waiting, not running, and keeps its progress', async () => {
     store.jobs = [job({ id: 1, run_mode: 'preset', avoid_window: true, window_blocked: true, total: 34, succeeded: 21 })]
     mount()
-    await waitFor(() => expect(rows('tasks.section.active')).toHaveLength(1))
-    const [only] = rows('tasks.section.active')
+    await waitFor(() => expect(rows('queue.scheduled')).toHaveLength(1))
+    const [only] = rows('queue.scheduled')
     expect(within(only).getByText(/queue\.avoidingWindow.*tasks\.rows:\{"done":21,"total":34\}/)).toBeTruthy()
     expect(only.querySelector('[aria-label*="queue.avoidingWindow"]')).toBeTruthy()
     expect(only.querySelector('[aria-label*="batch.status.running"]')).toBeNull()
   })
 
-  it('lists it after the runs that are running or next in line', async () => {
+  it('is listed as scheduled, apart from the runs that are running or in line', async () => {
     store.jobs = [
       job({ id: 1, created_by: 'blocked', window_blocked: true }),
       job({ id: 2, created_by: 'waiting', status: 'queued', ahead: 0 }),
-      job({ id: 3, created_by: 'running' }),
+      job({ id: 3, created_by: 'later', status: 'queued', scheduled: true, run_at: '2026-10-30 09:00:00' }),
+      job({ id: 4, created_by: 'running' }),
     ]
     mount()
-    await waitFor(() => expect(rows('tasks.section.active')).toHaveLength(3))
-    expect(rows('tasks.section.active').map((r) => r.querySelector('.rp-task-row__owner')?.textContent)).toEqual(['running', 'waiting', 'blocked'])
+    await waitFor(() => expect(rows('tasks.section.active')).toHaveLength(2))
+    const owners = (section: string) => rows(section).map((r) => r.querySelector('.rp-task-row__owner')?.textContent)
+    expect(owners('tasks.section.active')).toEqual(['running', 'waiting'])
+    expect(owners('queue.scheduled')).toEqual(['blocked', 'later'])
+  })
+
+  it('shows no empty in-progress section when every run is scheduled', async () => {
+    store.jobs = [job({ id: 1, window_blocked: true })]
+    mount()
+    await waitFor(() => expect(rows('queue.scheduled')).toHaveLength(1))
+    expect(screen.queryByRole('list', { name: 'tasks.section.active' })).toBeNull()
   })
 })
 
