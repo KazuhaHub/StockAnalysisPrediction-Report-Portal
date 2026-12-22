@@ -677,17 +677,14 @@ body {
   background: var(--ant-color-fill-quaternary);
 }
 .rp-settings-save-dock {
-  /* A floating panel, raised on every side like the app's other overlays, held a little above the
-     bottom of the scroll area rather than a strip with only a top edge. */
+  /* Pinned flush to the bottom of the scroll area and painted with the page's surface, so the 12px
+     under the floating panel hides what scrolls beneath it instead of letting it show through. */
   position: sticky;
-  bottom: 12px;
+  bottom: 0;
   z-index: 3;
   margin-top: 16px;
-  padding: 10px 12px 10px 16px;
-  background: var(--ant-color-bg-elevated);
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: var(--ant-border-radius-lg);
-  box-shadow: var(--ant-box-shadow-secondary);
+  padding-bottom: 12px;
+  background: var(--ant-color-bg-container);
   animation: rp-save-dock-in 160ms ease-out;
 }
 @keyframes rp-save-dock-in {
@@ -697,6 +694,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .rp-settings-save-dock { animation: none; }
 }
+/* A floating panel, raised on every side like the app's other overlays. */
 .rp-settings-save-bar {
   display: flex;
   align-items: center;
@@ -704,11 +702,26 @@ body {
   flex-wrap: wrap;
   gap: 8px 16px;
   width: 100%;
+  padding: 10px 12px 10px 16px;
+  background: var(--ant-color-bg-elevated);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  box-shadow: var(--ant-box-shadow-secondary);
 }
 .rp-settings-save-bar > div {
   display: flex;
   gap: 8px;
   margin-inline-start: auto;
+}
+/* Add user: the fields in two columns beside the access preview, one column on a narrow screen. */
+.rp-user-create {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 24px;
+  align-items: start;
+}
+@media (max-width: 860px) {
+  .rp-user-create { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }
 .rp-reader-export-policy { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 24px; align-items: start; }
 .rp-table-scroll { max-width: 100%; }
