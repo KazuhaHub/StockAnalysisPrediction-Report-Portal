@@ -11,8 +11,8 @@ func TestOAuthStepDeclaresExactlyTheApprovedShape(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	steps := st.migrations()
-	if prev := steps[len(steps)-6]; prev.id != "0029" {
-		t.Fatalf("the OAuth step must precede the sign-in methods step in the list, got %s", prev.id)
+	if next := followingStep(steps, "0029"); next != "0030" {
+		t.Fatalf("the OAuth step must precede the sign-in methods step in the list, got %s", next)
 	}
 	m := migration0029()
 	if !m.restore.olderDumpOK || m.restore.needsDataUpgrade || m.restore.upgradeOnRestore {
@@ -112,7 +112,7 @@ func TestOAuthStepAppliesOnAStoreThatAlreadyHasRows(t *testing.T) {
 func TestOAuthBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
-	dump := withoutSections(t, dumpOf(t, src), append(append([]string{}, migration0029().tables...), "user_preferences"), []string{"0029", "0030", "0031", "0032", "0033", "0034"})
+	dump := withoutSections(t, dumpOf(t, src), append(append([]string{}, migration0029().tables...), "user_preferences"), []string{"0029", "0030", "0031", "0032", "0033", "0034", "0035"})
 	if bytes.Contains(dump, []byte("oauth_clients")) || bytes.Contains(dump, []byte(`"0029"`)) {
 		t.Fatal("fixture still describes step 0029")
 	}

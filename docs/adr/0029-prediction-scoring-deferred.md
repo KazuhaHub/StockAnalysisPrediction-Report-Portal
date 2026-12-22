@@ -99,6 +99,28 @@ purge: the row that says "this ingest was rejected" does not depend on the repor
 **A rejected set also writes an audit row and fires a webhook** (`predictions.rejected`), so a broken
 projection reaches a person instead of sitting silently in a coverage number.
 
+**A refusal that turns out to be the portal's own fault is corrected by a second row, never by an
+edit** (added 2026-12-20, migration 0035). The decision workflow used to have its model copy the quote
+time into `baseline.as_of` in free text ("2026-12-18 15:00 CST（最近交易日收盘）"), which the classifier
+refused. The cause was fixed at the source on 2026-12-21: 1-6-4 V3.31.26 reads the price and its
+timestamp in a code node and the model no longer writes them, so `baseline.as_of` is again only a
+`YYYY-MM-DD` date or an RFC3339 instant. The sets refused before that were backfilled once, the same
+day, by appending a **correction row** for each set refused only over that field (six sets; four more
+sat in cohorts with a mature cell and were left alone). The one-off command and the writer it used
+were removed afterwards; what remains is what the stored rows need:
+
+- the correction copies the refused row's identity verbatim (report, symbol, type, version, title,
+  `made_at`, cohort, payload and its hash, body hash, frozen benchmark, attribution) and carries what
+  the classifier then made of the same payload, with claims and pending marks;
+- `prediction_sets.corrects_set_id` names the refused row, and the idempotency index is
+  `(report_id, payload_sha256, COALESCE(corrects_set_id, 0))`: a retried ingest still maps to one
+  row, and the database refuses a second correction of the same row;
+- coverage counts the refused row as `corrected`, outside the report total, and the correction in
+  its place, so one ingest is counted once; the refused row stays visible with its original errors;
+- each correction wrote a `forecast.replay` audit row in the same transaction;
+- the read API returns `corrects_set_id` on the correction row, and `membership: corrected` on the
+  refused row.
+
 **The report is never refused because of `predictions`.** The HTTP status is 200 in every case above
 and carries `predictions_status`, including `store_failed` when the ledger insert fails twice — not
 5xx, because Dify would retry three times and mark failed a run whose report already exists.

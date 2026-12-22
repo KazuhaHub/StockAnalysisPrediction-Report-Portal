@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { App, Grid } from 'antd'
 import { MemoryRouter } from 'react-router'
 import type { BatchItem, BatchJob, BatchJobDetail } from '../api/types'
+import { mockNarrowViewport } from '../test/narrow'
 import JobDetailDrawer, { JOB_DRAWER_WIDTH } from './JobDetailDrawer'
 
 const store = vi.hoisted(() => ({ detail: null as unknown, admin: true, user: 'alice' }))
@@ -113,6 +114,27 @@ describe('single-run layout', () => {
     expect(await screen.findByText('tasks.queuedAhead:{"n":2}')).toBeTruthy()
   })
 
+  it('says a run held by an avoided window is waiting for it, not next in line', async () => {
+    store.detail = detail({ status: 'queued', ahead: 0, window_blocked: true }, [item({ status: 'queued', started_at: '' })])
+    mount()
+    expect(await screen.findByText('queue.avoidingWindow')).toBeTruthy()
+    expect(screen.getByText('queue.windowWaitHint')).toBeTruthy()
+    expect(screen.queryByText('tasks.next')).toBeNull()
+  })
+
+  it('says a half-done batch is waiting for its avoided window, and nothing once it runs again', async () => {
+    const items = [item({ id: 70, status: 'succeeded' }), item({ id: 71, row_index: 1, status: 'queued', started_at: '' })]
+    store.detail = detail({ total: 2, window_blocked: true }, items)
+    const first = mount()
+    expect(await screen.findByText('queue.avoidingWindow')).toBeTruthy()
+    expect(screen.getByText('queue.windowWaitHint')).toBeTruthy()
+    first.unmount()
+    store.detail = detail({ total: 2, run_mode: 'preset', avoid_window: true }, items)
+    mount()
+    await screen.findByText('queue.mode.preset')
+    expect(screen.queryByText('queue.avoidingWindow')).toBeNull()
+  })
+
   it('cancels the run after confirming, through the existing endpoint', async () => {
     mount()
     fireEvent.click(await screen.findByRole('button', { name: /tasks\.cancel/ }))
@@ -175,6 +197,7 @@ describe('who and how', () => {
 
 // A single run is a short record; only a batch's row table needs the wide drawer. A phone keeps full width.
 describe('drawer width', () => {
+  const view = mockNarrowViewport(false)
   const wrapperWidth = () => (document.querySelector('.ant-drawer-content-wrapper') as HTMLElement | null)?.style.width
   const wide = () => vi.spyOn(Grid, 'useBreakpoint').mockReturnValue({ xs: true, sm: true, md: true, lg: true } as ReturnType<typeof Grid.useBreakpoint>)
 
@@ -219,7 +242,8 @@ describe('drawer width', () => {
     }
   })
 
-  it('fills a phone screen', async () => {
+  it('fills a narrow window', async () => {
+    view.set(true)
     mount()
     await waitFor(() => expect(document.querySelector('.ant-descriptions')).not.toBeNull())
     expect(wrapperWidth()).toBe('100%')

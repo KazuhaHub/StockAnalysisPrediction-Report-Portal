@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Alert, App, Button, Card, Checkbox, Drawer, Dropdown, Empty, Flex, Input, InputNumber, Segmented, Select, Space, Switch, Tag, Typography, theme, type InputRef } from 'antd'
+import { Alert, App, Button, Card, Checkbox, Dropdown, Empty, Flex, Input, InputNumber, Segmented, Select, Space, Switch, Tag, Typography, theme, type InputRef } from 'antd'
 import { DeleteOutlined, DownOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError, errText } from '../../api/client'
@@ -14,6 +14,7 @@ import type {
   FieldSource,
   Group,
 } from '../../api/types'
+import SideDrawer from '../../components/SideDrawer'
 import CardTable from '../../components/CardTable'
 import Confirm from '../../components/Confirm'
 import LoadGate from '../../components/LoadGate'
@@ -489,10 +490,10 @@ export default function CardFieldsPage() {
         </Card>
       </Flex>
 
-      <Drawer
+      <SideDrawer
         open={editing !== null}
         title={editing?.isNew ? t('cardFields.addTitle') : t('cardFields.editTitle', { name: it?.label ?? '' })}
-        size={narrow ? '100%' : 560}
+        size={560}
         className="rp-admin-editor-drawer"
         destroyOnHidden
         onClose={() => setEditing(null)}
@@ -597,7 +598,7 @@ export default function CardFieldsPage() {
             </div>
           </Flex>
         )}
-      </Drawer>
+      </SideDrawer>
 
       <SettingsSaveBar dirty={draft.dirty} saving={saving} onSave={save} onDiscard={draft.discard} />
     </LoadGate>

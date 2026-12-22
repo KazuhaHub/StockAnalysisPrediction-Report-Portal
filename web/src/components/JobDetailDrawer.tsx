@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type Key, type ReactNode } from 'react'
-import { Alert, App, Button, Descriptions, Drawer, Grid, Space, Typography } from 'antd'
+import { Alert, App, Button, Descriptions, Space, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { ArrowLeftOutlined, ArrowRightOutlined, CloseCircleOutlined, SyncOutlined } from '@ant-design/icons'
+import { ArrowRightOutlined, CloseCircleOutlined, SyncOutlined } from '@ant-design/icons'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import SideDrawer from './SideDrawer'
 import Confirm from './Confirm'
 import { api, errText } from '../api/client'
 import { useAuth } from '../auth'
@@ -14,6 +15,7 @@ import {
   INPUT_TOTAL_MAX,
   InputsPreview,
   isTerminal,
+  queueStatusTag,
   statusTag,
   TOOLTIP_STYLES,
 } from '../lib/batchUi'
@@ -65,7 +67,6 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
   const { t } = useTranslation()
   const { message } = App.useApp()
   const { admin, user } = useAuth()
-  const fullWidth = !Grid.useBreakpoint().md // phone: a fixed-width drawer would overflow the screen
   const [detail, setDetail] = useState<BatchJobDetail | null>(null)
   const [selected, setSelected] = useState<Key[]>([])
   // A row's details unfold and fold (Expand): the table row stays mounted while the motion plays, and
@@ -252,7 +253,8 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
     const startedMs = it.started_at_ms || j.started_at_ms || 0
     const finishedMs = it.finished_at_ms || j.finished_at_ms || 0
     let queueLine: ReactNode = null
-    if (j.status === 'queued') {
+    if (j.window_blocked) queueLine = t('queue.windowWaitHint')
+    else if (j.status === 'queued') {
       queueLine = j.scheduled
         ? t('tasks.scheduledAt', { at: j.run_at })
         : j.ahead === undefined
@@ -266,7 +268,7 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
     return (
       <>
         <Space wrap style={{ display: 'flex', marginBottom: 12 }}>
-          {statusTag(t, it.status)}
+          {j.window_blocked ? queueStatusTag(t, j) : statusTag(t, it.status)}
           {executionTags(t, j)}
           {queueLine && <Typography.Text type="secondary">{queueLine}</Typography.Text>}
         </Space>
@@ -335,14 +337,13 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
     ) : undefined
 
   return (
-    <Drawer
+    <SideDrawer
       title={detail ? t('batch.jobTitle', { id: detail.job.id }) : t('batch.jobDetail')}
-      size={fullWidth ? '100%' : (detail ? !single : (rows ?? 1) > 1) ? JOB_DRAWER_WIDTH.batch : JOB_DRAWER_WIDTH.run}
+      size={(detail ? !single : (rows ?? 1) > 1) ? JOB_DRAWER_WIDTH.batch : JOB_DRAWER_WIDTH.run}
       open={open}
       onClose={onClose}
       destroyOnHidden
       zIndex={zIndex}
-      closeIcon={fullWidth ? <ArrowLeftOutlined aria-label={t('common.back')} /> : undefined}
       footer={detail ? footer : undefined}
       extra={
         !single && selected.length > 0 ? (
@@ -364,10 +365,13 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
       {detail && !single && (
         <>
           <Space wrap style={{ display: 'flex', marginBottom: 12 }}>
+            {/* The rows only say "queued"; what holds them back is the job's avoided window. */}
+            {detail.job.window_blocked && queueStatusTag(t, detail.job)}
             {executionTags(t, detail.job)}
             {detail.job.created_by && (
               <Typography.Text type="secondary">{t('queue.startedBy', { user: detail.job.created_by })}</Typography.Text>
             )}
+            {detail.job.window_blocked && <Typography.Text type="secondary">{t('queue.windowWaitHint')}</Typography.Text>}
           </Space>
           {/* A job the queue calls "running" is not necessarily running HERE: after a restart the row
               survives while the goroutine driving it does not, and the portal reconciles it by polling
@@ -411,6 +415,6 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
           />
         </>
       )}
-    </Drawer>
+    </SideDrawer>
   )
 }

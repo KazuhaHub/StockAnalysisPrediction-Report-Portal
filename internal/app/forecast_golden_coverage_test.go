@@ -23,13 +23,14 @@ type goldenArchivedCoverage struct {
 	Test            int `json:"test"`
 	OffBenchmark    int `json:"off_benchmark"`
 	Unknown         int `json:"unknown,omitempty"`
+	Corrected       int `json:"corrected,omitempty"`
 }
 
 func goldenArchivedCoverageOf(c forecastCoverage) goldenArchivedCoverage {
 	return goldenArchivedCoverage{
 		Reports: c.Reports, Member: c.Member, Duplicate: c.Duplicate, Absent: c.Absent, Rejected: c.Rejected,
 		Backtest: c.Backtest, Degraded: c.Degraded, Mismatch: c.Mismatch, PendingBaseline: c.PendingBaseline,
-		PreLive: c.PreLive, Test: c.Test, OffBenchmark: c.OffBenchmark, Unknown: c.Unknown,
+		PreLive: c.PreLive, Test: c.Test, OffBenchmark: c.OffBenchmark, Unknown: c.Unknown, Corrected: c.Corrected,
 	}
 }
 

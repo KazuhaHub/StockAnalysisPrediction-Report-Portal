@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Alert, App, Button, Card, Checkbox, Drawer, Flex, Input, Segmented, Select, Space, Tabs, Tag, Typography, theme } from 'antd'
+import { Alert, App, Button, Card, Checkbox, Flex, Input, Segmented, Select, Space, Tabs, Tag, Typography, theme } from 'antd'
 import { DeleteOutlined, EditOutlined, PlayCircleOutlined, PlusOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError, errText } from '../../api/client'
@@ -16,6 +16,7 @@ import type {
   ReportFieldsAdminResp,
 } from '../../api/types'
 import type { ColumnsType } from 'antd/es/table'
+import SideDrawer from '../../components/SideDrawer'
 import CardTable from '../../components/CardTable'
 import { useTableView } from '../../components/TableView'
 import Confirm from '../../components/Confirm'
@@ -23,7 +24,6 @@ import StatusTag from '../../components/StatusTag'
 import LoadGate from '../../components/LoadGate'
 import { settleOnAnswer, type LoadOpts } from '../../lib/loadFailure'
 import { notifyError } from '../../lib/notify'
-import { useNarrow } from '../../lib/useNarrow'
 import { useLoadFailure } from '../../lib/useOnReconnect'
 import SettingsSaveBar from './SettingsSaveBar'
 import useSettingsDraft from './useSettingsDraft'
@@ -114,7 +114,6 @@ function Highlighted({ line, value }: { line: string; value?: string }) {
 export default function ReportFieldsPage() {
   const { t } = useTranslation()
   const { message } = App.useApp()
-  const narrow = useNarrow()
   const { catchLoad, retryKey } = useLoadFailure({ guardDrafts: true })
   const draft = useSettingsDraft<{ fields: ReportField[] }>({ fields: [] })
   const [meta, setMeta] = useState<Meta | null>(null)
@@ -568,10 +567,10 @@ export default function ReportFieldsPage() {
         />
       </Card>
 
-      <Drawer
+      <SideDrawer
         open={edit !== null}
         title={edit?.isNew ? t('reportFields.addTitle') : t('reportFields.editTitle', { name: f ? fieldName(f, t) : '' })}
-        size={narrow ? '100%' : 720}
+        size={720}
         className="rp-admin-editor-drawer"
         destroyOnHidden
         onClose={closeEdit}
@@ -586,7 +585,7 @@ export default function ReportFieldsPage() {
         }
       >
         {edit && <Tabs activeKey={tabItems.some((i) => i.key === tab) ? tab : 'basic'} onChange={setTab} items={tabItems} />}
-      </Drawer>
+      </SideDrawer>
 
       <SettingsSaveBar dirty={draft.dirty} saving={saving} onSave={save} onDiscard={draft.discard} />
     </LoadGate>

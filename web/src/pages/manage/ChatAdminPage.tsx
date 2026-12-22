@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, App, Button, Card, ConfigProvider, Drawer, Empty, Grid, Input, InputNumber, Space, Switch, Tag, Tooltip, Typography } from 'antd'
+import { Alert, App, Button, Card, ConfigProvider, Empty, Input, InputNumber, Space, Switch, Tag, Tooltip, Typography } from 'antd'
 import { EyeOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
+import SideDrawer from '../../components/SideDrawer'
 import Confirm from '../../components/Confirm'
 import { api, errText } from '../../api/client'
 import { useLoadFailure } from '../../lib/useOnReconnect'
@@ -69,7 +70,6 @@ export default function ChatAdminPage() {
   const [convsErr, setConvsErr] = useState('')
   const [auto, setAuto] = useState(true)
   const seeded = useRef(false)
-  const fullWidth = !Grid.useBreakpoint().md
   const [convs, setConvs] = useState<AdminConv[]>([])
   const [convSearch, setConvSearch] = useState('')
   const [viewConv, setViewConv] = useState<AdminConv | null>(null)
@@ -330,10 +330,10 @@ export default function ChatAdminPage() {
       </Card>
       </SettingsPanel>
     </SettingsWorkspace>
-      <Drawer
+      <SideDrawer
         open={viewConv != null}
         onClose={() => setViewConv(null)}
-        size={fullWidth ? '100%' : 640}
+        size={640}
         destroyOnHidden
         title={
           viewConv ? (
@@ -377,7 +377,7 @@ export default function ChatAdminPage() {
             ))}
           </Space>
         )}
-      </Drawer>
+      </SideDrawer>
     </>
   )
 }

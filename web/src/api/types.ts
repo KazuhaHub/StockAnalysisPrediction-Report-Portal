@@ -2001,11 +2001,13 @@ export interface PredictionSetError {
 
 export type ForecastMembership =
   | 'member' | 'duplicate' | 'degraded' | 'mismatch' | 'pending_baseline'
-  | 'pre_live' | 'off_benchmark' | 'test' | 'backtest' | 'absent' | 'rejected' | 'unknown'
+  | 'pre_live' | 'off_benchmark' | 'test' | 'backtest' | 'absent' | 'rejected' | 'corrected' | 'unknown'
 
 export interface PredictionSet {
   id: number
   report_id?: number
+  /** On a correction row: the refused set it corrects. */
+  corrects_set_id?: number
   state: PredictionState
   symbol: string
   rtype: string
@@ -2079,6 +2081,8 @@ export interface ForecastCoverage {
   test: number
   off_benchmark: number
   unknown?: number
+  /** Refused rows a correction row stands in for. Outside `reports`: the correction is counted instead. */
+  corrected?: number
 }
 
 export interface ForecastCell {
