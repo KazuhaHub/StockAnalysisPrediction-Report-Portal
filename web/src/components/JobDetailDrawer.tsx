@@ -14,6 +14,7 @@ import {
   INPUT_TOTAL_MAX,
   InputsPreview,
   isTerminal,
+  queueStatusTag,
   statusTag,
   TOOLTIP_STYLES,
 } from '../lib/batchUi'
@@ -252,7 +253,8 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
     const startedMs = it.started_at_ms || j.started_at_ms || 0
     const finishedMs = it.finished_at_ms || j.finished_at_ms || 0
     let queueLine: ReactNode = null
-    if (j.status === 'queued') {
+    if (j.window_blocked) queueLine = t('queue.windowWaitHint')
+    else if (j.status === 'queued') {
       queueLine = j.scheduled
         ? t('tasks.scheduledAt', { at: j.run_at })
         : j.ahead === undefined
@@ -266,7 +268,7 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
     return (
       <>
         <Space wrap style={{ display: 'flex', marginBottom: 12 }}>
-          {statusTag(t, it.status)}
+          {j.window_blocked ? queueStatusTag(t, j) : statusTag(t, it.status)}
           {executionTags(t, j)}
           {queueLine && <Typography.Text type="secondary">{queueLine}</Typography.Text>}
         </Space>
@@ -364,10 +366,13 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
       {detail && !single && (
         <>
           <Space wrap style={{ display: 'flex', marginBottom: 12 }}>
+            {/* The rows only say "queued"; what holds them back is the job's avoided window. */}
+            {detail.job.window_blocked && queueStatusTag(t, detail.job)}
             {executionTags(t, detail.job)}
             {detail.job.created_by && (
               <Typography.Text type="secondary">{t('queue.startedBy', { user: detail.job.created_by })}</Typography.Text>
             )}
+            {detail.job.window_blocked && <Typography.Text type="secondary">{t('queue.windowWaitHint')}</Typography.Text>}
           </Space>
           {/* A job the queue calls "running" is not necessarily running HERE: after a restart the row
               survives while the goroutine driving it does not, and the portal reconciles it by polling
