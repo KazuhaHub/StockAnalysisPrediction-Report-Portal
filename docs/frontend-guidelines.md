@@ -312,6 +312,8 @@ editor, `BatchRowsEditor`) follows the same table rules plus these:
 - Overlays (dropdowns, popovers, dialogs, notifications, the column menu) are elevated surfaces;
   in dark mode they also get a 1 px border, since a shadow alone does not separate them from a
   black page.
+- The root element carries the page background in both themes, so a scroll that bounces past the end
+  of the page shows the page's colour, not white (`pageCanvas.test.ts`).
 - Overflowing tab rows never show antd's "…" menu; they scroll and fade (`tabsOverflow.test.ts`).
 - Code and payload blocks share `.rp-code` (`codeBlocks.test.ts`).
 - A block whose lines must stay whole (a shell command, a document whose identifiers someone may
