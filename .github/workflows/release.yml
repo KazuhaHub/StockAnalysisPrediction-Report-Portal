@@ -722,7 +722,7 @@ jobs:
             echo "::error::tag ${VERSION} moved during the build; refusing publication"
             exit 1
           }
-      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           # The default GITHUB_TOKEN (github-actions[bot]) is blocked from creating releases on
           # this repo (403 "Resource not accessible by integration") despite contents:write, so
