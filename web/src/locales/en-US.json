@@ -839,6 +839,7 @@
   "err.bad_update_policy": "That is not a valid update notification policy.",
   "err.bad_version_audience": "That is not a valid version visibility setting.",
   "err.bad_market_colors": "Price colours must be red up or green up.",
+  "err.bad_site_effect": "Choose a valid site-wide effect.",
   "err.bad_preference": "That preference value is not accepted.",
   "err.preference_read_failed": "Your preferences could not be loaded.",
   "err.preference_write_failed": "Your preferences could not be saved.",

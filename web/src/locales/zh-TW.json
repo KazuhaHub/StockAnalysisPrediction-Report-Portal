@@ -839,6 +839,7 @@
   "err.bad_update_policy": "無效的更新提示策略。",
   "err.bad_version_audience": "無效的版本號可見範圍。",
   "err.bad_market_colors": "漲跌顏色只能是紅漲綠跌或綠漲紅跌。",
+  "err.bad_site_effect": "請選擇有效的全站效果。",
   "err.bad_preference": "無效的個人偏好。",
   "err.preference_read_failed": "讀取個人偏好失敗。",
   "err.preference_write_failed": "儲存個人偏好失敗。",
