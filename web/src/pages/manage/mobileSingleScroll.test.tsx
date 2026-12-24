@@ -140,10 +140,13 @@ describe('phone layout has a single vertical scroll region', () => {
   // Content stays as wide as the header, and the scrollbar is not drawn on its right borders: the
   // body reaches into the page's own end padding by exactly its gutter plus gap, and keeps both there.
   // Content stays as wide as the header either way. Touch devices overlay their scrollbars, so the
-  // body reserves nothing; a narrow window with a mouse has a 6px bar that takes space, and the body
+  // body reserves nothing for one; a narrow window with a mouse has a 6px bar that takes space, and the body
   // reaches into the page's end padding by exactly that bar plus its gap, so it is not drawn on borders.
   it('keeps content as wide as the header with the scrollbar beside it, not on it', () => {
-    expect(phone).toMatch(/\.rp-admin-page-body\s*\{[^}]*scrollbar-gutter:\s*auto[^}]*padding-inline-end:\s*0/)
+    // Touch: no bar to make room for. What it keeps for shadows it takes from the page's padding.
+    const touch = phone.match(/\.rp-admin-page-body\s*\{([^}]*scrollbar-gutter:\s*auto[^}]*)\}/)?.[1] ?? ''
+    const room = Number(touch.match(/padding-inline-end:\s*(\d+)px/)?.[1])
+    expect(Number(touch.match(/margin-inline-end:\s*-(\d+)px/)?.[1])).toBe(room)
     const fine = css.match(/@media \(max-width: 767px\) and \(pointer: fine\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
     const rule = fine.match(/\.rp-admin-page-body\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(rule).toMatch(/scrollbar-gutter:\s*stable/)

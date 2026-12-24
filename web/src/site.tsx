@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router'
 import { api } from './api/client'
@@ -8,6 +8,7 @@ import { clearSWUpdate, trackSWUpdates } from './lib/swUpdate'
 import { pageTitle, routeTitle } from './lib/pageTitle'
 import { startVisiblePoll } from './lib/visiblePoll'
 import { isMarketColors } from './lib/marketTone'
+import { SiteEffectContext, applySiteEffect, toSiteEffect } from './lib/siteEffects'
 import { SiteMarketColorsContext } from './lib/useMarketTone'
 
 const DEFAULT_FAVICON = '/favicon.svg'
@@ -21,6 +22,7 @@ const DEFAULT_SETTINGS: SiteSettings = {
   pwaEnabled: true,
   pwaIconUrl: '',
   marketColors: 'red_up',
+  siteEffect: 'none',
 }
 
 interface SiteCtx {
@@ -66,6 +68,7 @@ function normalizeSettings(s?: Partial<SiteSettings> | null): SiteSettings {
     pwaEnabled: s?.pwaEnabled !== false,
     pwaIconUrl: (s?.pwaIconUrl ?? '').trim(),
     marketColors: isMarketColors(s?.marketColors) ? s.marketColors : 'red_up',
+    siteEffect: toSiteEffect(s?.siteEffect),
   }
 }
 
@@ -129,6 +132,9 @@ export function SiteProvider({ children }: { children: ReactNode }) {
     return () => { stopPoll(); window.removeEventListener('rp:connection-restored', onRestored) }
   }, [refresh])
 
+  // Before paint, so a page in mourning never shows in colour first.
+  useLayoutEffect(() => applySiteEffect(settings.siteEffect), [settings.siteEffect])
+
   const title = settings.siteTitle || t('brand')
   const logoUrl = settings.siteLogoUrl
 
@@ -177,7 +183,9 @@ export function SiteProvider({ children }: { children: ReactNode }) {
 
   return (
     <Ctx.Provider value={value}>
-      <SiteMarketColorsContext.Provider value={settings.marketColors}>{children}</SiteMarketColorsContext.Provider>
+      <SiteMarketColorsContext.Provider value={settings.marketColors}>
+        <SiteEffectContext.Provider value={settings.siteEffect}>{children}</SiteEffectContext.Provider>
+      </SiteMarketColorsContext.Provider>
     </Ctx.Provider>
   )
 }

@@ -306,6 +306,10 @@ editor, `BatchRowsEditor`) follows the same table rules plus these:
   `<details>`, `disclosures.test.ts`), `Expand` for content below a toggle (folds back from where it
   is if pressed again mid-fold).
 - Every animation and transition has a `prefers-reduced-motion: reduce` path.
+- Site-wide effects are presets an administrator switches on for everyone in Site settings
+  (`lib/siteEffects.ts`), not dated and not a personal choice. Decoration (`HolidaySnow`,
+  `HolidayHat`) stays off working pages: home and sign-in only, never clickable, paused when out of
+  view. Red and green mean price direction here, so the only red is the hat on the logo.
 
 ## Overlays and dark mode
 

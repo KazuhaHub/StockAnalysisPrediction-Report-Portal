@@ -255,3 +255,33 @@ func TestMarketColorsSettingDefaultsToRedUpAndRefusesUnknownValues(t *testing.T)
 		t.Fatalf("garbage stored value published as %v, want red_up", got)
 	}
 }
+
+// The site-wide effect: none unless an administrator switched a preset on, for everyone at once.
+func TestSiteEffectSettingDefaultsToNoneAndRefusesUnknownPresets(t *testing.T) {
+	t.Parallel()
+	s := newV1Server(t)
+	if got := publicSiteSettings(t, s)["siteEffect"]; got != "none" {
+		t.Fatalf("default siteEffect = %v, want none", got)
+	}
+	for _, preset := range []string{"christmas", "mourning", "none", "mourning"} {
+		if rec := postSettingsJSON(t, s, map[string]any{"siteEffect": preset}); rec.Code != http.StatusOK {
+			t.Fatalf("save %s status=%d body=%s", preset, rec.Code, rec.Body.String())
+		}
+		if got := publicSiteSettings(t, s)["siteEffect"]; got != preset {
+			t.Fatalf("saved siteEffect = %v, want %s", got, preset)
+		}
+	}
+	rec := postSettingsJSON(t, s, map[string]any{"siteEffect": "fireworks"})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "bad_site_effect") {
+		t.Fatalf("unknown siteEffect status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	postSettingsJSON(t, s, map[string]any{"siteTitle": "x"})
+	if got := publicSiteSettings(t, s)["siteEffect"]; got != "mourning" {
+		t.Fatalf("a refused or unrelated save changed siteEffect to %v", got)
+	}
+	// A preset a newer release stored is not published to a client that cannot draw it.
+	s.st.SetSetting("site_effect", "garbage")
+	if got := publicSiteSettings(t, s)["siteEffect"]; got != "none" {
+		t.Fatalf("garbage stored value published as %v, want none", got)
+	}
+}

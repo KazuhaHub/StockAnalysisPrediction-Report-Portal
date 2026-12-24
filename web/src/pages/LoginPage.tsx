@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Form, Input, Modal, Segmented, Select, Space, Typography, theme } from 'antd'
 import { LockOutlined, UserOutlined } from '@ant-design/icons'
 import { Navigate, useNavigate } from 'react-router'
@@ -11,6 +11,8 @@ import { passkeySupported } from '../lib/webauthn'
 import { hardNavigate } from '../lib/hardNavigate'
 import { nextFromSearch, nextQuery } from '../lib/returnTo'
 import CaptchaField, { type CaptchaValue } from '../components/CaptchaField'
+import HolidayHat from '../components/HolidayHat'
+import HolidaySnow from '../components/HolidaySnow'
 import SSOIcon from '../components/SSOIcon'
 import { SiteLogo, useSite } from '../site'
 import { AutoIcon, MoonIcon, SunIcon } from '../components/icons'
@@ -32,6 +34,7 @@ function ssoReason(code: string, t: (k: string) => string): string {
 export default function LoginPage() {
   const { t } = useTranslation()
   const { title } = useSite()
+  const card = useRef<HTMLDivElement>(null)
   const { user, loading, login, loginTOTP, loginPasskey, expired } = useAuth()
   const { mode, setMode, lang, setLang, langs } = usePrefs()
   const { token } = theme.useToken()
@@ -212,6 +215,7 @@ export default function LoginPage() {
 
   return (
     <div
+      className="rp-snow-host"
       style={{
         minHeight: '100vh',
         display: 'grid',
@@ -220,15 +224,16 @@ export default function LoginPage() {
         background: token.colorBgLayout,
       }}
     >
+      <HolidaySnow target={card} />
       <div style={{ width: '100%', maxWidth: 560 }}>
-        <Card style={{ width: '100%', maxWidth: 380, margin: '0 auto', boxShadow: token.boxShadowSecondary }}>
+        <Card ref={card} style={{ width: '100%', maxWidth: 380, margin: '0 auto', boxShadow: token.boxShadowSecondary }}>
           <Space orientation="vertical" size={20} style={{ width: '100%' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <Typography.Title
                 level={4}
                 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}
               >
-                <SiteLogo size={22} color={token.colorPrimary} />
+                <HolidayHat><SiteLogo size={22} color={token.colorPrimary} /></HolidayHat>
                 {t('login.titleWithBrand', { title })}
               </Typography.Title>
               <Space style={{ justifyContent: 'flex-end' }} wrap>
