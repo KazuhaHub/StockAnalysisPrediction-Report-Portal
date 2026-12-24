@@ -23,6 +23,8 @@ import type { HomeResp, LinkItem } from '../api/types'
 import { SiteLogo, useSite } from '../site'
 import { useAuth } from '../auth'
 import Omnibox from '../components/Omnibox'
+import HolidayHat from '../components/HolidayHat'
+import HolidaySnow from '../components/HolidaySnow'
 import ReportCard from '../components/ReportCard'
 import { EntryIcon, linkIconComponent } from '../components/linkIcons'
 import { PLATFORM_PIN_PREFIX, platformPinId, linkDisplayLabel, shortcutAppKey, shortcutOfUrl, shortcutPerm, triggerShortcut } from '../lib/shortcuts'
@@ -73,6 +75,7 @@ function withItems(cards: PreparedCards, items: string[] | null): PreparedCards 
 const LIVE_QUOTES_MAX = 500
 
 export default function HomePage() {
+  const searchBox = useRef<HTMLDivElement>(null)
   const { t, i18n } = useTranslation()
   const { catchLoad } = useLoadFailure()
   const { title } = useSite()
@@ -547,202 +550,205 @@ export default function HomePage() {
   const groupTriggers = linkGroups.filter((g) => g.mode !== 'row').map(renderTrigger).filter(Boolean)
 
   return (
-    <Space orientation="vertical" size={24} style={{ width: '100%' }}>
-      {/* Hero: main search */}
-      <div style={{ textAlign: 'center', paddingTop: 24 }}>
-        <Typography.Title
-          level={3}
-          style={{ marginBottom: 20, display: 'inline-flex', alignItems: 'center', gap: 10 }}
-        >
-          <SiteLogo size={28} color={token.colorPrimary} />
-          {title}
-        </Typography.Title>
-        <div className="rp-home-search-row">
-          <div className="rp-home-search-row__input">
-            <Omnibox initial={keyword} />
+    <div className="rp-snow-host">
+      <HolidaySnow target={searchBox} />
+      <Space orientation="vertical" size={24} style={{ width: '100%' }}>
+        {/* Hero: main search */}
+        <div style={{ textAlign: 'center', paddingTop: 24 }}>
+          <Typography.Title
+            level={3}
+            style={{ marginBottom: 20, display: 'inline-flex', alignItems: 'center', gap: 10 }}
+          >
+            <HolidayHat><SiteLogo size={28} color={token.colorPrimary} /></HolidayHat>
+            {title}
+          </Typography.Title>
+          <div className="rp-home-search-row">
+            <div ref={searchBox} className="rp-home-search-row__input">
+              <Omnibox initial={keyword} />
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Quick links: ungrouped buttons inline + admin-defined groups, each shown per its
-          own mode (own row / inline expand / floating popover / modal dialog). */}
-      {(topLinks.length > 0 || linkGroups.length > 0) && (
-        <div style={{ textAlign: 'center' }}>
-          <Space orientation="vertical" size={12} style={{ width: '100%' }}>
-            {/* Row 1: the ungrouped top-level entry buttons. */}
-            {topLinks.length > 0 && (
-              <Space size={[8, 8]} wrap style={{ justifyContent: 'center' }}>
-                {topLinks.map(renderLink)}
-              </Space>
-            )}
-            {/* Row 2: the folding-group triggers on their own line, so groups can grow and wrap
-                independently without crowding the entry buttons above. */}
-            {groupTriggers.length > 0 && (
-              <Space size={[8, 8]} wrap style={{ justifyContent: 'center' }}>
-                {groupTriggers}
-              </Space>
-            )}
-            {/* Own-row groups, and inline-expand groups when open — each on its own line. */}
-            {linkGroups.map((g) => {
-              const buttons = groupButtons(g.id)
-              if (buttons.length === 0) return null
-              if (g.mode === 'row')
-                return (
-                  <Space key={g.id} size={[8, 8]} wrap style={{ justifyContent: 'center' }}>
-                    {g.showLabel && g.name && (
-                      <Typography.Text type="secondary" style={{ marginInlineEnd: 4 }}>
-                        {g.name}
-                      </Typography.Text>
-                    )}
-                    {buttons}
-                  </Space>
-                )
-              if (g.mode === 'expand' && openGroups[g.id])
-                return (
-                  <div key={g.id} className="rp-reveal" style={{ textAlign: 'center' }}>
-                    <Space size={[8, 8]} wrap style={{ justifyContent: 'center' }}>
+        {/* Quick links: ungrouped buttons inline + admin-defined groups, each shown per its
+            own mode (own row / inline expand / floating popover / modal dialog). */}
+        {(topLinks.length > 0 || linkGroups.length > 0) && (
+          <div style={{ textAlign: 'center' }}>
+            <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+              {/* Row 1: the ungrouped top-level entry buttons. */}
+              {topLinks.length > 0 && (
+                <Space size={[8, 8]} wrap style={{ justifyContent: 'center' }}>
+                  {topLinks.map(renderLink)}
+                </Space>
+              )}
+              {/* Row 2: the folding-group triggers on their own line, so groups can grow and wrap
+                  independently without crowding the entry buttons above. */}
+              {groupTriggers.length > 0 && (
+                <Space size={[8, 8]} wrap style={{ justifyContent: 'center' }}>
+                  {groupTriggers}
+                </Space>
+              )}
+              {/* Own-row groups, and inline-expand groups when open — each on its own line. */}
+              {linkGroups.map((g) => {
+                const buttons = groupButtons(g.id)
+                if (buttons.length === 0) return null
+                if (g.mode === 'row')
+                  return (
+                    <Space key={g.id} size={[8, 8]} wrap style={{ justifyContent: 'center' }}>
+                      {g.showLabel && g.name && (
+                        <Typography.Text type="secondary" style={{ marginInlineEnd: 4 }}>
+                          {g.name}
+                        </Typography.Text>
+                      )}
                       {buttons}
                     </Space>
-                  </div>
-                )
-              return null
-            })}
-          </Space>
-        </div>
-      )}
-
-      {/* Modal-mode groups open their buttons in a centered dialog. */}
-      {linkGroups
-        .filter((g) => g.mode === 'modal')
-        .map((g) => (
-          <Modal key={g.id} open={!!openGroups[g.id]} onCancel={() => setOpenGroups((o) => ({ ...o, [g.id]: false }))} footer={null} title={g.name || t('home.more')}>
-            <Space size={[8, 8]} wrap onClickCapture={() => setOpenGroups((o) => ({ ...o, [g.id]: false }))}>
-              {groupButtons(g.id)}
+                  )
+                if (g.mode === 'expand' && openGroups[g.id])
+                  return (
+                    <div key={g.id} className="rp-reveal" style={{ textAlign: 'center' }}>
+                      <Space size={[8, 8]} wrap style={{ justifyContent: 'center' }}>
+                        {buttons}
+                      </Space>
+                    </div>
+                  )
+                return null
+              })}
             </Space>
-          </Modal>
-        ))}
+          </div>
+        )}
 
-      {/* The report feed: the saved views' tabs, the bar's controls beside them, editing the view on
-          screen. Favourites are a filter of the feed ("only favourites"), not a view of their own. */}
-      <div className="rp-home-feedhead">
-      <HomeViewBar
-        tabs={(extra) => (
-          <HomeViewTabs
-            tabs={tabs}
-            current={currentTab.id}
-            dirty={dirty}
-            admin={admin}
-            siteDefault={shared.default}
-            myDefault={my.defaultId}
-            liveDays={shared.liveDays}
-            onAction={(a) => void onViewAction(a)}
-            compact={phone}
-            extra={extra}
-          />
-        )}
-        view={view}
-        onChange={updateView}
-        types={data?.types || []}
-        kinds={data?.kinds || []}
-        versions={versionOptions}
-        cards={siteCards}
-        today={siteCards.today}
-        keyword={keyword}
-        onClearKeyword={clearKeyword}
-        onClearAll={clearAll}
-        favCount={favorites.loaded ? favorites.items.length : undefined}
-        liveRange={liveRange ? { count: liveRange.groups.length, days: liveRange.days, max: liveRange.max } : null}
-        narrow={phone}
-        total={data ? total : undefined}
-      />
-      {data && total > 0 && (
-        <div className="rp-home-resbar">
-          <span>{t('homeView.count', { count: total })}</span>
-          {view.mode === 'table' && <span>{t('homeView.tableHint')}</span>}
-          {view.mode === 'list' && cards.items.length > 0 && (
-            <span>{t('homeView.listHint', { items: cards.items.slice(0, 2).map((p) => p.item.label ?? p.item.id).join(t('common.listSeparator')) })}</span>
+        {/* Modal-mode groups open their buttons in a centered dialog. */}
+        {linkGroups
+          .filter((g) => g.mode === 'modal')
+          .map((g) => (
+            <Modal key={g.id} open={!!openGroups[g.id]} onCancel={() => setOpenGroups((o) => ({ ...o, [g.id]: false }))} footer={null} title={g.name || t('home.more')}>
+              <Space size={[8, 8]} wrap onClickCapture={() => setOpenGroups((o) => ({ ...o, [g.id]: false }))}>
+                {groupButtons(g.id)}
+              </Space>
+            </Modal>
+          ))}
+
+        {/* The report feed: the saved views' tabs, the bar's controls beside them, editing the view on
+            screen. Favourites are a filter of the feed ("only favourites"), not a view of their own. */}
+        <div className="rp-home-feedhead">
+        <HomeViewBar
+          tabs={(extra) => (
+            <HomeViewTabs
+              tabs={tabs}
+              current={currentTab.id}
+              dirty={dirty}
+              admin={admin}
+              siteDefault={shared.default}
+              myDefault={my.defaultId}
+              liveDays={shared.liveDays}
+              onAction={(a) => void onViewAction(a)}
+              compact={phone}
+              extra={extra}
+            />
           )}
-        </div>
-      )}
-      </div>
-      {/* A live sort is not an order until the prices answer: the range waits rather than jumping. */}
-      <Spin spinning={loading || (!!liveRange && !quotesAnswered)}>
-        {/* A filter change that fails leaves the PREVIOUS answer on screen, which under the new
-            filters is the wrong one. Say so above it rather than passing it off as the result. */}
-        {loadErr && data && (
-          <Alert
-            type="warning"
-            showIcon
-            title={t('common.loadFailedContent')}
-            description={loadErr}
-            action={<Button size="small" onClick={load}>{t('common.retry')}</Button>}
-          />
-        )}
-        {loadErr && !data ? (
-          <Result
-            status="warning"
-            title={t('common.loadFailedContent')}
-            subTitle={loadErr}
-            extra={<Button onClick={load}>{t('common.retry')}</Button>}
-          />
-        ) : data && rows.length === 0 && !filtered ? (
-          <Empty description={t('home.empty')} style={{ padding: '60px 0' }} />
-        ) : data && rows.length === 0 ? (
-          <HomeEmpty filters={filterCount} onClear={clearFilters} />
-        ) : (
-          // Keyed by mode, so a switch fades the new layout in rather than snapping (guidelines: motion).
-          <div key={view.mode} className="rp-home-results">
-            {view.mode === 'table' ? (
-              <HomeTable
-                groups={rows}
-                cards={cards}
-                quotes={quotes}
-                quotesAnswered={quotesAnswered}
-                outsideLive={outsideLive}
-                kindColors={data?.kindColors}
-                sort={view.sort}
-                onSort={(sort) => updateView((v) => ({ ...v, sort }))}
-                loading={!data}
-                filtered={filtered}
-                onClearFilters={clearFilters}
-              />
-            ) : view.mode === 'list' ? (
-              <HomeList groups={rows} cards={cards} quotes={quotes} quotesAnswered={quotesAnswered} outsideLive={outsideLive} />
-            ) : (
-              <Row gutter={[16, 16]}>
-                {rows.map((g) => (
-                  <Col key={g.key} xs={24} sm={12} lg={8} xl={6}>
-                    <ReportCard
-                      g={g}
-                      kindColors={data?.kindColors}
-                      quote={outsideLive?.has(g.key) ? undefined : quotes.get(quoteKey(g))}
-                      cards={cards}
-                      quotesAnswered={quotesAnswered}
-                      phone={phone}
-                      outsideLive={!!outsideLive?.has(g.key)}
-                    />
-                  </Col>
-                ))}
-              </Row>
+          view={view}
+          onChange={updateView}
+          types={data?.types || []}
+          kinds={data?.kinds || []}
+          versions={versionOptions}
+          cards={siteCards}
+          today={siteCards.today}
+          keyword={keyword}
+          onClearKeyword={clearKeyword}
+          onClearAll={clearAll}
+          favCount={favorites.loaded ? favorites.items.length : undefined}
+          liveRange={liveRange ? { count: liveRange.groups.length, days: liveRange.days, max: liveRange.max } : null}
+          narrow={phone}
+          total={data ? total : undefined}
+        />
+        {data && total > 0 && (
+          <div className="rp-home-resbar">
+            <span>{t('homeView.count', { count: total })}</span>
+            {view.mode === 'table' && <span>{t('homeView.tableHint')}</span>}
+            {view.mode === 'list' && cards.items.length > 0 && (
+              <span>{t('homeView.listHint', { items: cards.items.slice(0, 2).map((p) => p.item.label ?? p.item.id).join(t('common.listSeparator')) })}</span>
             )}
           </div>
         )}
-      </Spin>
-
-      {/* Pagination — flex-centered (textAlign doesn't center antd's flex Pagination) */}
-      {!!data && total > 0 && (
-        <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 8 }}>
-          <Pagination
-            current={shownPage}
-            pageSize={sizeN}
-            total={total}
-            showSizeChanger
-            pageSizeOptions={['15', '30', '50']}
-            onChange={changePage}
-            showTotal={(total) => `${total} ${t('home.reports')}`}
-          />
         </div>
-      )}
-    </Space>
+        {/* A live sort is not an order until the prices answer: the range waits rather than jumping. */}
+        <Spin spinning={loading || (!!liveRange && !quotesAnswered)}>
+          {/* A filter change that fails leaves the PREVIOUS answer on screen, which under the new
+              filters is the wrong one. Say so above it rather than passing it off as the result. */}
+          {loadErr && data && (
+            <Alert
+              type="warning"
+              showIcon
+              title={t('common.loadFailedContent')}
+              description={loadErr}
+              action={<Button size="small" onClick={load}>{t('common.retry')}</Button>}
+            />
+          )}
+          {loadErr && !data ? (
+            <Result
+              status="warning"
+              title={t('common.loadFailedContent')}
+              subTitle={loadErr}
+              extra={<Button onClick={load}>{t('common.retry')}</Button>}
+            />
+          ) : data && rows.length === 0 && !filtered ? (
+            <Empty description={t('home.empty')} style={{ padding: '60px 0' }} />
+          ) : data && rows.length === 0 ? (
+            <HomeEmpty filters={filterCount} onClear={clearFilters} />
+          ) : (
+            // Keyed by mode, so a switch fades the new layout in rather than snapping (guidelines: motion).
+            <div key={view.mode} className="rp-home-results">
+              {view.mode === 'table' ? (
+                <HomeTable
+                  groups={rows}
+                  cards={cards}
+                  quotes={quotes}
+                  quotesAnswered={quotesAnswered}
+                  outsideLive={outsideLive}
+                  kindColors={data?.kindColors}
+                  sort={view.sort}
+                  onSort={(sort) => updateView((v) => ({ ...v, sort }))}
+                  loading={!data}
+                  filtered={filtered}
+                  onClearFilters={clearFilters}
+                />
+              ) : view.mode === 'list' ? (
+                <HomeList groups={rows} cards={cards} quotes={quotes} quotesAnswered={quotesAnswered} outsideLive={outsideLive} />
+              ) : (
+                <Row gutter={[16, 16]}>
+                  {rows.map((g) => (
+                    <Col key={g.key} xs={24} sm={12} lg={8} xl={6}>
+                      <ReportCard
+                        g={g}
+                        kindColors={data?.kindColors}
+                        quote={outsideLive?.has(g.key) ? undefined : quotes.get(quoteKey(g))}
+                        cards={cards}
+                        quotesAnswered={quotesAnswered}
+                        phone={phone}
+                        outsideLive={!!outsideLive?.has(g.key)}
+                      />
+                    </Col>
+                  ))}
+                </Row>
+              )}
+            </div>
+          )}
+        </Spin>
+
+        {/* Pagination — flex-centered (textAlign doesn't center antd's flex Pagination) */}
+        {!!data && total > 0 && (
+          <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 8 }}>
+            <Pagination
+              current={shownPage}
+              pageSize={sizeN}
+              total={total}
+              showSizeChanger
+              pageSizeOptions={['15', '30', '50']}
+              onChange={changePage}
+              showTotal={(total) => `${total} ${t('home.reports')}`}
+            />
+          </div>
+        )}
+      </Space>
+    </div>
   )
 }

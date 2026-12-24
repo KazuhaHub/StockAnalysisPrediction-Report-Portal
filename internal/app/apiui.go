@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -255,6 +256,20 @@ func normalizeMarketColors(v string) string {
 	return marketColorsRedUp
 }
 
+// The effect the whole portal wears, switched on and off by an administrator and never by a date: snow
+// and a Santa hat, or every page in greyscale for a day of mourning. One value, so two can never be on
+// together. To add a preset: a name here, the same name in web/src/lib/siteEffects.ts, and its drawing.
+const siteEffectNone = "none"
+
+var siteEffects = []string{siteEffectNone, "christmas", "mourning"}
+
+func normalizeSiteEffect(v string) string {
+	if slices.Contains(siteEffects, v) {
+		return v
+	}
+	return siteEffectNone
+}
+
 // siteSettingsJSON is the PUBLIC brand payload: /api/site serves it with no auth so the login page
 // can paint the right title and logo, and apiAdminSettings merges it into the admin payload.
 //
@@ -279,6 +294,8 @@ func (s *Server) siteSettingsJSON() map[string]any {
 		// Published deliberately: a display convention, which the login page and every reader need
 		// before any per-account call, and which tells an anonymous visitor nothing about anyone.
 		"marketColors": normalizeMarketColors(s.st.GetSetting("market_colors", "")),
+		// Published deliberately: the login page wears the effect too.
+		"siteEffect": normalizeSiteEffect(s.st.GetSetting("site_effect", "")),
 	}
 }
 
@@ -1503,7 +1520,9 @@ func (s *Server) apiSettingsSave(w http.ResponseWriter, r *http.Request, user st
 		AnnouncementLevel, AnnouncementTitle, AnnouncementContent, HomeMoreStyle, VersionDisplay *string
 		VersionAudience                                                                          *string
 		// The site's price colour convention: red_up (A-share, the default) or green_up (US style).
-		MarketColors                                                                          *string
+		MarketColors *string
+		// The site-wide effect preset (siteEffects); none switches it off.
+		SiteEffect                                                                            *string
 		FooterShowInfo, FooterShowVersion, PwaEnabled, AnnouncementEnabled, AnnouncementPopup *bool
 		// How hard the update prompt insists (dismissible / persistent / required / automatic). One enum, not a
 		// pair of switches: see update_api.go.
@@ -1582,6 +1601,11 @@ func (s *Server) apiSettingsSave(w http.ResponseWriter, r *http.Request, user st
 			"涨跌颜色必须是 red_up 或 green_up 之一")
 		return
 	}
+	if in.SiteEffect != nil && !slices.Contains(siteEffects, *in.SiteEffect) {
+		jsonErrorCode(w, http.StatusBadRequest, "bad_site_effect",
+			"全站效果必须是 "+strings.Join(siteEffects, "、")+" 之一")
+		return
+	}
 	if in.OldBase != nil {
 		s.st.SetSetting("old_base", strings.TrimSpace(*in.OldBase))
 	}
@@ -1629,6 +1653,9 @@ func (s *Server) apiSettingsSave(w http.ResponseWriter, r *http.Request, user st
 	}
 	if in.MarketColors != nil {
 		s.st.SetSetting("market_colors", normalizeMarketColors(*in.MarketColors))
+	}
+	if in.SiteEffect != nil {
+		s.st.SetSetting("site_effect", *in.SiteEffect)
 	}
 	if in.VersionAudience != nil {
 		s.st.SetSetting("version_audience", strings.TrimSpace(strings.ToLower(*in.VersionAudience)))

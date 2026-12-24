@@ -112,6 +112,8 @@ func TestPublicSiteSettingsKeySetIsFrozen(t *testing.T) {
 		"pwaEnabled": true, "pwaIconUrl": true,
 		// A display convention, not a message: an anonymous visitor may know which colour means a rise.
 		"marketColors": true,
+		// Decoration of the whole portal, which the login page wears too.
+		"siteEffect": true,
 	}
 	got := publicSiteSettings(t, s)
 	for k := range got {

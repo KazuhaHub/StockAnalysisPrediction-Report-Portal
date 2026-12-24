@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // is visible.
 const probes = vi.hoisted(() => ({ app: vi.fn(), site: vi.fn(), auth: vi.fn() }))
 vi.mock('./App', () => ({ default: () => { probes.app(); return <div>portal app</div> } }))
-vi.mock('./site', () => ({ SiteProvider: ({ children }: { children: React.ReactNode }) => { probes.site(); return <>{children}</> }, useSite: () => ({}) }))
+vi.mock('./site', () => ({ SiteProvider: ({ children }: { children: React.ReactNode }) => { probes.site(); return <>{children}</> }, useSite: () => ({}), readBootstrap: () => ({ siteEffect: 'mourning' }) }))
 vi.mock('./auth', () => ({ AuthProvider: ({ children }: { children: React.ReactNode }) => { probes.auth(); return <>{children}</> }, useAuth: () => ({}) }))
 
 const TOKEN = 'C'.repeat(43)
@@ -37,6 +37,8 @@ describe('the entry point for /s', () => {
     expect(probes.auth).not.toHaveBeenCalled()
     const urls = fetchMock.mock.calls.map(([u]) => String(u))
     expect(urls).toEqual(['/api/share/open'])
+    // The site-wide effect comes from the shell the server sent, not from a request.
+    expect(document.documentElement.dataset.siteEffect).toBe('mourning')
     expect(urls.some((u) => /\/api\/(me|site)\b/.test(u))).toBe(false)
   })
 

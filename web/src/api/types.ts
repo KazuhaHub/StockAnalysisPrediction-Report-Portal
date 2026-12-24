@@ -1,5 +1,6 @@
 // TS types for the backend JSON contract (aligned with writeJSON in apiui.go).
 import type { MarketColors } from '../lib/marketTone'
+import type { SiteEffect } from '../lib/siteEffects'
 
 export interface Me {
   user: string
@@ -1309,6 +1310,8 @@ export interface SettingsResp {
   versionDisplay: VersionDisplay
   // Which colour means a rise, site-wide; readers may override it (lib/marketTone).
   marketColors?: MarketColors
+  // The effect the whole portal wears (lib/siteEffects).
+  siteEffect?: SiteEffect
   // Who sees the build label. Admin payload only; readers get it resolved as Me.show_version.
   versionAudience?: VersionAudience
   // How hard an open page is asked to refresh after a deploy.
@@ -1355,6 +1358,8 @@ export interface SiteSettings {
   pwaIconUrl: string
   // Which colour means a rise unless the reader chose otherwise: red_up (A-share) or green_up (US style).
   marketColors: MarketColors
+  // The effect the whole portal wears (lib/siteEffects).
+  siteEffect: SiteEffect
 }
 
 // Where an announcement shows. 'home' = the home page only (what the single announcement always

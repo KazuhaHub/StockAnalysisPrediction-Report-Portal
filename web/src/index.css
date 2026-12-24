@@ -374,6 +374,10 @@ body {
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   padding-inline-end: 12px;
+  /* Room for shadows and focus rings, which this scroll area would cut off at the content's edge. It is
+     taken from the page's own padding, so the content stays in line with the header. */
+  padding-inline-start: 12px;
+  margin-inline-start: -12px;
 }
 .rp-admin-page-body:has(> .rp-policy-workspace) { overflow: hidden; }
 /* Size the sticky export rail against the scrollport below the admin page header. */
@@ -706,7 +710,8 @@ body {
   background: var(--ant-color-bg-elevated);
   border: 1px solid var(--ant-color-border-secondary);
   border-radius: var(--ant-border-radius-lg);
-  box-shadow: var(--ant-box-shadow-secondary);
+  /* Tighter than the overlay shadow: it has to fit in the 12px around the bar (SettingsSaveBar.test). */
+  box-shadow: 0 4px 12px -4px rgb(0 0 0 / 0.22);
 }
 .rp-settings-save-bar > div {
   display: flex;
@@ -741,7 +746,7 @@ body {
   .rp-policy-content { padding-inline-end: 0; scrollbar-gutter: auto; }
   .rp-policy-scope-header > .rp-policy-scope-toggle { max-width: 60%; }
   /* Content as wide as the header. Touch devices overlay their scrollbars, so nothing is reserved. */
-  .rp-admin-page-body { scrollbar-gutter: auto; padding-inline-end: 0; }
+  .rp-admin-page-body { scrollbar-gutter: auto; padding-inline-end: 12px; margin-inline-end: -12px; }
   .rp-batch-targets-section > .ant-space-item { min-width: 0; }
   /* Wide tables no longer scroll sideways on a phone: CardTable lays their rows out as cards. */
   .rp-reader-export-policy { grid-template-columns: minmax(0, 1fr); }
@@ -4711,4 +4716,51 @@ body.rp-has-save-dock .rp-scroll-top { inset-block-end: 88px; }
 @media (max-width: 575px) {
   .rp-token-summary .ant-descriptions-item-label { width: 96px; }
   .rp-token-step .ant-result-content { padding: 12px; }
+}
+
+/* Site effect "mourning" (lib/siteEffects): every page in greyscale, dialogs and embedded apps included. It
+   stays on the root element, where a filter does not re-anchor the fixed elements inside. */
+@media screen {
+  :root[data-site-effect='mourning'] {
+    filter: grayscale(1);
+  }
+}
+
+/* Holiday snow (HolidaySnow): a decoration between the page background and everything on the page. The
+   host is its own stacking context, so the negative z-index stops there. */
+.rp-snow-host {
+  position: relative;
+  isolation: isolate;
+}
+.rp-snow {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  mask-image: linear-gradient(#000 80%, transparent);
+}
+/* The drift and the snowballs lie over the title, and never take a click from what they cover. */
+.rp-snow-front {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+}
+.rp-hat-host {
+  position: relative;
+  display: inline-flex;
+}
+/* Sized by the logo it sits on: tilted over its top-left corner. */
+.rp-hat {
+  position: absolute;
+  left: -42%;
+  top: -62%;
+  width: 118%;
+  transform: rotate(-16deg);
+  pointer-events: none;
+}
+@media print {
+  .rp-hat,
+  .rp-snow-front,
+  .rp-snow {
+    display: none;
+  }
 }

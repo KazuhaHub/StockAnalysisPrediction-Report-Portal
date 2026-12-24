@@ -60,7 +60,10 @@ vi.mock('../api/client', () => ({
     return q ? `?${q}` : ''
   },
 }))
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => k }) }))
+vi.mock('react-i18next', () => ({
+  initReactI18next: { type: '3rdParty', init: () => {} },
+  useTranslation: () => ({ t: (k: string) => k }),
+}))
 vi.mock('../auth', () => ({ useAuth: () => ({ can: () => true }), useIsAdmin: () => false }))
 vi.mock('../appAccess', () => ({ useAppAccess: () => ({ ready: true, isOpen: (key: string) => access.isOpen(key) }) }))
 vi.mock('../site', () => ({ useSite: () => ({ title: 'Portal' }), SiteLogo: () => null }))

@@ -104,6 +104,7 @@ describe('SiteSettingsPage', () => {
       updatePromptPolicy: 'dismissible',
       // Absent from the stored settings reads as the A-share default, rise in red.
       marketColors: 'red_up',
+      siteEffect: 'none',
     })
     expect(Object.keys(apiMock.post.mock.calls[0][1])).not.toContain('announcementTitle')
     expect(Object.keys(apiMock.post.mock.calls[0][1])).not.toContain('announcementContent')
@@ -150,6 +151,18 @@ describe('SiteSettingsPage', () => {
 
     await waitFor(() => expect(apiMock.post).toHaveBeenCalledTimes(1))
     expect(apiMock.post.mock.calls[0][1].marketColors).toBe('green_up')
+  })
+
+  it('switches a site-wide effect on and applies it without a reload', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByPlaceholderText('brand')
+    await user.click(screen.getByRole('tab', { name: 'settings.effectSection' }))
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: /settings\.effect\.none/ }).checked).toBe(true)
+    await user.click(screen.getByRole('radio', { name: /settings\.effect\.mourning/ }))
+    await user.click(screen.getByRole('button', { name: /common\.save/ }))
+    await waitFor(() => expect(refreshMock).toHaveBeenCalled())
+    expect(apiMock.post.mock.calls[0][1].siteEffect).toBe('mourning')
   })
 
   it('preserves edits when moving between settings sections', async () => {

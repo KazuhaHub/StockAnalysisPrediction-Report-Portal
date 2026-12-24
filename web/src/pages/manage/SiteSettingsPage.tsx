@@ -7,6 +7,7 @@ import { useLoadFailure } from '../../lib/useOnReconnect'
 import { settleOnAnswer } from '../../lib/loadFailure'
 import type { SettingsResp, UpdatePromptPolicy, VersionAudience, VersionDisplay } from '../../api/types'
 import { MARKET_COLORS, isMarketColors, marketTone } from '../../lib/marketTone'
+import { SITE_EFFECTS, toSiteEffect } from '../../lib/siteEffects'
 import { useSite } from '../../site'
 import { BrandIcon } from '../../components/icons'
 import LoadGate from '../../components/LoadGate'
@@ -46,6 +47,7 @@ export default function SiteSettingsPage() {
     { key: 'url', label: t('settings.urlSection') },
     { key: 'time', label: t('settings.timeSection') },
     { key: 'market', label: t('settings.marketSection') },
+    { key: 'effect', label: t('settings.effectSection') },
     { key: 'geo', label: t('audit.geoTitle') },
   ]
 
@@ -68,6 +70,7 @@ export default function SiteSettingsPage() {
           timezone: r.timezone || '',
           publicUrl: r.publicUrl || '',
           marketColors: isMarketColors(r.marketColors) ? r.marketColors : 'red_up',
+          siteEffect: toSiteEffect(r.siteEffect),
         }
         form.setFieldsValue(values)
         setSavedValues(values)
@@ -108,6 +111,7 @@ export default function SiteSettingsPage() {
         timezone: v.timezone || '',
         publicUrl: v.publicUrl || '',
         marketColors: isMarketColors(v.marketColors) ? v.marketColors : 'red_up',
+        siteEffect: toSiteEffect(v.siteEffect),
       })
       await refresh()
       setSavedValues({ ...v })
@@ -334,6 +338,25 @@ export default function SiteSettingsPage() {
         </Form.Item>
         <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
           {t('settings.marketColorsHint')}
+        </Typography.Paragraph>
+        </SettingsPanel>
+        <SettingsPanel section="effect">
+        <Form.Item name="siteEffect" style={{ marginBottom: 8 }}>
+          <Radio.Group>
+            <Space orientation="vertical" size={10}>
+              {SITE_EFFECTS.map((effect) => (
+                <Radio key={effect} value={effect}>
+                  <span>{t(`settings.effect.${effect}`)}</span>
+                  <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: '2px 0 0', maxWidth: 560 }}>
+                    {t(`settings.effect.${effect}Hint`)}
+                  </Typography.Paragraph>
+                </Radio>
+              ))}
+            </Space>
+          </Radio.Group>
+        </Form.Item>
+        <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+          {t('settings.effectHint')}
         </Typography.Paragraph>
         </SettingsPanel>
         <SettingsPanel section="geo"><GeoSection /></SettingsPanel>
