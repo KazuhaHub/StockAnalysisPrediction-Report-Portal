@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { shouldDownloadPdf, buildPrintHtml } from './exportPdf'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { shouldDownloadPdf, buildPrintHtml, exportDayZip, DayExportQuotaError } from './exportPdf'
 
 describe('shouldDownloadPdf', () => {
   it('is true only when the server actually returned a PDF', () => {
@@ -31,5 +31,13 @@ describe('buildPrintHtml', () => {
     expect(doc).toContain('&lt;script&gt;x')
     expect(doc).not.toContain('<script>x')
     expect(doc).toContain('<p>ok</p>')
+  })
+})
+
+describe('exportDayZip and the reading limit', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('tells a read_quota refusal apart from any other failure', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('{"code":"read_quota","limit":300}', { status: 429 }))))
+    await expect(exportDayZip('000021', '2026-09-03')).rejects.toBeInstanceOf(DayExportQuotaError)
   })
 })

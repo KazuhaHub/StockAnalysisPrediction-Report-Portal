@@ -1027,6 +1027,9 @@
               "400": {
                 "description": "No filter was provided (missing_param)"
               },
+              "429": {
+                "description": "Daily read limit reached (read_quota); the body carries limit, used, resets_at and export_allowed"
+              },
               "401": {
                 "description": "No valid query credentials"
               }
@@ -1041,6 +1044,9 @@
               },
               "400": {
                 "description": "未提供任何過濾器（missing_param）"
+              },
+              "429": {
+                "description": "已達每日閱讀上限（read_quota）；回應帶 limit、used、resets_at、export_allowed"
               },
               "401": {
                 "description": "無有效查詢憑據"
@@ -1265,6 +1271,22 @@
           }
         ],
         "responses": {
+          "429": {
+            "description": "已达每日阅读上限（read_quota）；响应带 limit、used、resets_at、export_allowed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "read_quota",
+                  "code": "read_quota",
+                  "limit": 300,
+                  "used": 300,
+                  "needed": 1,
+                  "resets_at": "2026-07-02T16:00:00Z",
+                  "export_allowed": false
+                }
+              }
+            }
+          },
           "200": {
             "description": "命中列表",
             "content": {
@@ -1449,6 +1471,9 @@
               "200": {
                 "description": "Report"
               },
+              "429": {
+                "description": "Daily read limit reached (read_quota); the body carries limit, used, resets_at and export_allowed"
+              },
               "401": {
                 "description": "No valid query credentials"
               },
@@ -1462,6 +1487,9 @@
             "responses": {
               "200": {
                 "description": "報告"
+              },
+              "429": {
+                "description": "已達每日閱讀上限（read_quota）；回應帶 limit、used、resets_at、export_allowed"
               },
               "401": {
                 "description": "無有效查詢憑據"
@@ -1499,6 +1527,22 @@
           }
         ],
         "responses": {
+          "429": {
+            "description": "已达每日阅读上限（read_quota）；响应带 limit、used、resets_at、export_allowed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "read_quota",
+                  "code": "read_quota",
+                  "limit": 300,
+                  "used": 300,
+                  "needed": 1,
+                  "resets_at": "2026-07-02T16:00:00Z",
+                  "export_allowed": false
+                }
+              }
+            }
+          },
           "200": {
             "description": "报告",
             "content": {

@@ -717,6 +717,9 @@ func applyRestorePrior(e migExec, prior restorePrior) error {
 	if err := ensureDefaultExportPolicy(e); err != nil {
 		return fmt.Errorf("normalise the Default OU export policy on restore: %w", err)
 	}
+	if err := ensureDefaultReadQuota(e); err != nil {
+		return fmt.Errorf("normalise the Default OU read quota on restore: %w", err)
+	}
 	if err := ensureDefaultSharePolicy(e); err != nil {
 		return fmt.Errorf("normalise the Default OU share policy on restore: %w", err)
 	}

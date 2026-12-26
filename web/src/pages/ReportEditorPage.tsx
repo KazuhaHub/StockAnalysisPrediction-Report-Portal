@@ -34,6 +34,8 @@ import RecipientPicker from '../components/RecipientPicker'
 import ReportHistoryDrawer from '../components/ReportHistoryDrawer'
 import { notifyError } from '../lib/notify'
 import { LoadingPlaceholder } from '../components/LoadGate'
+import ReadQuotaBlocked from '../components/ReadQuotaBlocked'
+import { readQuotaBlock, type ReadQuotaBlock } from '../lib/readQuota'
 
 // The report editor (ADR 0026).
 //
@@ -82,6 +84,7 @@ export default function ReportEditorPage() {
   const [form] = Form.useForm()
   const [data, setData] = useState<EditorForm | null>(null)
   const [loading, setLoading] = useState(true)
+  const [blocked, setBlocked] = useState<ReadQuotaBlock | null>(null)
   const [saving, setSaving] = useState(false)
   const [pane, setPane] = useState<'write' | 'preview'>('write')
   // Held in state as well as in the form, because the preview has to re-render as you type and
@@ -118,6 +121,7 @@ export default function ReportEditorPage() {
     let live = true
     let lost = false
     setLoading(true)
+    setBlocked(null)
     const seed = editingId ?? from
     api
       .get<EditorForm>(`/api/reports/editor${seed ? `?from=${encodeURIComponent(String(seed))}` : ''}`)
@@ -158,6 +162,11 @@ export default function ReportEditorPage() {
       })
       .catch((e) => {
         // A lost connection keeps the editor loading and loads it again when the connection returns.
+        const quota = readQuotaBlock(e)
+        if (quota) {
+          if (live) setBlocked(quota)
+          return
+        }
         const text = failure(e)
         if (text === null) lost = true
         else if (live) notifyError(text)
@@ -310,6 +319,18 @@ export default function ReportEditorPage() {
   if (loading) {
     return (
       <LoadingPlaceholder minHeight="40vh" />
+    )
+  }
+  if (blocked) {
+    return (
+      <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+        <Button icon={<ArrowLeftOutlined />} onClick={() => navigate(-1)}>
+          {t('common.back')}
+        </Button>
+        <Card>
+          <ReadQuotaBlocked block={blocked} />
+        </Card>
+      </Space>
     )
   }
   if (!data) return null

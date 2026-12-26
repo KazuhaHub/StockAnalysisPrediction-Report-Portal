@@ -103,7 +103,7 @@ func TestSharePasscodeStepAppliesOnAStoreThatAlreadyHasLinks(t *testing.T) {
 func TestSharePasscodeBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
-	dump := withoutSections(t, dumpOf(t, src), []string{"user_preferences"}, []string{"0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035"})
+	dump := withoutSections(t, dumpOf(t, src), []string{"user_preferences"}, []string{"0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035", "0036"})
 	dump = withoutColumn(t, dump, "shares", "passcode_sealed")
 	if bytes.Contains(dump, []byte("passcode_sealed")) || bytes.Contains(dump, []byte(`"0028"`)) {
 		t.Fatal("fixture still describes step 0028")

@@ -541,7 +541,7 @@ func TestTokenGrantsBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	src := newTestStore(t)
 	raw := "restored-" + randToken()
 	legacyMachineRow(t, src, raw, "query")
-	dump := withoutSections(t, dumpOf(t, src), nil, []string{"0034", "0035"})
+	dump := withoutSections(t, dumpOf(t, src), nil, []string{"0034", "0035", "0036"})
 	dump = withoutColumn(t, dump, "api_tokens", "scopes")
 	dump = withoutColumn(t, dump, "account_tokens", "scopes")
 	dump = withoutColumn(t, dump, "account_tokens", "surfaces")

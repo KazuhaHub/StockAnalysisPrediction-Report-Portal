@@ -117,6 +117,10 @@ const (
 	AuditPolicyChange = "policy.change"
 	AuditQuoteOrder   = "quote.order"
 
+	// The daily read quota (ADR 0056), each once per account per day.
+	AuditReadQuotaNear    = "read.quota_near"
+	AuditReadQuotaReached = "read.quota_reached"
+
 	// Authentication — the principal acting on its own credentials.
 	AuditLogin                 = "auth.login"
 	AuditLoginFailed           = "auth.login_failed"
@@ -563,6 +567,7 @@ var auditCategories = []auditCategory{
 	}},
 	{"reports", []string{
 		AuditReportRead, AuditReportIngest, AuditReportCreate, AuditReportEdit, AuditReportRestore, AuditReportDelete,
+		AuditReadQuotaNear, AuditReadQuotaReached,
 	}},
 	{"runs", []string{AuditRunSubmit, AuditRunCancel, AuditRunChange, AuditRunDelete, AuditTargetChange,
 		AuditScheduleCreate, AuditScheduleUpdate, AuditScheduleEnable, AuditScheduleDisable, AuditScheduleRun, AuditScheduleDelete, AuditScheduleSkip}},

@@ -809,15 +809,28 @@ func (s *Server) apiStock(w http.ResponseWriter, r *http.Request, user string) {
 	}
 	var rep *Rep
 	var readerOU int64
+	var quota readQuotaVerdict
+	var quotaAnswered bool
 	if selID > 0 {
 		rep, _ = s.st.getNewFrom(snap, selID, scope)
 		if rep != nil {
 			readerOU = s.st.primaryGroupOfFrom(snap, user)
+			quota, quotaAnswered = s.readQuotaRepeatFrom(r.Context(), snap, user, rep.ID)
 		}
 	}
 	endSnapshot()
+	var blocked map[string]any
 	if rep != nil {
-		s.recordReportReadAs(r, user, readerOU, rep)
+		// A report not yet counted today is charged outside the read snapshot: the gate writes.
+		if !quotaAnswered {
+			quota = s.readQuotaGate(r, user, readChannelSession, rep.ID)
+		}
+		if quota.Allowed {
+			quota.setHeader(w)
+			s.recordReportReadAs(r, user, readerOU, rep)
+		} else {
+			rep, blocked = nil, quota.facts()
+		}
 	}
 	predictedDates := s.forecastTimelineDates(r.Context(), user, symbol, all)
 	timeline := make([]map[string]any, 0, len(order)) // newest to oldest
@@ -842,6 +855,9 @@ func (s *Server) apiStock(w http.ResponseWriter, r *http.Request, user string) {
 		"timeline": timeline, "kinds": kinds, "subtabs": subtabs,
 		"rep": repJSON(rep, s.names.Get),
 	}
+	if blocked != nil {
+		out["read_quota_blocked"] = blocked
+	}
 	if prediction := s.forecastReadingSummary(r, user, rep); prediction != nil {
 		out["prediction"] = prediction
 	}
@@ -862,7 +878,8 @@ func (s *Server) apiRun(w http.ResponseWriter, r *http.Request, user string) {
 	if !repInList(members, selID) {
 		selID = defID
 	}
-	rep := s.loadRep(r, user, selID)
+	rep, verdict := s.loadRep(r, user, selID)
+	verdict.setHeader(w)
 	// Tabs carry their version (ADR 0024) so the reader can collapse the two axes properly: one tab
 	// per report type, with a version switcher inside it. Without it, two written forms of one
 	// analysis appear as two tabs with the same label, which reads as a duplicate rather than as a
@@ -876,6 +893,9 @@ func (s *Server) apiRun(w http.ResponseWriter, r *http.Request, user string) {
 	out := map[string]any{
 		"key": key, "symbol": first.Symbol, "name": s.names.Get(first.Symbol), "date": first.Date,
 		"selId": selID, "tabs": tabs, "rep": repJSON(rep, s.names.Get),
+	}
+	if !verdict.Allowed {
+		out["read_quota_blocked"] = verdict.facts()
 	}
 	if prediction := s.forecastReadingSummary(r, user, rep); prediction != nil {
 		out["prediction"] = prediction

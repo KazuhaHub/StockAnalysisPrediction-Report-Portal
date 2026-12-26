@@ -18,6 +18,8 @@ import Confirm from './Confirm'
 import { api, errText } from '../api/client'
 import type { SectionDiff } from '../api/types'
 import { formatReportDateTime } from '../lib/datetime'
+import ReadQuotaBlocked from './ReadQuotaBlocked'
+import { readQuotaBlock, type ReadQuotaBlock } from '../lib/readQuota'
 import Markdown from './Markdown'
 import WaitingForConnection from './WaitingForConnection'
 import { SectionBlock } from './DiffSections'
@@ -89,6 +91,7 @@ export default function ReportHistoryDrawer({
   const [picked, setPicked] = useState<number | null>(null)
   const [detail, setDetail] = useState<RevisionDetail | null>(null)
   const [detailErr, setDetailErr] = useState('')
+  const [blocked, setBlocked] = useState<ReadQuotaBlock | null>(null)
   // The version whose fetch is allowed to land. Two clicks in a row race, and the answers can arrive
   // in either order: without this the slower one wins and the drawer shows a version the reader is
   // not pointing at, captioned with the one they are.
@@ -132,6 +135,7 @@ export default function ReportHistoryDrawer({
     setPicked(id)
     setDetail(null)
     setDetailErr('')
+    setBlocked(null)
     wanted.current = id
     api
       .get<RevisionDetail>(`/api/reports/${reportId}/revisions/${id}`)
@@ -143,7 +147,9 @@ export default function ReportHistoryDrawer({
         // Recorded in place, not only as a toast: a toast is gone in three seconds and what it
         // leaves behind is a spinner that never stops, which reads as a slow server rather than as
         // a failure that has already happened.
-        setDetailErr(errText(e, t))
+        const quota = readQuotaBlock(e)
+        if (quota) setBlocked(quota)
+        else setDetailErr(errText(e, t))
       })
   }
 
@@ -232,7 +238,9 @@ export default function ReportHistoryDrawer({
                   { value: 'doc', label: t('reportHistory.viewDoc') },
                 ]}
               />
-              {detailErr ? (
+              {blocked ? (
+                <ReadQuotaBlocked block={blocked} />
+              ) : detailErr ? (
                 <Alert type="error" showIcon title={detailErr} />
               ) : !detail ? (
                 <LoadingPlaceholder />

@@ -31,6 +31,7 @@ import { UpdateBanner, UpdateProvider } from './UpdateProvider'
 import VersionLabel from './VersionLabel'
 import UserAvatar from './UserAvatar'
 import LoginActivityNotice from './LoginActivityNotice'
+import ReadQuotaNotice from './ReadQuotaNotice'
 import NotificationStack from './NotificationStack'
 import NotificationBell from './NotificationBell'
 import { useExportPolicy } from '../lib/useExportPolicy'
@@ -304,6 +305,7 @@ function AppShell() {
   return (
     <Layout style={{ minHeight: boundedSurface ? undefined : '100vh', height: boundedSurface ? '100dvh' : undefined, background: token.colorBgLayout }}>
       {user && <LoginActivityNotice user={user} />}
+      {user && <ReadQuotaNotice key={user} user={user} />}
       <Header
         id="rp-app-header"
         aria-hidden={chatFocus}

@@ -243,6 +243,7 @@ type mcpGetReportOut struct {
 	Body       string `json:"body_md"`
 	TotalBytes int    `json:"total_bytes"`
 	NextCursor string `json:"next_cursor,omitempty"`
+	Notice     string `json:"notice,omitempty" jsonschema:"set when the account is close to its daily reading limit"`
 }
 
 // mcpEncodeCursor / mcpDecodeCursor carry the byte offset of the next page and a fingerprint of the body
@@ -305,8 +306,13 @@ func (s *Server) mcpGetReport(c *mcpCaller) mcp.ToolHandlerFor[mcpGetReportIn, m
 				return nil, mcpGetReportOut{}, err
 			}
 		}
+		// Every page asks: a later page of a report counted today is free because its row exists.
+		v := s.readQuotaGate(c.req, c.user, readChannelMCP, rep.ID)
+		if !v.Allowed {
+			return nil, mcpGetReportOut{}, errors.New(v.message())
+		}
 		end := mcpPageEnd(rep.MD, offset)
-		out := mcpGetReportOut{mcpReportRef: s.mcpRef(*rep), Body: rep.MD[offset:end], TotalBytes: len(rep.MD)}
+		out := mcpGetReportOut{mcpReportRef: s.mcpRef(*rep), Body: rep.MD[offset:end], TotalBytes: len(rep.MD), Notice: v.notice()}
 		if end < len(rep.MD) {
 			out.NextCursor = mcpEncodeCursor(end, rep.MD)
 		}

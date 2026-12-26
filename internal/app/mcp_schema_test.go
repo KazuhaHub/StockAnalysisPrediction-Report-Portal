@@ -173,7 +173,7 @@ func TestMCPStepAppliesOnAFreshStore(t *testing.T) {
 func TestMCPBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
-	dump := withoutSections(t, dumpOf(t, src), []string{"account_tokens", "user_preferences"}, []string{"0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035"})
+	dump := withoutSections(t, dumpOf(t, src), []string{"account_tokens", "user_preferences"}, []string{"0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035", "0036"})
 	dump = withoutColumn(t, dump, "shares", "passcode_sealed")
 	dump = withoutColumn(t, dump, "user_groups", "mcp_access")
 	dump = withoutColumn(t, dump, "user_groups", "mcp_token_max_days")

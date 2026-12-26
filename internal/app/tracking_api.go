@@ -113,6 +113,13 @@ func (s *Server) apiReportDiff(w http.ResponseWriter, r *http.Request, user stri
 	// Both bodies are about to be served: diffLines keeps unchanged lines as context and a wholly
 	// added section comes back with its text, so this is a read of each document, not of a delta.
 	// Side B is usually one the reader never opened, which is exactly the read a client asks about.
+	// Both fit or neither is charged (ADR 0056).
+	v := s.readQuotaGate(r, user, readChannelSession, a.ID, b.ID)
+	if !v.Allowed {
+		v.refuse(w)
+		return
+	}
+	v.setHeader(w)
 	s.recordReportRead(r, user, a)
 	s.recordReportRead(r, user, b)
 

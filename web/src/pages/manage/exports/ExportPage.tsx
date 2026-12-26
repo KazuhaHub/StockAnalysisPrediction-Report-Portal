@@ -28,6 +28,7 @@ import ExportDialog from './ExportDialog'
 import ExportHistory from './ExportHistory'
 import FilterBar from './FilterBar'
 import ReaderExportPolicy from './ReaderExportPolicy'
+import ReadLimitPolicy from './ReadLimitPolicy'
 import ResultsPanel from './ResultsPanel'
 import SourceRail from './SourceRail'
 import TypeTree from './TypeTree'
@@ -316,6 +317,7 @@ export default function ExportPage({ mode: exportMode = 'admin', policy = null }
 
               <ExportHistory tz={tz} labels={labels} onReuse={reuse} mode={exportMode} />
               {!reader && <ReaderExportPolicy />}
+              {!reader && <ReadLimitPolicy />}
             </main>
           </div>
 

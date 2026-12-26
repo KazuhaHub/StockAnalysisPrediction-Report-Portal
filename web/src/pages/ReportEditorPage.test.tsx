@@ -260,3 +260,14 @@ describe('unsaved work', () => {
     expect(leavingIsBlocked()).toBe(true)
   })
 })
+
+describe('the reading limit', () => {
+  it('shows the blocked panel instead of an empty editor', async () => {
+    const { api } = await import('../api/client')
+    const spy = vi.spyOn(api, 'get').mockRejectedValue(Object.assign(new Error('read_quota'), { status: 429, code: 'read_quota', data: { limit: 300, used: 300, resets_at: '2026-12-27T00:00:00Z', export_allowed: false } }))
+    renderEditor('/report/12/edit')
+    expect(await screen.findByText('readQuota.title')).toBeTruthy()
+    expect(screen.queryByLabelText('reportEditor.body')).toBeNull()
+    spy.mockRestore()
+  })
+})
