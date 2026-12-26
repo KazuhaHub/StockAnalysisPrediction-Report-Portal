@@ -167,7 +167,7 @@ export default function ExportHistory({ tz, labels, onReuse, mode = 'admin' }: {
         tableLayout="fixed"
         dataSource={jobs}
         scroll={tableView.scroll}
-        pagination={{ pageSize: 10, size: 'small', hideOnSinglePage: true }}
+        pagination={{ pageSize: 10, size: 'small', hideOnSinglePage: true, showSizeChanger: false }}
         locale={{ emptyText: t('export.history.empty') }}
       />
     </Card>

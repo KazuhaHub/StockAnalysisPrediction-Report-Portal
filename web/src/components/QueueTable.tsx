@@ -511,7 +511,7 @@ export default function QueueTable({ showStats = false }: { showStats?: boolean 
             components={tableView.components}
             className={tableView.className}
             tableLayout="fixed"
-            pagination={{ pageSize: 15 }}
+            pagination={{ defaultPageSize: 15 }}
             scroll={{ x: tableView.scroll.x + 32 }}
           />
         )}
