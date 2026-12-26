@@ -1,8 +1,8 @@
 # ADR 0056 — Daily read quota and a sanctioned bulk channel
 
-**Status: Proposed.** 2026-12-26. Builds on ADR 0022 (OU tree), ADR 0046 (reader report export),
+**Status: Accepted** (owner, 2026-12-26). Builds on ADR 0022 (OU tree), ADR 0046 (reader report export),
 ADR 0050 (MCP server) and ADR 0054 (one permission model for the machine API and MCP). Needs a
-declared migration step (ADR 0035); the schema below is a proposal until the owner approves it.
+declared migration step (ADR 0035). The owner approved the column and the side table on 2026-12-26.
 
 ## Context
 
@@ -76,14 +76,14 @@ source OU. A policy change is audited like the other OU policy edits.
 permission: who may take data in bulk follows the organisation, and reader export already works
 this way.
 
-### 3. Counting store (needs the owner's decision)
+### 3. Counting store
 
-**Proposed: a side table**, `report_reads_daily(username, day, report_id)`, primary key on all
+**A side table**, `report_reads_daily(username, day, report_id)`, primary key on all
 three, `day` the panel-timezone civil date. A read does one `INSERT … ON CONFLICT DO NOTHING` and,
 only when the row is new, one `COUNT(*)` for `(username, day)`. Rows older than 7 days are removed
 by the existing cleanup loop. Deleting an account deletes its rows.
 
-**Alternative: count from `audit_log`.** No new table, but the audit log's retention is an
+**Rejected: counting from `audit_log`.** No new table, but the audit log's retention is an
 administrator's cleanup setting, its detail is JSON, and a quota check would have to scan the
 largest table in the database on every read. Not recommended.
 
