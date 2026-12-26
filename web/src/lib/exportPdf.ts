@@ -125,6 +125,15 @@ export class DayExportEmptyError extends Error {
   }
 }
 
+// DayExportQuotaError: the day holds reports not yet read today, and the daily reading limit
+// (ADR 0056) has no room for them.
+export class DayExportQuotaError extends Error {
+  constructor() {
+    super('read_quota')
+    this.name = 'DayExportQuotaError'
+  }
+}
+
 // exportDayZip downloads every report a stock has on one date as a single ZIP (each
 // report as .md + .pdf), built by the server. Progress is inherently indeterminate —
 // the server renders all PDFs before responding — so callers show a pending indicator
@@ -137,6 +146,7 @@ export async function exportDayZip(symbol: string, date: string, name?: string, 
     signal,
   })
   if (res.status === 404) throw new DayExportEmptyError()
+  if (res.status === 429 && (await res.json().catch(() => null))?.code === 'read_quota') throw new DayExportQuotaError()
   if (!res.ok) throw new Error(`export failed (${res.status})`)
   const blob = await res.blob()
   const base = safeFilename(name || symbol)

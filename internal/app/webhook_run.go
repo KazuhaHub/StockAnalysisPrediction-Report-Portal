@@ -25,6 +25,8 @@ const (
 	// de-duplicated through forecast_alert_state, so a subscriber sees "it stopped" once rather than
 	// once a minute.
 	EventForecastEvaluatorUnhealthy = "forecast.evaluator.unhealthy"
+	// An account was refused a report for the first time today (ADR 0056).
+	EventReadQuotaReached = "read.quota_reached"
 )
 
 const webhookTimeout = 15 * time.Second

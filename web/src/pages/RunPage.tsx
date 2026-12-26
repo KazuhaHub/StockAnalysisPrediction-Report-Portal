@@ -16,6 +16,7 @@ import ForecastReadingCard from '../components/ForecastReadingCard'
 import ReportKeyData from '../components/ReportKeyData'
 import ForecastSummaryChip from '../components/ForecastSummaryChip'
 import { useAuth } from '../auth'
+import ReadQuotaBlocked from '../components/ReadQuotaBlocked'
 import { LoadingPlaceholder } from '../components/LoadGate'
 
 export default function RunPage() {
@@ -102,6 +103,8 @@ export default function RunPage() {
   }
   if (!data) return null
   const rep = data.rep
+  // The daily reading limit withheld the body: the page stays, the report does not.
+  const blocked = data.read_quota_blocked
   const currentPrediction = prediction.reportId === rep?.id && prediction.accessKey === accessKey ? prediction : { reportId: undefined, data: undefined, error: '', unavailable: false }
   const selectedEdition = data.tabs.find((tab) => tab.id === data.selId)?.version
   // One entry per REPORT, showing the written form currently selected for it. The version axis is
@@ -174,9 +177,9 @@ export default function RunPage() {
             />
           </div>
         )}
-          {rep && <VersionSwitcher reportId={rep.id} onPick={(id) => setSp({ r: String(id) })} />}
+          {(rep || blocked) && <VersionSwitcher reportId={rep?.id ?? data.selId} onPick={(id) => setSp({ r: String(id) })} />}
           <Card className="rp-doc-card" title={rep?.displayTitle} extra={
-              rep ? (
+              rep && !blocked ? (
                 <ReportActions
                   reportId={rep.id}
                   report={{ title: rep.displayTitle, date: rep.date, source: rep.source, html: rep.html, md: rep.md }}
@@ -189,7 +192,7 @@ export default function RunPage() {
             } style={readerVars}>
             {rep && forecastFullEnabled && !currentPrediction.unavailable && <ForecastSummaryChip prediction={dataAccess === accessKey ? data.prediction : undefined} loading={dataAccess !== accessKey && loading} />}
             {rep && <ReportKeyData reportID={rep.id} date={data.date} cards={data.cards} fields={data.fields} horizon={data.horizon} />}
-            {rep ? <Markdown md={rep.md} html={rep.html} /> : <Empty />}
+            {blocked ? <ReadQuotaBlocked block={blocked} /> : rep ? <Markdown md={rep.md} html={rep.html} /> : <Empty />}
           </Card>
           {rep && forecastCardEnabled && currentPrediction.error && (
             <Alert

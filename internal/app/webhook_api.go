@@ -14,7 +14,7 @@ import (
 
 func availableEvents() []string {
 	return []string{EventReportIngested, EventBatchFinished, EventPredictionsRejected, EventPredictionsStoreFailed,
-		EventForecastEvaluatorUnhealthy}
+		EventForecastEvaluatorUnhealthy, EventReadQuotaReached}
 }
 
 func webhookJSON(w Webhook) map[string]any {

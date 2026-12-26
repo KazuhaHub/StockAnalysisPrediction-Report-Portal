@@ -170,17 +170,17 @@ func TestMigration0024IsTheLastStepAndAnOlderDumpRestoresWithDefaultInodes(t *te
 	steps := newTestStore(t).migrations()
 	// 0024 is the last step that changes a platform table; 0025 only adds a table of its own (doc 191) and
 	// 0026 adds the share table and two OU columns (ADR 0049) and 0027 the account credential table and two
-	// more OU columns (ADR 0050) and 0028 the sealed share passcode column (ADR 0049) and 0029 the OAuth tables and 0030 the sign-in methods column (ADR 0050) and 0031 the personal preferences table (ADR 0053) and 0032 the report fields column (ADR 0052) and 0033 the run origin column and 0034 the token grant columns (ADR 0054) and 0035 the prediction correction column, none of which touches
+	// more OU columns (ADR 0050) and 0028 the sealed share passcode column (ADR 0049) and 0029 the OAuth tables and 0030 the sign-in methods column (ADR 0050) and 0031 the personal preferences table (ADR 0053) and 0032 the report fields column (ADR 0052) and 0033 the run origin column and 0034 the token grant columns (ADR 0054) and 0035 the prediction correction column and 0036 the daily read quota, none of which touches
 	// namespace quotas.
 	n := len(steps)
-	if steps[n-12].id != "0024" || steps[n-11].id != "0025" || steps[n-10].id != "0026" || steps[n-9].id != "0027" || steps[n-8].id != "0028" || steps[n-7].id != "0029" || steps[n-6].id != "0030" || steps[n-5].id != "0031" || steps[n-4].id != "0032" || steps[n-3].id != "0033" || steps[n-2].id != "0034" || steps[n-1].id != "0035" {
-		t.Fatalf("last steps = %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s", steps[n-12].id, steps[n-11].id, steps[n-10].id, steps[n-9].id, steps[n-8].id, steps[n-7].id, steps[n-6].id, steps[n-5].id, steps[n-4].id, steps[n-3].id, steps[n-2].id, steps[n-1].id)
+	if steps[n-13].id != "0024" || steps[n-12].id != "0025" || steps[n-11].id != "0026" || steps[n-10].id != "0027" || steps[n-9].id != "0028" || steps[n-8].id != "0029" || steps[n-7].id != "0030" || steps[n-6].id != "0031" || steps[n-5].id != "0032" || steps[n-4].id != "0033" || steps[n-3].id != "0034" || steps[n-2].id != "0035" || steps[n-1].id != "0036" {
+		t.Fatalf("last steps = %v", steps[n-13:])
 	}
 	src := newTestStore(t)
 	platformSeedActionFixtures(t, src)
 	mustExec(t, src, `INSERT INTO app_platform_data_namespaces(id,origin_installation_id,owner_installation_id,state,data_format,quota_bytes,observed_bytes,writer_fence,revision,retained_ms,deleted_ms,created_ms,updated_ms,quota_inodes)
 		VALUES('`+platformFixtureID(70)+`','`+platformFixtureID(1)+`','`+platformFixtureID(1)+`','active',1,268435456,0,1,1,NULL,NULL,1,1,100000)`)
-	dump := withoutSections(t, dumpOf(t, src), []string{"user_preferences"}, []string{"0024", "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035"})
+	dump := withoutSections(t, dumpOf(t, src), []string{"user_preferences"}, []string{"0024", "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035", "0036"})
 	dump = withoutColumn(t, dump, "app_platform_data_namespaces", "quota_inodes")
 	if bytes.Contains(dump, []byte("quota_inodes")) || bytes.Contains(dump, []byte(`"0024"`)) {
 		t.Fatal("fixture still describes 0024")

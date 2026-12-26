@@ -139,6 +139,21 @@ test("report detail preserves Markdown and rejects malformed output", async () =
   ).rejects.toMatchObject({ code: "uncertain", retryable: false });
 });
 
+test("the daily reading limit is not reported as a transient busy state", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "read_quota", code: "read_quota", limit: 300, used: 300 }), {
+        status: 429,
+      }),
+    ),
+  );
+  const transport = createAppReportsTransport(binding);
+  await expect(
+    transport({ kind: "query", query: { limit: 20 } }, new AbortController().signal),
+  ).rejects.toMatchObject({ code: "unavailable" });
+});
+
 test("report failures use bounded stable codes without retrying", async () => {
   const fetch = vi
     .fn()

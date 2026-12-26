@@ -38,11 +38,16 @@ day. Reading a report a second time the same day is free, so re-opening, paging 
 report over MCP and exporting a report to PDF after reading it cost nothing extra. Lists, search
 results, timelines and symbol lookups are not counted: they carry no body.
 
+The stock page's hover and neighbour prefetch does carry a body, so it counts, as it has always
+been written to the audit log as a read. Serving it uncounted would hand a script the header that
+switches the quota off; the 91-a-day peak the default was set against already includes it.
+
 **Which channels.** Every channel that acts as an account shares one counter: the browser session
 API, account tokens on `/mcp` and on `/api/v1`, and app bridge tokens (they act as the account
 that opened the app). Machine tokens are not counted: they belong to the operator's own
 integrations (the Dify workflows read reports before generating), not to a reader. Share links are
-not counted against anyone; they keep their own guard (ADR 0049). Administrators (`PermManage`)
+not counted against anyone who opens them; they keep their own guard (ADR 0049). Creating a link
+charges the report to its sharer like a read, so a link is not a way around the limit. Administrators (`PermManage`)
 are not governed, as in ADR 0046.
 
 **Limit reached.** The read that would be the account's `limit + 1`th distinct report is refused
@@ -81,15 +86,20 @@ this way.
 **A side table**, `report_reads_daily(username, day, report_id)`, primary key on all
 three, `day` the panel-timezone civil date. A read does one `INSERT … ON CONFLICT DO NOTHING` and,
 only when the row is new, one `COUNT(*)` for `(username, day)`. Rows older than 7 days are removed
-by the existing cleanup loop. Deleting an account deletes its rows.
+by the existing cleanup loop. Deleting an account deletes its rows. The table travels in a backup
+like any other; a restore therefore keeps the day's counts.
+
+The once-a-day signals of section 6 are marker rows in the same table (`report_id` 0 and -1, which
+no report has), inserted with `ON CONFLICT DO NOTHING`: the insert that wins emits. Counts exclude
+them.
 
 **Rejected: counting from `audit_log`.** No new table, but the audit log's retention is an
 administrator's cleanup setting, its detail is JSON, and a quota check would have to scan the
 largest table in the database on every read. Not recommended.
 
-The check and the insert race only between two concurrent reads of different new reports by one
-account at the limit, which can admit one read too many. That is accepted: the quota bounds bulk
-extraction, it is not a billing meter.
+The count and the insert are one transaction serialised per account (the account's user row is
+locked on Postgres; SQLite has one connection), as a reader export's quota check is. Unserialised,
+fifteen parallel requests on one token were served some 2,000 reports against a limit of 300.
 
 ### 4. Bulk export over MCP
 
@@ -124,8 +134,10 @@ not stop browser automation, which the quota bounds.
 
 ### 6. Signals to administrators
 
-- `read.quota_reached`: one audit row and one administrator inbox notification per account per
-  day, with the count, the channel and the address of the read that hit the limit.
+- `read.quota_reached`: one audit row per account per day, with the count, the channel and the
+  address of the read that hit the limit, and one `read.quota_reached` event. The portal has no
+  inbox that every administrator receives unasked: the event reaches whoever routed it to their
+  inbox or to a webhook, like the other operational events.
 - `read.quota_near`: one audit row at 80%, no notification.
 
 Pattern detection (sequential ids, even spacing) is deliberately left out. With a quota in place
@@ -156,7 +168,7 @@ or no quota.
    database and a restored dump resolve the Default OU to 300.
 2. A child OU inherits; an override wins; 0 resolves to unlimited; the source OU is reported; NULL
    on the Default OU is refused; out-of-bounds values are refused.
-3. The 300th distinct report is served and the 301st refused, on each of: session API, `/mcp`,
+3. Parallel requests on one account never serve more distinct reports than the limit. The 300th distinct report is served and the 301st refused, on each of: session API, `/mcp`,
    account token on `/api/v1`. A read on one channel counts on the others.
 4. A report already read today is served after the limit is reached, on every channel.
 5. Search, timeline and symbol lookup are served after the limit is reached.
@@ -164,7 +176,8 @@ or no quota.
 7. The day boundary is the panel timezone's, not UTC.
 8. Counter failure: the read is served and an error is logged (**fails open**).
 9. `read.quota_reached` is written once per account per day however many refusals follow, and one
-   notification is delivered.
+   event is raised. A request for several reports that does not fit in what remains is refused
+   without it: the account has not reached its limit.
 10. MCP: the export tools are absent when the unit disallows export or the token is read-only;
     `start_export` enforces ADR 0046's limits; another account's task id answers not found.
 11. The signed link serves the file within 15 minutes and is refused after, for another task id,

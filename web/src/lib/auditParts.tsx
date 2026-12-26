@@ -123,6 +123,8 @@ export function DetailParts({ parts, full, t }: { parts: DetailPart[]; full?: bo
 // green is an ordinary successful sign-in, and everything unlisted is grey.
 export const ACTION_COLOR: Record<string, string> = {
   'report.read': 'blue',
+  'read.quota_near': 'blue',
+  'read.quota_reached': 'red',
   'grant.change': 'red',
   'user.change': 'orange',
   'group.change': 'orange',

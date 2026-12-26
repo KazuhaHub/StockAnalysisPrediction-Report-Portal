@@ -54,3 +54,14 @@ describe('prefetch', () => {
     expect(readPrefetched('/api/x', 60_000)).toBeUndefined()
   })
 })
+
+describe('prefetch of a withheld report', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('keeps no answer that says the reading limit blocked it', async () => {
+    forgetPrefetched()
+    conn(undefined)
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, text: () => Promise.resolve('{"read_quota_blocked":{"limit":1}}') } as unknown as Response)))
+    await prefetch('/api/blocked')
+    expect(readPrefetched('/api/blocked', 60_000)).toBeUndefined()
+  })
+})

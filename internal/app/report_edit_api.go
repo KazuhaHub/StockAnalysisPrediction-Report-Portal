@@ -80,6 +80,13 @@ func (s *Server) apiReportEditor(w http.ResponseWriter, r *http.Request, user st
 			jsonError(w, http.StatusNotFound, "report not found")
 			return
 		}
+		// The editor serves the body, so it counts against the daily quota like any other read.
+		v := s.readQuotaGate(r, user, readChannelSession, rep.ID)
+		if !v.Allowed {
+			v.refuse(w)
+			return
+		}
+		v.setHeader(w)
 		manual := rep.Version == s.st.ManualVersion()
 		out["from"] = rep.ID
 		out["manual"] = manual

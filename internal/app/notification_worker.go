@@ -381,6 +381,9 @@ func notificationMessage(e NotificationEvent) (string, string) {
 		return "Job completed", fmt.Sprintf("Job #%v completed (%v).\nSucceeded: %v; failed: %v; total: %v.", data["job_id"], data["status"], data["succeeded"], data["failed"], data["total"])
 	case EventReportIngested:
 		return "Report available", fmt.Sprintf("%v %v\n%v\nReport: %v", data["symbol"], data["name"], data["title"], data["id"])
+	case EventReadQuotaReached:
+		return "Daily reading limit reached", fmt.Sprintf("Account %v reached its daily reading limit (%v of %v).\nChannel: %v; address: %v; day: %v.",
+			data["username"], data["used"], data["limit"], data["channel"], data["ip"], data["day"])
 	default:
 		reason, _ := data["reason"].(string)
 		if e.Type == EventPredictionsStoreFailed {

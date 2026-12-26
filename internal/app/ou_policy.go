@@ -42,6 +42,8 @@ type ouPolicyValues struct {
 	apiAccess *string
 	// Sign-in methods MCP clients may use (ADR 0050); nil inherits. Read strictly: see ouMCPAuthMethods.
 	mcpAuthMethods *string
+	// Daily read quota (ADR 0056); nil inherits, 0 is unlimited. Read strictly: see ouReadDailyQuota.
+	readDailyQuota *int
 }
 
 type ouPolicySnapshot struct {
@@ -70,6 +72,7 @@ type ouResolvedPolicies struct {
 	MCPTokenMaxDays ouPolicyResult[int]        `json:"mcp_token_max_days"`
 	MCPAuthMethods  ouPolicyResult[string]     `json:"mcp_auth_methods"`
 	APIAccess       ouPolicyResult[string]     `json:"api_access"`
+	ReadDailyQuota  ouPolicyResult[int]        `json:"read_daily_quota"`
 }
 
 func ouNullInt(v sql.NullInt64) *int {
@@ -213,6 +216,17 @@ func ouNullString(v sql.NullString) *string {
 	return &s
 }
 
+// ouReadDailyQuota reads read_daily_quota: NULL inherits, 0 is unlimited, a positive value is a limit.
+// A negative value is corrupt and reads as the default limit, not as "inherit": inheriting could land on
+// an unlimited parent, and a corrupt column must never lift the limit.
+func ouReadDailyQuota(v sql.NullInt64) *int {
+	n := ouNullInt(v)
+	if n != nil && *n < 0 {
+		*n = defaultReadDailyQuota
+	}
+	return n
+}
+
 // ouGroupColumns is the column list of one organisation-tree row, with each column qualified by prefix ("" or
 // "g."); ouGroupRow scans exactly these columns, so the tree's own query and the account-and-tree query share them.
 func ouGroupColumns(p string) string {
@@ -220,7 +234,7 @@ func ouGroupColumns(p string) string {
 		COALESCE(` + p + `name,''),COALESCE(` + p + `created_at,''),COALESCE(` + p + `description,''),` + p + `weight,` + p + `urgent_unlimited,` + p + `allow_urgent,` + p + `max_queued,
 		` + p + `run_window,` + p + `restricted,` + p + `daily_run_quota,` + p + `run_quota_period,` + p + `totp_enroll,` + p + `passkey_enroll,` + p + `require_2fa,
 		` + p + `forecast_scope,` + p + `priority,` + p + `export_allowed,` + p + `export_max_reports,` + p + `export_daily_quota,
-		` + p + `share_allowed,` + p + `share_max_days,` + p + `mcp_access,` + p + `mcp_token_max_days,` + p + `mcp_auth_methods,` + p + `api_access`
+		` + p + `share_allowed,` + p + `share_max_days,` + p + `mcp_access,` + p + `mcp_token_max_days,` + p + `mcp_auth_methods,` + p + `api_access,` + p + `read_daily_quota`
 }
 
 // ouGroupRow is one scanned organisation-tree row. Its id is null only for the account-and-tree query's row of
@@ -232,14 +246,14 @@ type ouGroupRow struct {
 	name, created, description                                              string
 	weight, urgent, allow, maxQueued, restricted, quota, totp, passkey, req sql.NullInt64
 	exportAllowed, exportMax, exportQuota                                   sql.NullInt64
-	shareAllowed, shareMaxDays, mcpTokenMaxDays                             sql.NullInt64
+	shareAllowed, shareMaxDays, mcpTokenMaxDays, readDailyQuota             sql.NullInt64
 	window, period, scope, priority, mcpAccess, mcpAuthMethods, apiAccess   sql.NullString
 }
 
 func (r *ouGroupRow) dest() []any {
 	return []any{&r.id, &r.parent, &r.isDefault, &r.name, &r.created, &r.description, &r.weight, &r.urgent, &r.allow, &r.maxQueued,
 		&r.window, &r.restricted, &r.quota, &r.period, &r.totp, &r.passkey, &r.req, &r.scope, &r.priority,
-		&r.exportAllowed, &r.exportMax, &r.exportQuota, &r.shareAllowed, &r.shareMaxDays, &r.mcpAccess, &r.mcpTokenMaxDays, &r.mcpAuthMethods, &r.apiAccess}
+		&r.exportAllowed, &r.exportMax, &r.exportQuota, &r.shareAllowed, &r.shareMaxDays, &r.mcpAccess, &r.mcpTokenMaxDays, &r.mcpAuthMethods, &r.apiAccess, &r.readDailyQuota}
 }
 
 // ouSnapshotBuilder collects scanned rows into a snapshot.
@@ -265,7 +279,8 @@ func (b *ouSnapshotBuilder) add(r ouGroupRow) {
 		exportAllowed: ouNullBool(r.exportAllowed), exportMax: ouNullInt(r.exportMax), exportDailyQuota: ouNullInt(r.exportQuota),
 		shareAllowed: ouShareAllowed(r.shareAllowed), shareMaxDays: ouShareMaxDays(r.shareMaxDays),
 		mcpAccess: ouMCPAccess(r.mcpAccess), mcpTokenMaxDay: ouMCPTokenMaxDays(r.mcpTokenMaxDays),
-		mcpAuthMethods: ouMCPAuthMethods(r.mcpAuthMethods), apiAccess: ouAPIAccess(r.apiAccess)}
+		mcpAuthMethods: ouMCPAuthMethods(r.mcpAuthMethods), apiAccess: ouAPIAccess(r.apiAccess),
+		readDailyQuota: ouReadDailyQuota(r.readDailyQuota)}
 	logCorruptSharePolicy(id, "share_allowed", r.shareAllowed)
 	logCorruptSharePolicy(id, "share_max_days", r.shareMaxDays)
 	if r.quota.Valid {
@@ -403,6 +418,8 @@ func (s ouPolicySnapshot) resolve(leaf int64) (ouResolvedPolicies, error) {
 		MCPAuthMethods: nearestOUPolicy(chain, mcpAuthBoth, func(id int64) *string { return s.values[id].mcpAuthMethods }),
 		// Not sticky either, and off at the root: account tokens on /api/v1 are opt-in per unit.
 		APIAccess: nearestOUPolicy(chain, mcpLevelOff, func(id int64) *string { return s.values[id].apiAccess }),
+		// Not sticky (ADR 0056): a sub-OU may be unlimited while its parent is not.
+		ReadDailyQuota: nearestOUPolicy(chain, defaultReadDailyQuota, func(id int64) *int { return s.values[id].readDailyQuota }),
 	}
 	p.MCPAuthMethods.Effective = normalizeMCPAuthMethods(p.MCPAuthMethods.Effective)
 	p.APIAccess.Effective = normalizeMCPLevel(p.APIAccess.Effective)

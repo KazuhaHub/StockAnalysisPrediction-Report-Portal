@@ -20,7 +20,7 @@ func TestAReportReadRecordsWhereItCameFrom(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/report/1/md", nil)
 	req.RemoteAddr = "203.0.113.9:41000"
-	if rep := s.loadRep(req, "alice", id); rep == nil {
+	if rep, _ := s.loadRep(req, "alice", id); rep == nil {
 		t.Fatal("the fixture report should be readable")
 	}
 
