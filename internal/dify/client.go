@@ -62,6 +62,9 @@ const (
 	InputFileList = "file-list"
 )
 
+// InputSelect is the Input type whose value must be one of the declared Options.
+const InputSelect = "select"
+
 // MaxUploadBytes is Dify's own per-file limit. Callers reject a bigger file up front so the
 // operator gets a clear answer instead of Dify's error after a 15MB round trip.
 const MaxUploadBytes = 15 << 20

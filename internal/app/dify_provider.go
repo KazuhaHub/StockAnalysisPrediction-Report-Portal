@@ -84,6 +84,9 @@ type difyProvider struct {
 	// string, like every other cell — so Run needs the declaration to know which keys to turn
 	// into file objects and whether the variable takes one object or an array.
 	fileInputs map[string]string
+	// selectInputs names the target's select inputs. Dify validates a select against its
+	// options, so an unchosen one must be left out of the request rather than sent as "".
+	selectInputs map[string]struct{}
 }
 
 // runStream dispatches to the chat or workflow stream by the target's mode. Both
@@ -106,6 +109,11 @@ func (p difyProvider) Run(ctx context.Context, inputs map[string]string) (batch.
 			if fv, ok := difyFileValue(declared, v); ok {
 				in[k] = fv
 			}
+			continue
+		}
+		if _, isSelect := p.selectInputs[k]; isSelect && v == "" {
+			// An unchosen select. Dify treats an absent key as unset (and applies its own
+			// "required" check), but rejects "" as not being one of the options.
 			continue
 		}
 		in[k] = v
@@ -394,6 +402,7 @@ func buildDifyProvider(configJSON, user string, poll bool, pollInterval, runTime
 		onRef:            onRef,
 		onStarted:        onStarted,
 		fileInputs:       difyFileInputs(cfg.Inputs),
+		selectInputs:     difySelectInputs(cfg.Inputs),
 	}
 	if poll && pollInterval > 0 {
 		p.reconcilePoll = pollInterval
@@ -414,6 +423,22 @@ func difyFileInputs(ins []dify.Input) map[string]string {
 			out = make(map[string]string, 1)
 		}
 		out[in.Variable] = in.Type
+	}
+	return out
+}
+
+// difySelectInputs indexes a target's select inputs by variable name, or nil when the
+// workflow declares none.
+func difySelectInputs(ins []dify.Input) map[string]struct{} {
+	var out map[string]struct{}
+	for _, in := range ins {
+		if in.Variable == "" || in.Type != dify.InputSelect {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]struct{}, 1)
+		}
+		out[in.Variable] = struct{}{}
 	}
 	return out
 }

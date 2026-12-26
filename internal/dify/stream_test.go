@@ -343,3 +343,58 @@ func TestRunChatStreamTrailingErrorKeepsSuccess(t *testing.T) {
 		t.Errorf("status = %q, want succeeded (trailing error must not clobber it)", res.Status)
 	}
 }
+
+// Dify rejects a run during input validation with an `error` frame that still carries a
+// pre-generated workflow_run_id, although no run was ever stored. Poll mode must read that
+// frame as the terminal failure it is rather than hand the id off to status polling, where
+// the only answer is "run not found" and the real reason is lost.
+func TestRunWorkflowStreamPollModeKeepsErrorEvent(t *testing.T) {
+	srv := sseStub(t, []string{
+		`{"event":"error","task_id":"t1","workflow_run_id":"run-ghost","message":"re_run in input form must be one of the following: ['true', 'false']","code":"invalid_param","status":400}`,
+	})
+	defer srv.Close()
+	c := New(srv.URL, "app-key", srv.Client())
+
+	res, runID, err := c.RunWorkflowStream(context.Background(), map[string]any{"symbol": "1"}, "u", true, nil)
+	if err != nil {
+		t.Fatalf("an error event should be a terminal result, not a transport error: %v", err)
+	}
+	if res.Status != "failed" || res.Error != "re_run in input form must be one of the following: ['true', 'false']" {
+		t.Fatalf("res = %+v, want failed with Dify's own message", res)
+	}
+	if runID != "run-ghost" {
+		t.Fatalf("runID = %q, want run-ghost", runID)
+	}
+}
+
+// Poll mode still hands off at the first id of a run that really started.
+func TestRunWorkflowStreamPollModeStopsAtRunID(t *testing.T) {
+	srv := sseStub(t, []string{
+		`{"event":"workflow_started","task_id":"t1","workflow_run_id":"run-1","data":{}}`,
+		`{"event":"workflow_finished","task_id":"t1","workflow_run_id":"run-1","data":{"status":"succeeded"}}`,
+	})
+	defer srv.Close()
+	c := New(srv.URL, "app-key", srv.Client())
+
+	res, runID, err := c.RunWorkflowStream(context.Background(), nil, "u", true, nil)
+	if err != nil || runID != "run-1" || res.Status != "" {
+		t.Fatalf("res = %+v, runID = %q, err = %v; want a non-terminal hand-off at run-1", res, runID, err)
+	}
+}
+
+// The chat stream has the same poll-mode hand-off and must keep an error frame the same way.
+func TestRunChatStreamPollModeKeepsErrorEvent(t *testing.T) {
+	srv := sseStub(t, []string{
+		`{"event":"error","task_id":"t1","workflow_run_id":"run-ghost","message":"bad input","status":400}`,
+	})
+	defer srv.Close()
+	c := New(srv.URL, "app-key", srv.Client())
+
+	res, _, err := c.RunChatStream(context.Background(), map[string]any{"query": "hi"}, "u", true, nil)
+	if err != nil {
+		t.Fatalf("an error event should be a terminal result, not a transport error: %v", err)
+	}
+	if res.Status != "failed" || res.Error != "bad input" {
+		t.Fatalf("res = %+v, want failed / 'bad input'", res)
+	}
+}

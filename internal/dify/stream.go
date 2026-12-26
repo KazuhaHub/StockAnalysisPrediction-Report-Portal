@@ -126,11 +126,6 @@ func (c *Client) RunWorkflowStream(ctx context.Context, inputs map[string]any, u
 		if onEvent != nil {
 			onEvent(StreamEvent{Event: ev.Event, TaskID: taskID, RunID: runID, Title: ev.Data.Title, Index: ev.Data.Index, Status: ev.Data.Status})
 		}
-		// Poll mode: once the run id is captured, hand off to status polling instead of
-		// holding the stream open for the whole run (proxy-friendly; no long-lived SSE).
-		if stopAtRunID && runID != "" {
-			return res, runID, nil
-		}
 		switch ev.Event {
 		case "workflow_finished":
 			res = RunResult{
@@ -150,6 +145,15 @@ func (c *Client) RunWorkflowStream(ctx context.Context, inputs map[string]any, u
 				}
 				done = true
 			}
+		}
+		// Poll mode: once the run id is captured, hand off to status polling instead of
+		// holding the stream open for the whole run (proxy-friendly; no long-lived SSE).
+		// The frame is classified first: Dify refuses a run at input validation with an
+		// `error` frame that carries a run id it never stored, and handing that id to the
+		// poller would trade the real reason for "run not found". A terminal res tells the
+		// caller there is nothing to poll.
+		if stopAtRunID && runID != "" {
+			return res, runID, nil
 		}
 	}
 	// If workflow_finished already arrived, the run completed — a trailing read error
@@ -238,9 +242,6 @@ func (c *Client) RunChatStream(ctx context.Context, inputs map[string]any, user 
 		if onEvent != nil {
 			onEvent(StreamEvent{Event: ev.Event, TaskID: taskID, RunID: runID, ConvID: convID, Title: ev.Data.Title, Index: ev.Data.Index, Status: ev.Data.Status})
 		}
-		if stopAtRunID && runID != "" {
-			return partial(), runID, nil // poll mode: hand off to status polling
-		}
 		switch ev.Event {
 		case "workflow_finished":
 			res = RunResult{WorkflowRunID: runID, ConversationID: convID, TaskID: taskID, Status: ev.Data.Status, Error: ev.Data.Error, Raw: append([]byte(nil), payload...)}
@@ -255,6 +256,14 @@ func (c *Client) RunChatStream(ctx context.Context, inputs map[string]any, user 
 				res = RunResult{WorkflowRunID: runID, ConversationID: convID, TaskID: taskID, Status: "failed", Error: firstNonEmpty(ev.Data.Error, ev.Message), Raw: append([]byte(nil), payload...)}
 				done = true
 			}
+		}
+		// Poll mode: hand off to status polling at the first run id — after the frame is
+		// classified, so an error frame carrying an id stays the terminal failure it is.
+		if stopAtRunID && runID != "" {
+			if done {
+				return res, runID, nil
+			}
+			return partial(), runID, nil
 		}
 	}
 	if done {

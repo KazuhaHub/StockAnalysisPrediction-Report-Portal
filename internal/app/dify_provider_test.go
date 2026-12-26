@@ -584,3 +584,83 @@ func TestDifyInputsJSONCarriesType(t *testing.T) {
 		t.Errorf("input = %v", got[1])
 	}
 }
+
+// An optional select left unchosen arrives as an empty cell. Dify validates a select against
+// its options and rejects "", while an absent key is simply unset — so the key must be
+// omitted. A text input keeps its empty string: that is a valid value the workflow may
+// already depend on.
+func TestDifyProviderOmitsEmptySelectInput(t *testing.T) {
+	t.Parallel()
+	gotInputs := make(chan map[string]any, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		in, _ := body["inputs"].(map[string]any)
+		gotInputs <- in
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, `data: {"event":"workflow_finished","task_id":"t","workflow_run_id":"r","data":{"status":"succeeded"}}`+"\n\n")
+	}))
+	defer srv.Close()
+
+	cfg, _ := json.Marshal(difyTargetConfig{BaseURL: srv.URL, APIKey: "k", Inputs: []dify.Input{
+		{Variable: "symbol", Type: "text-input", Required: true},
+		{Variable: "report_date", Type: "text-input"},
+		{Variable: "re_run", Type: dify.InputSelect, Options: []string{"true", "false"}},
+	}})
+	prov, err := buildDifyProvider(string(cfg), "u", false, 0, 0, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := prov.Run(context.Background(), map[string]string{"symbol": "688535", "report_date": "", "re_run": ""}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	in := <-gotInputs
+	if _, sent := in["re_run"]; sent {
+		t.Errorf("an unchosen select was sent as %#v; it must be omitted", in["re_run"])
+	}
+	if v, sent := in["report_date"]; !sent || v != "" {
+		t.Errorf("report_date = %#v (sent=%v), want the empty string kept", v, sent)
+	}
+	if in["symbol"] != "688535" {
+		t.Errorf("symbol = %#v", in["symbol"])
+	}
+
+	if _, err := prov.Run(context.Background(), map[string]string{"symbol": "688535", "re_run": "true"}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if in := <-gotInputs; in["re_run"] != "true" {
+		t.Errorf("a chosen select was sent as %#v, want \"true\"", in["re_run"])
+	}
+}
+
+// A run Dify refuses at input validation answers with an error frame that carries a run id
+// for a run it never stored. In poll mode that must end as Failed with Dify's own reason,
+// without polling a run that does not exist and reporting it as untracked.
+func TestDifyProviderPollModeSurfacesValidationError(t *testing.T) {
+	t.Parallel()
+	var gets int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/workflows/run" {
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, `data: {"event":"error","task_id":"t","workflow_run_id":"run-ghost","message":"re_run in input form must be one of the following","status":400}`+"\n\n")
+			return
+		}
+		atomic.AddInt32(&gets, 1)
+		w.WriteHeader(http.StatusNotFound)
+		io.WriteString(w, `{"code":"not_found","message":"Workflow run not found."}`)
+	}))
+	defer srv.Close()
+
+	p := difyProvider{c: dify.New(srv.URL, "k", srv.Client()), user: "u", poll: true, reconcilePoll: time.Millisecond, reconcileTimeout: 5 * time.Second}
+	res, err := p.Run(context.Background(), map[string]string{"symbol": "1"})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != batch.Failed || !strings.Contains(res.Detail, "must be one of the following") {
+		t.Fatalf("res = %+v, want Failed with Dify's validation message", res)
+	}
+	if n := atomic.LoadInt32(&gets); n != 0 {
+		t.Errorf("polled a run that never existed %d times, want 0", n)
+	}
+}
