@@ -169,6 +169,10 @@ When in doubt, look at how they solve it before inventing a pattern.
   a width stored below it shows at the minimum. On a phone the cards unpin every column.
 - A filtered empty result says it is the filters and offers to clear them (`filtered` /
   `onClearFilters`, `NoMatches`); an empty list is a plain empty state.
+- A table's initial page size is `defaultPageSize`. `pageSize` is for a table that controls the
+  size and so carries an `onChange`, or that sets `showSizeChanger: false`: antd shows the size
+  selector by itself past 50 rows, and a pinned `pageSize` makes it a control that does nothing
+  (`tablePageSize.guard.test.ts`).
 
 ### Editable grids
 

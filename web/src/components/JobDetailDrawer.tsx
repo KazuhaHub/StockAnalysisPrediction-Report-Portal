@@ -390,7 +390,7 @@ export default function JobDetailDrawer({ jobId, onClose, onOpenInQueue, zIndex,
             rowSelection={rowSelection}
             dataSource={detail.items}
             columns={view.columns}
-            pagination={{ pageSize: 20, size: 'small' }}
+            pagination={{ defaultPageSize: 20, size: 'small' }}
             scroll={{ x: view.scroll.x + 68 }}
             expandable={{
               expandedRowKeys: rendered,
