@@ -28,7 +28,7 @@
     "@lobehub/icons-static-svg": "^1.107.0",
     "antd": "^6.7.0",
     "dayjs": "^1.11.23",
-    "dompurify": "^3.5.1",
+    "dompurify": "^3.5.2",
     "echarts": "^6.1.0",
     "i18next": "^27.1.2",
     "katex": "^0.19.1",
