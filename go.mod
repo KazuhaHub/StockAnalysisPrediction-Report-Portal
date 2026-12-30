@@ -18,7 +18,7 @@ require (
 	github.com/mileusna/useragent v1.3.5
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/pquerna/otp v1.5.0
-	github.com/russellhaering/goxmldsig v1.6.1
+	github.com/russellhaering/goxmldsig v1.6.2
 	github.com/yuin/goldmark v1.8.7
 	golang.org/x/crypto v0.60.0
 	golang.org/x/net v0.64.0
