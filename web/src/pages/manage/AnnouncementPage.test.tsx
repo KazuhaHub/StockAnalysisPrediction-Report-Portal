@@ -292,8 +292,8 @@ describe('AnnouncementPage', () => {
   // Either end of the window stands alone: a start with no end, or an end with no start, saves as
   // exactly that rather than being dropped or paired with an invented other end.
   it.each([
-    ['only a start', { startsAt: '2027-01-01T00:00:00.000Z', endsAt: '' }],
-    ['only an end', { startsAt: '', endsAt: '2027-01-01T00:00:00.000Z' }],
+    ['only a start', { startsAt: '2099-01-01T00:00:00.000Z', endsAt: '' }],
+    ['only an end', { startsAt: '', endsAt: '2099-01-01T00:00:00.000Z' }],
   ])('keeps a window with %s', async (_, win) => {
     const user = userEvent.setup()
     apiMock.get.mockResolvedValue({ items: [announcement(win)] })

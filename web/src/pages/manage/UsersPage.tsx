@@ -289,12 +289,12 @@ export default function UsersPage() {
         if (!v) return <Typography.Text type="secondary">{t('users.expiresNever')}</Typography.Text>
         const expired = dayjs(v).endOf('day').isBefore(dayjs())
         return (
-          <Space size={4}>
-            <Typography.Text style={{ fontSize: 12 }} type={expired ? 'danger' : undefined}>
+          <div className="rp-user-expiry">
+            <Typography.Text style={{ fontSize: 12 }} type={expired ? 'secondary' : undefined}>
               {v}
             </Typography.Text>
             {expired && <StatusTag tone="error">{t('users.expired')}</StatusTag>}
-          </Space>
+          </div>
         )
       },
     },
