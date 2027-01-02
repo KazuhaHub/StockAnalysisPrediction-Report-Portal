@@ -121,7 +121,7 @@ minWidth: 110,
               size="small"
               rowKey="id"
               dataSource={rows}
-              pagination={{ pageSize: 10, hideOnSinglePage: true }}
+              pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
               scroll={{ x: view.scroll.x }}
               columns={view.columns}
               components={view.components}

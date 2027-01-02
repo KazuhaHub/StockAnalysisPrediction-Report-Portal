@@ -314,7 +314,7 @@ export default function ChatAdminPage() {
           components={convView.components}
           className={convView.className}
           tableLayout="fixed"
-          pagination={{ pageSize: 15, size: 'small' }}
+          pagination={{ defaultPageSize: 15, size: 'small' }}
           scroll={{ x: convView.scroll.x }}
           loading={!convsLoaded && !convsErr}
           filtered={!!convSearch.trim() && !convsErr}
