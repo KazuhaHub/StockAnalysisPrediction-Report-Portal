@@ -3962,6 +3962,10 @@ body {
 .rp-user-name > .ant-typography { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-user-name > .ant-tag { flex-shrink: 0; margin-inline-end: 0; }
 .rp-user-secondary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An expiry date stays whole; its "expired" tag sits beside it where there is room, below it where not. */
+.rp-user-expiry { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
+.rp-user-expiry > .ant-typography { white-space: nowrap; }
+.rp-user-expiry > .ant-tag { margin-inline-end: 0; }
 .rp-users-table .ant-table-tbody > tr > td { padding: 10px 12px; }
 .rp-users-table .ant-table-thead > tr > th { padding: 10px 12px; }
 .rp-users-table .ant-tag { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
@@ -262,6 +264,20 @@ describe('UsersPage — opening an account', () => {
     await userEvent.click(await within(document.querySelector('.ant-select-dropdown') as HTMLElement).findByText('Macro'))
     fireEvent.click(within(dialog).getByRole('button', { name: 'common.ok' }))
     await waitFor(() => expect(post).toHaveBeenCalledWith('/api/admin/users/bulk', { action: 'set_group', usernames: ['alice'], group_id: 8 }))
+  })
+
+  // The date and the tag do not fit side by side in the column's default width: the tag must drop to
+  // its own line, never squeeze the date into one character per line.
+  it('keeps an expired account’s date whole, with the tag free to wrap below it', async () => {
+    seed()
+    listing.users[0].expires_at = '2020-01-01'
+    open()
+    const date = await screen.findByText('2020-01-01')
+    const cell = date.closest('.rp-user-expiry') as HTMLElement
+    expect(within(cell).getByText('users.expired')).toBeTruthy()
+    const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8')
+    expect(css).toMatch(/\.rp-user-expiry \{[^}]*flex-wrap: wrap/)
+    expect(css).toMatch(/\.rp-user-expiry > \.ant-typography \{[^}]*white-space: nowrap/)
   })
 
   it('goes to the new account’s page after creating it', async () => {
