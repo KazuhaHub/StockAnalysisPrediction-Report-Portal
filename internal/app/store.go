@@ -496,6 +496,9 @@ func (s *Store) init() error {
 	if err := s.EnsureDefaultExportPolicy(); err != nil {
 		return err
 	}
+	if err := s.EnsureDefaultReadQuota(); err != nil {
+		return err
+	}
 	if err := s.EnsureDefaultSharePolicy(); err != nil {
 		return err
 	}
@@ -1334,6 +1337,8 @@ func (s *Store) DeleteUser(name string) error {
 		// one's tasks, their files and their daily usage. A running worker's finalizing UPDATE is
 		// conditional on the row, so it finds nothing to update and removes its own file.
 		{"DELETE FROM export_jobs WHERE requested_by=?", name},
+		// Daily read counters (ADR 0056), so the next holder of the name starts from zero.
+		{"DELETE FROM report_reads_daily WHERE username=?", name},
 		// A delegated app administrator (doc 191): the row names the person, and the next holder of a
 		// reusable username must not inherit the delegation.
 		{"DELETE FROM app_platform_app_admins WHERE username=?", name},

@@ -239,6 +239,8 @@ type Server struct {
 	// exports is the data-export task runtime: the wake channel, the cancel handles of the running
 	// job and the test seams (export_worker.go).
 	exports exportRuntime
+	// readNow is the daily read quota's clock (test seam); nil is time.Now.
+	readNow func() time.Time
 }
 
 // statusRecorder records the response status code for use in request logging.
@@ -1046,7 +1048,8 @@ func (s *Server) runMembers(r *http.Request, user, key string) []Rep {
 		if err != nil {
 			return nil
 		}
-		if rep := s.loadRep(r, user, id); rep != nil {
+		// Metadata for the tabs only: apiRun charges and records the body it serves.
+		if rep, _ := s.st.GetNew(id, s.viewerScope(user)); rep != nil {
 			members = []Rep{*rep}
 		}
 	} else {
@@ -1395,25 +1398,28 @@ func repInList(reps []Rep, id int64) bool {
 }
 
 // loadRep fetches one report for a person by id, SCOPED to what they may read — an out-of-scope id
-// returns nil and the callers' nil→404 then fails closed — and records the read.
+// returns nil and the callers' nil→404 then fails closed — charges the daily read quota (ADR 0056) and
+// records the read. A refused quota returns a nil report with a verdict that is not Allowed, and records
+// nothing.
 //
-// Every path that serves ONE body to a human goes through here: the stock page, the run page, the
-// day export, the Markdown and PDF exports, and the version switcher. Recording at this one point
-// rather than in each of them is what makes the answer to "who read this report" complete, and
-// keeps a path added later from silently escaping the log.
-//
-// The comparison view is the one path that does not, because it reads a PAIR and needs both bodies
-// before it can answer at all; it scopes them itself and records through recordReportRead, which is
-// the same writer. Anything that serves a body must call one of the two.
-func (s *Server) loadRep(r *http.Request, user string, id int64) *Rep {
+// Every path that serves ONE body to a human goes through here or through the two halves of it
+// (readQuotaGate, then recordReportRead): a path added later must not escape the quota or the log. The
+// comparison view and the day export read several bodies and gate them as one set; the stock page reads
+// inside its own snapshot.
+func (s *Server) loadRep(r *http.Request, user string, id int64) (*Rep, readQuotaVerdict) {
 	if id <= 0 {
-		return nil
+		return nil, readQuotaVerdict{Allowed: true}
 	}
 	rep, _ := s.st.GetNew(id, s.viewerScope(user))
-	if rep != nil {
-		s.recordReportRead(r, user, rep)
+	if rep == nil {
+		return nil, readQuotaVerdict{Allowed: true}
 	}
-	return rep
+	v := s.readQuotaGate(r, user, readChannelSession, rep.ID)
+	if !v.Allowed {
+		return nil, v
+	}
+	s.recordReportRead(r, user, rep)
+	return rep, v
 }
 
 // recordReportReadAs is recordReportRead for a caller that already knows the reader's OU.
@@ -1442,7 +1448,10 @@ func (s *Server) recordReportRead(r *http.Request, user string, rep *Rep) {
 // ---------- Export ----------
 
 func (s *Server) reportMD(w http.ResponseWriter, r *http.Request, user string) {
-	rep := s.loadRep(r, user, pathID(r, "id"))
+	rep, refused := s.loadRepGated(w, r, user, pathID(r, "id"))
+	if refused {
+		return
+	}
 	if rep == nil {
 		http.Error(w, "报告不存在", 404)
 		return
@@ -1471,7 +1480,10 @@ func (s *Server) renderPDFHTML(rep *Rep, user string) (string, error) {
 }
 
 func (s *Server) reportPDF(w http.ResponseWriter, r *http.Request, user string) {
-	rep := s.loadRep(r, user, pathID(r, "id"))
+	rep, refused := s.loadRepGated(w, r, user, pathID(r, "id"))
+	if refused {
+		return
+	}
 	if rep == nil {
 		http.Error(w, "报告不存在", 404)
 		return

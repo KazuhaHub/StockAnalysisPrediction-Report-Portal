@@ -102,6 +102,12 @@ func (s *Server) apiReportRevision(w http.ResponseWriter, r *http.Request, user 
 	// A whole prior body is about to be served, and diffLines keeps unchanged lines as context, so
 	// this is a read of the document rather than of a delta — recorded for the same reason the
 	// comparison endpoint records both of its sides.
+	v := s.readQuotaGate(r, user, readChannelSession, rep.ID)
+	if !v.Allowed {
+		v.refuse(w)
+		return
+	}
+	v.setHeader(w)
 	s.recordReportRead(r, user, rep)
 	sections := diffMarkdown(rev.MD, rep.MD)
 	changed := 0

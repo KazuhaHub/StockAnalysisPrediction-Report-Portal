@@ -164,7 +164,15 @@ func (s *Server) apiPlatformReports(w http.ResponseWriter, r *http.Request, user
 			platformReportsFailure(w)
 			return
 		}
-		s.recordV1Read(r, &principal{kind: credSession, user: s.currentActiveUser(r)}, *rep)
+		reader := &principal{kind: credSession, user: s.currentActiveUser(r)}
+		// A platform app reads as the account that opened it (ADR 0056).
+		verdict := s.readQuotaGate(r, reader.user, readChannelApp, rep.ID)
+		if !verdict.Allowed {
+			verdict.refuse(w)
+			return
+		}
+		verdict.setHeader(w)
+		s.recordV1Read(r, reader, *rep)
 		writeJSON(w, map[string]any{"ok": true, "report": platformReportJSON(*rep, true)})
 		return
 	}

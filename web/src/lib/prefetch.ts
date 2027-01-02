@@ -50,8 +50,12 @@ export function prefetch(url: string): Promise<void> {
       if (!res.ok) return
       const text = await res.text()
       if (!text) return
+      const data = JSON.parse(text)
+      // A body withheld by the reading limit (ADR 0056) is not worth keeping: it says nothing
+      // about the answer after the limit resets.
+      if (data?.read_quota_blocked) return
       if (cache.size >= MAX_ENTRIES) cache.clear()
-      cache.set(url, { at: Date.now(), data: JSON.parse(text) })
+      cache.set(url, { at: Date.now(), data })
     })
     .catch(() => {})
     .finally(() => {

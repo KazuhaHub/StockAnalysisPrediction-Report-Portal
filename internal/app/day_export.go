@@ -94,13 +94,25 @@ func (s *Server) reportDayZip(w http.ResponseWriter, r *http.Request, user strin
 	// NewBySymbol returns metadata only; load each matching row's body for rendering. Both layers are
 	// owner-scoped, so a restricted viewer's ZIP membership, filenames and bodies stay within scope.
 	var reps []Rep
+	var ids []int64
 	for _, m := range meta {
 		if m.Date != date {
 			continue
 		}
-		if full := s.loadRep(r, user, m.ID); full != nil {
+		if full, _ := s.st.GetNew(m.ID, s.viewerScope(user)); full != nil {
 			reps = append(reps, *full)
+			ids = append(ids, full.ID)
 		}
+	}
+	// The archive is gated as one set (ADR 0056): a partial ZIP would look like the whole day.
+	v := s.readQuotaGate(r, user, readChannelSession, ids...)
+	if !v.Allowed {
+		v.refuse(w)
+		return
+	}
+	v.setHeader(w)
+	for i := range reps {
+		s.recordReportRead(r, user, &reps[i])
 	}
 	if len(reps) == 0 {
 		http.Error(w, "该日暂无报告", http.StatusNotFound)

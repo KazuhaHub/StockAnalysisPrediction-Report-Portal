@@ -2,6 +2,7 @@
 
 import { setConnectionError } from './connection'
 import type { Translate } from '../lib/translate'
+import { noteReadQuota } from '../lib/readQuota'
 
 export class ApiError extends Error {
   status: number
@@ -89,6 +90,7 @@ async function responseJSON<T>(res: Response): Promise<T> {
       data = text
     }
   }
+  noteReadQuota(res.headers?.get('X-Read-Quota'))
   if ([502, 503, 504].includes(res.status) && !data?.code) return unavailable(res.status, 'server_unavailable')
   if (!res.ok) {
     const msg = (data && typeof data === 'object' && data.error) || res.statusText || 'request failed'

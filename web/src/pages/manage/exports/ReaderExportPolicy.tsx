@@ -1,109 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { App, Alert, Button, Card, InputNumber, Space, Switch, Typography } from 'antd'
+import { useEffect, useState } from 'react'
+import { Alert, Button, InputNumber, Space, Switch, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { api, errText } from '../../../api/client'
-import { useLoadFailure } from '../../../lib/useOnReconnect'
-import type { LoadOpts } from '../../../lib/loadFailure'
-import type { ExportPolicyEntry, UserGroupRow } from '../../../api/types'
-import LoadGate from '../../../components/LoadGate'
+import type { ExportPolicyEntry } from '../../../api/types'
 import { inheritedView, policyDraft, policyDraftValid, policyPatch, quotaBelowMax, type PolicyDraft } from '../../../lib/exportMode'
 import InheritField from '../InheritField'
-import ScopeFold from '../ScopeFold'
-import OrgUnitPicker from '../OrgUnitPicker'
+import OUPolicyConsole from '../OUPolicyConsole'
 import { notifyError } from '../../../lib/notify'
 import { usePendingSettings } from '../AdminDraftBoundary'
-import { confirmLeave } from '../useLeaveGuard'
 
-// The reader-export policy console (ADR 0046), the section at the foot of the administrator's Export
-// page: the OU tree on the left, and for the chosen OU three settings that each either inherit or are
-// set here, showing the effective value and the OU it comes from, as Workspace's service settings do.
-// The Export page owns this policy; the OU detail page does not repeat it.
+// The reader-export policy console (ADR 0046), a section at the foot of the administrator's Export
+// page: for the chosen OU three settings that each either inherit or are set here, showing the
+// effective value and the OU it comes from, as Workspace's service settings do. The Export page owns
+// this policy; the OU detail page does not repeat it.
 export default function ReaderExportPolicy() {
   const { t } = useTranslation()
-  const { failure, catchLoad, retryKey } = useLoadFailure()
-  const { message, modal } = App.useApp()
-  const [groups, setGroups] = useState<UserGroupRow[]>([])
-  const [entries, setEntries] = useState<ExportPolicyEntry[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [selectedId, setSelectedId] = useState<number | null>(null)
-
-  const load = useCallback(async (opts?: LoadOpts) => {
-    setError('')
-    let settled = true
-    try {
-      const [g, p] = await Promise.all([
-        api.get<{ groups: UserGroupRow[] }>('/api/admin/groups'),
-        api.get<{ groups: ExportPolicyEntry[] }>('/api/admin/exports/policy'),
-      ])
-      setGroups(g?.groups ?? [])
-      setEntries(p?.groups ?? [])
-    } catch (e) {
-      const text = failure(e, opts)
-      if (text === null) settled = !!opts?.quiet
-      else setError(text)
-    } finally {
-      if (settled) setLoading(false)
-    }
-  }, [t, failure])
-  useEffect(() => {
-    void load()
-  }, [load, retryKey])
-
-  // Whether the open editor holds an unsaved draft; switching to another OU would drop it.
-  const editorDirty = useRef(false)
-  const setEditorDirty = useCallback((d: boolean) => {
-    editorDirty.current = d
-  }, [])
-  const requestSelect = (id: number) => {
-    if (!editorDirty.current) {
-      setSelectedId(id)
-      return
-    }
-    confirmLeave(modal, t, () => setSelectedId(id))
-  }
-
-  const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries])
-  const selected = (selectedId !== null ? byId.get(selectedId) : undefined) ?? entries.find((e) => e.is_default) ?? entries[0]
-
   return (
-    <Card title={t('export.reader.policyTitle')} extra={<Typography.Text type="secondary">{t('export.reader.policyHint')}</Typography.Text>}>
-      <LoadGate loading={loading} error={error} onRetry={load}>
-        <div className="rp-reader-export-policy">
-          <ScopeFold label={selected?.name ?? t('ou.title')}>
-            {(fold) => <OrgUnitPicker
-            collapsible={false}
-            mode="manage"
-            groups={groups}
-            unassigned={0}
-            scoped
-            onScopedChange={() => {}}
-            selected={selected ? [selected.id] : []}
-            onManage={() => {}}
-            onSelect={(ids) => {
-              if (ids[0] && ids[0] !== selected?.id) requestSelect(ids[0])
-            }}
-            onPick={fold}
-          />
-            }
-          </ScopeFold>
-          {selected && (
-            <PolicyEditor
-              // A fresh draft for each OU, and again whenever the server's answer for it changes.
-              key={`${selected.id}:${JSON.stringify([selected.allowed, selected.max_reports, selected.daily_quota])}`}
-              entry={selected}
-              entries={byId}
-              defaultId={entries.find((e) => e.is_default)?.id ?? 0}
-              onDirtyChange={setEditorDirty}
-              onSaved={() => {
-                message.success(t('common.saved'))
-                void load({ quiet: true })
-              }}
-            />
-          )}
-        </div>
-      </LoadGate>
-    </Card>
+    <OUPolicyConsole<ExportPolicyEntry>
+      title={t('export.reader.policyTitle')}
+      hint={t('export.reader.policyHint')}
+      url="/api/admin/exports/policy"
+      draftKey={(e) => [e.allowed, e.max_reports, e.daily_quota]}
+      editor={({ key, ...props }) => <PolicyEditor key={key} {...props} />}
+    />
   )
 }
 

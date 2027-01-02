@@ -156,10 +156,10 @@ func TestGetNewScopedFailsClosed(t *testing.T) {
 		t.Error("today's internal report must NOT be visible to a restricted viewer")
 	}
 	// The Server chokepoint loadRep(r,user,id) enforces the same for every by-id read path.
-	if s.loadRep(nil, "ext", ids.otherOU) != nil {
+	if rep, _ := s.loadRep(nil, "ext", ids.otherOU); rep != nil {
 		t.Error("loadRep must fail-closed for a restricted viewer on another OU's id")
 	}
-	if s.loadRep(nil, "staff", ids.otherOU) == nil {
+	if rep, _ := s.loadRep(nil, "staff", ids.otherOU); rep == nil {
 		t.Error("loadRep must return the report for an internal viewer")
 	}
 }

@@ -178,3 +178,17 @@ describe('the history drawer', () => {
     expect((state.put as Record<string, unknown>).updated_at).toBe('token-after-restore')
   })
 })
+
+describe('the reading limit', () => {
+  it('shows the blocked panel instead of an old version body', async () => {
+    const { api } = await import('../api/client')
+    renderEditor()
+    await screen.findByText('reportEditor.titleEdit')
+    await userEvent.click(screen.getByText('reportHistory.open'))
+    await screen.findByText('alice')
+    const spy = vi.spyOn(api, 'get').mockRejectedValue(Object.assign(new Error('read_quota'), { status: 429, code: 'read_quota', data: { limit: 300, used: 300, resets_at: '2026-12-27T00:00:00Z', export_allowed: false } }))
+    await userEvent.click(screen.getByText('alice'))
+    expect(await screen.findByText('readQuota.title')).toBeTruthy()
+    spy.mockRestore()
+  })
+})

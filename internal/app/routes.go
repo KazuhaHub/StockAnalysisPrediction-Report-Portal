@@ -710,6 +710,10 @@ func (s *Server) wireRoutes(mux *http.ServeMux) {
 	s.admin(mux, "GET /api/admin/exports/policy", s.apiAdminExportPolicy)
 	s.admin(mux, "PUT /api/admin/exports/policy/{ou}", s.apiAdminExportPolicySave)
 	s.session(mux, "GET /api/exports/policy", s.apiReaderExportPolicy)
+	// Daily read quota (ADR 0056).
+	s.admin(mux, "GET /api/admin/read-quota/policy", s.apiAdminReadQuotaPolicy)
+	s.admin(mux, "PUT /api/admin/read-quota/policy/{ou}", s.apiAdminReadQuotaPolicySave)
+	s.session(mux, "GET /api/read-quota", s.apiReadQuota)
 	s.session(mux, "GET /api/exports/sources", s.apiReaderExportSources)
 	s.session(mux, "POST /api/exports/preview", s.apiReaderExportPreview)
 	s.session(mux, "POST /api/exports", s.apiReaderExportCreate)

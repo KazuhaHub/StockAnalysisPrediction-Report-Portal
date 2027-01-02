@@ -102,3 +102,16 @@ describe('CompareModal', () => {
     await waitFor(() => expect(apiMock.get).toHaveBeenCalledTimes(1))
   })
 })
+
+describe('CompareModal with the reading limit reached', () => {
+  it('shows the blocked panel instead of the difference', async () => {
+    apiMock.get.mockReset()
+    apiMock.get.mockImplementation((url: string) =>
+      url.startsWith('/api/reports/comparable')
+        ? Promise.resolve({ items: CANDIDATES })
+        : Promise.reject(Object.assign(new Error('read_quota'), { status: 429, code: 'read_quota', data: { limit: 300, used: 300, resets_at: '2026-12-27T00:00:00Z', export_allowed: false } })),
+    )
+    mount()
+    expect(await screen.findByText('readQuota.title')).toBeTruthy()
+  })
+})

@@ -110,7 +110,7 @@ func (s *Server) apiStockReference(w http.ResponseWriter, r *http.Request, user 
 	if !repInList(kindReps, selID) {
 		selID = defID
 	}
-	rep := s.loadRep(r, user, selID)
+	rep, _ := s.loadRep(r, user, selID)
 	predictedDates := s.forecastTimelineDates(r.Context(), user, symbol, all)
 	timeline := make([]map[string]any, 0, len(order)) // newest to oldest
 	for _, d := range order {

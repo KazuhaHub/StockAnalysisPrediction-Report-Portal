@@ -112,7 +112,7 @@ func TestOAuthStepAppliesOnAStoreThatAlreadyHasRows(t *testing.T) {
 func TestOAuthBackupTakenBeforeTheStepRestoresCleanly(t *testing.T) {
 	t.Parallel()
 	src := newTestStore(t)
-	dump := withoutSections(t, dumpOf(t, src), append(append([]string{}, migration0029().tables...), "user_preferences"), []string{"0029", "0030", "0031", "0032", "0033", "0034", "0035"})
+	dump := withoutSections(t, dumpOf(t, src), append(append([]string{}, migration0029().tables...), "user_preferences"), []string{"0029", "0030", "0031", "0032", "0033", "0034", "0035", "0036"})
 	if bytes.Contains(dump, []byte("oauth_clients")) || bytes.Contains(dump, []byte(`"0029"`)) {
 		t.Fatal("fixture still describes step 0029")
 	}

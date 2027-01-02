@@ -471,6 +471,13 @@ func (s *Server) apiShareCreate(w http.ResponseWriter, r *http.Request, user str
 		shareNotFound(w)
 		return
 	}
+	// A link carries the body out to whoever opens it, and an open is counted against nobody. So the
+	// report is charged to its sharer here (ADR 0056): past the daily limit only a report already read
+	// today can be shared, or a link would be the way around the limit.
+	if v := s.readQuotaGate(r, user, readChannelSession, rep.ID); !v.Allowed {
+		v.refuse(w)
+		return
+	}
 	rt := s.shareState()
 	if !rt.createRate.allow("u:"+user, s.shareLimit(setShareCreatePerHour), time.Hour, now) {
 		w.Header().Set("Retry-After", "3600")

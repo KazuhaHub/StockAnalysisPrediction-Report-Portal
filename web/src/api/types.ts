@@ -1,3 +1,4 @@
+import type { ReadQuotaBlock } from '../lib/readQuota'
 // TS types for the backend JSON contract (aligned with writeJSON in apiui.go).
 import type { MarketColors } from '../lib/marketTone'
 import type { SiteEffect } from '../lib/siteEffects'
@@ -559,6 +560,8 @@ export interface SubTab {
 }
 
 export interface StockResp {
+  /** Set when the daily reading limit withheld the body (ADR 0056). */
+  read_quota_blocked?: ReadQuotaBlock
   symbol: string
   market?: QuoteResp['market']
   name: string
@@ -577,6 +580,8 @@ export interface StockResp {
 }
 
 export interface RunResp {
+  /** Set when the daily reading limit withheld the body (ADR 0056). */
+  read_quota_blocked?: ReadQuotaBlock
   key: string
   symbol: string
   name: string
@@ -874,6 +879,15 @@ export interface ExportPolicyPatch {
   allowed?: boolean | null
   max_reports?: number | null
   daily_quota?: number | null
+}
+
+// One OU on the reading-limit console (ADR 0056): 0 means no limit.
+export interface ReadQuotaPolicyEntry {
+  id: number
+  name: string
+  parent_id: number
+  is_default: boolean
+  daily_quota: ExportPolicyResult<number>
 }
 
 // Storage-cleanup console (docs/adr/0017-storage-cleanup.md). Config + last-run summary; retention

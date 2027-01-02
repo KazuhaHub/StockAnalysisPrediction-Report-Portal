@@ -7,6 +7,8 @@ import type { ComparableReport, ReportDiff } from '../api/types'
 import { SectionBlock } from './DiffSections'
 import { clickable } from '../lib/clickable'
 import { LoadingPlaceholder } from './LoadGate'
+import ReadQuotaBlocked from './ReadQuotaBlocked'
+import { readQuotaBlock, type ReadQuotaBlock } from '../lib/readQuota'
 
 // Comparing this report with another edition of the same analysis.
 //
@@ -37,6 +39,7 @@ export default function CompareModal({
   const [diff, setDiff] = useState<ReportDiff | null>(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
+  const [blocked, setBlocked] = useState<ReadQuotaBlock | null>(null)
   // Unchanged sections are collapsed by default: on a long report they are most of it, and the
   // point of opening this is the part that moved.
   const [showSame, setShowSame] = useState(false)
@@ -64,6 +67,7 @@ export default function CompareModal({
     if (!against) return
     setLoading(true)
     setErr('')
+    setBlocked(null)
     // Only the newest request may land: two overlapping answers (a pick followed by a reconnect
     // retry) can arrive in either order.
     const req = ++diffReq.current
@@ -71,6 +75,14 @@ export default function CompareModal({
       .get<ReportDiff>(`/api/reports/diff?a=${against}&b=${reportId}`)
       .then((d) => { if (req === diffReq.current) { setDiff(d); setLoading(false) } })
       .catch((e) => {
+        const quota = readQuotaBlock(e)
+        if (quota) {
+          if (req !== diffReq.current) return
+          setBlocked(quota)
+          setDiff(null)
+          setLoading(false)
+          return
+        }
         // A lost connection leaves the spinner up; the diff is requested again when it returns.
         const text = diffFailure(e)
         if (text === null || req !== diffReq.current) return
@@ -116,6 +128,8 @@ export default function CompareModal({
 
         {loading ? (
           <LoadingPlaceholder />
+        ) : blocked ? (
+          <ReadQuotaBlocked block={blocked} />
         ) : diff ? (
           <>
             <Typography.Text type="secondary">

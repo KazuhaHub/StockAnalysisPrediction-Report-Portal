@@ -32,6 +32,7 @@ import ForecastReadingCard from '../components/ForecastReadingCard'
 import ReportKeyData from '../components/ReportKeyData'
 import ForecastSummaryChip from '../components/ForecastSummaryChip'
 import { useAuth } from '../auth'
+import ReadQuotaBlocked from '../components/ReadQuotaBlocked'
 import { useAppAccess } from '../appAccess'
 import { LoadingPlaceholder } from '../components/LoadGate'
 import Expand from '../components/Expand'
@@ -246,7 +247,9 @@ export default function StockPage() {
         // Remember what was actually read, not only what was guessed: going back to the report you
         // just left is the most predictable navigation there is.
         warmedUnder.current.set(url, forecastKey)
-        rememberPrefetched(url, d)
+        // A withheld body is asked for again next time, not replayed from the cache.
+        if (d.read_quota_blocked) forgetPrefetched(url)
+        else rememberPrefetched(url, d)
       })
       .catch((e) => {
         if (cancelled) return
@@ -462,6 +465,8 @@ export default function StockPage() {
   // The report id is numeric in the JSON contract but stays a string in the `?r=` query.
   const setId = (id: number) => setSp({ date: data.selDate, kind: data.selKind, r: String(id) })
   const rep = data.rep
+  // The daily reading limit withheld the body: the page stays, the report does not.
+  const blocked = data.read_quota_blocked
   const selectedEdition = data.subtabs.find((tab) => tab.id === data.selId)?.version
 
   const acceptedSet = displaySet?.state === 'accepted' ? displaySet : undefined
@@ -699,10 +704,10 @@ export default function StockPage() {
               <Card
                 className="rp-doc-card"
                 styles={{ body: { paddingTop: 8 } }}
-                title={shownRep?.displayTitle}
+                title={blocked ? rep?.displayTitle : shownRep?.displayTitle}
                 // The actions on the report being read live in its card header (ReportActions).
                 extra={
-                  shownRep ? (
+                  shownRep && !blocked ? (
                     <ReportActions
                       reportId={shownRep.id}
                       report={{ title: shownRep.displayTitle, date: shownRep.date, source: shownRep.source, html: shownRep.html, md: shownRep.md }}
@@ -715,7 +720,7 @@ export default function StockPage() {
                 }
                 style={readerVars}
               >
-                {shownRep && isInstant(shownRep.time) && (
+                {!blocked && shownRep && isInstant(shownRep.time) && (
                   <Typography.Text
                     type="secondary"
                     title={formatReportDateTime(shownRep.time)}
@@ -726,7 +731,7 @@ export default function StockPage() {
                 )}
                 {rep && forecastFullEnabled && !forecastDenied && <ForecastSummaryChip prediction={dataAccess === forecastKey ? data.prediction : undefined} loading={dataAccess !== forecastKey && summaryLoading} />}
                 {rep && shownRep === rep && <ReportKeyData reportID={rep.id} date={data.selDate} cards={data.cards} fields={data.fields} horizon={data.horizon} />}
-                {shownRep ? <Markdown md={shownRep.md} html={shownRep.html} /> : <Empty />}
+                {blocked ? <ReadQuotaBlocked block={blocked} /> : shownRep ? <Markdown md={shownRep.md} html={shownRep.html} /> : <Empty />}
               </Card>
             </Spin>
             {rep && predErr && (

@@ -198,6 +198,8 @@ func (s *Server) cleanupTick() {
 	// Ended MCP credentials (ADR 0050) are kept 30 days for the account page and the audit trail, then
 	// removed on their own daily cadence, for the same reason.
 	s.mcpRetentionTick(time.Now())
+	// Daily read counters (ADR 0056) older than a week.
+	s.readQuotaRetentionTick()
 	c := s.cleanupConfigLoad()
 	due, stamp := cleanupDue(c, s.st.GetSetting("cleanup_last_run_period", ""), time.Now(), s.panelLocation())
 	if !due {

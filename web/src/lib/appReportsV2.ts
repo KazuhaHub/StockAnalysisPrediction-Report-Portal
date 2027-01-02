@@ -116,6 +116,10 @@ export function createAppReportsTransport(binding: BridgeBinding) {
         );
       }
       if (response.status === 404) throw new BridgeReportError("unavailable");
+      // The daily reading limit (ADR 0056) is also a 429, but waiting does not help before the day
+      // ends: an app that retries on "busy" would retry until midnight.
+      if (response.status === 429 && (data as { code?: unknown } | null)?.code === "read_quota")
+        throw new BridgeReportError("unavailable");
       if (response.status === 429) throw new BridgeReportError("busy");
       if ([400, 422].includes(response.status))
         throw new BridgeReportError("invalid_request");

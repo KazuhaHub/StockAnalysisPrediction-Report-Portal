@@ -78,6 +78,11 @@ When in doubt, look at how they solve it before inventing a pattern.
   header, ranked by use: Share and Export named, reading settings as an icon, Compare and Edit behind
   More. Its triggers are borderless (`ActionTrigger`) and become icons on a phone; the buttons inside
   the dialogs they open keep their own look. A new report action joins this bar, usually in More.
+- **A withheld report body is `ReadQuotaBlocked`.** Once the daily reading limit is reached (ADR
+  0056) every view that would show a body shows this panel in its place, from a `429 read_quota`
+  (`readQuotaBlock`) or a page response's `read_quota_blocked`; the report's actions go with the
+  body, and tabs, timeline and navigation keep working. A per-OU policy section of its own uses
+  `OUPolicyConsole`.
 - **A report's header is one row.** The title takes the remaining width and wraps onto as many lines
   as it needs; the actions keep their size and stay on the first line, top-aligned, at every width
   (`.rp-doc-card` header rules). On a phone they are already icons, so they fit beside the title. A

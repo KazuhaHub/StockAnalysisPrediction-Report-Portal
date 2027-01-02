@@ -93,7 +93,11 @@ func (s *Server) panelToday() string {
 }
 
 func (s *Server) panelLocation() *time.Location {
-	name := s.st.GetSetting("timezone", "")
+	return locationNamed(s.st.GetSetting("timezone", ""))
+}
+
+// locationNamed is panelLocation for a caller that already holds the setting's value.
+func locationNamed(name string) *time.Location {
 	if name == "" {
 		return time.Local
 	}
@@ -513,6 +517,13 @@ func (s *Server) v1QueryReports(w http.ResponseWriter, r *http.Request) {
 	// read of each one, and the app bridge fetches exactly this way — so without these rows the
 	// table's own claim ("who read this report") is false for every app.
 	if withBody {
+		ids := make([]int64, 0, len(reps))
+		for _, rp := range reps {
+			ids = append(ids, rp.ID)
+		}
+		if !s.v1ReadGate(w, r, p, ids...) {
+			return
+		}
 		for _, rp := range reps {
 			s.recordV1Read(r, p, rp)
 		}
@@ -529,6 +540,9 @@ func (s *Server) v1GetReport(w http.ResponseWriter, r *http.Request) {
 	rep := s.v1ReportByPathID(r.PathValue("id"), s.scopeOf(p))
 	if rep == nil || (p.kind == credAccount && isInternalReport(*rep)) {
 		v1err(w, http.StatusNotFound, "not_found", "no report with that id")
+		return
+	}
+	if !s.v1ReadGate(w, r, p, rep.ID) {
 		return
 	}
 	s.recordV1Read(r, p, *rep)

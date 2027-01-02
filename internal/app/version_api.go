@@ -149,10 +149,15 @@ func (s *Server) apiAdminVersionDelete(w http.ResponseWriter, r *http.Request, u
 // registered-but-never-run version is absent rather than an empty tab — "this report has no external
 // edition yet" is a normal state, not an error.
 func (s *Server) apiReportVersions(w http.ResponseWriter, r *http.Request, user string) {
-	rep := s.loadRep(r, user, pathID(r, "id"))
+	// No body is served here, so nothing is charged to the daily quota and nothing is refused. The read is
+	// recorded only when the report's body would be served (ADR 0056).
+	rep, _ := s.st.GetNew(pathID(r, "id"), s.viewerScope(user))
 	if rep == nil {
 		jsonError(w, http.StatusNotFound, "report not found")
 		return
+	}
+	if s.readQuotaWouldAdmit(r.Context(), user, rep.ID) {
+		s.recordReportRead(r, user, rep)
 	}
 	labels := map[string]ReportVersion{}
 	for _, v := range s.st.Versions() {
